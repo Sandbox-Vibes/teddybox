@@ -14,7 +14,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "state")) {
-        ha_state_t a = {.playing = 1, .uid = 0xE004035000112233ULL, .chapter = 3, .chapters = 12, .volume = 60,
+        ha_state_t a = {.playing = 1, .uid = 0xE004035000112233ULL, .audio_id = 0x6B09CAE0, .chapter = 3, .chapters = 12, .volume = 60,
                         .battery_mv = 3950, .battery_percent = ha_battery_percent(3950, 3600), .battery_state = "ok",
                         .charging = 0, .headphones = 1, .rssi = -61, .led = 2, .slap = 3, .tilt = 0, .slap_reverse = 1,
                         .progress = 37, .chapter_progress = 80, .position_ds = 7385, .duration_ds = 19980, .download = -1,

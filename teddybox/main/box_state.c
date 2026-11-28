@@ -26,6 +26,7 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
     memset(st, 0, sizeof(*st));
     st->playing = pb_is_playing();
     st->uid = st->playing ? pb_get_current_uid() : 0;
+    st->audio_id = st->playing ? pb_get_current_audio_id() : 0;
     if (st->uid != names->uid || tonie_names_version() != names->version)
     {
         names->uid = st->uid;
@@ -69,7 +70,7 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
 
 bool box_state_differs(const ha_state_t *a, const ha_state_t *b)
 {
-    return a->playing != b->playing || a->uid != b->uid || a->chapter != b->chapter || a->chapters != b->chapters ||
+    return a->playing != b->playing || a->uid != b->uid || a->audio_id != b->audio_id || a->chapter != b->chapter || a->chapters != b->chapters ||
            a->volume != b->volume || a->charging != b->charging || a->headphones != b->headphones || a->speaker_eq != b->speaker_eq || a->led != b->led ||
            a->slap != b->slap || a->tilt != b->tilt || a->slap_reverse != b->slap_reverse || a->sleep_timer != b->sleep_timer ||
            strcmp(a->tonie_name, b->tonie_name) ||

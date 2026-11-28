@@ -503,14 +503,15 @@ as for the tonie names):
 ## Home Assistant
 
 With `mqtt_host` set, the box registers itself via MQTT discovery as device
-"TeddyBox" (`<id>` = `teddybox_<mac>`, 35 entities). The names below are the
+"TeddyBox" (`<id>` = `teddybox_<mac>`, 36 entities). The names below are the
 English ones; with `text_language = de` Home Assistant gets them in German.
 
 | Entities | |
 |---|---|
 | Status, Tonie, Chapter, Chapters total | playing / idle, UID of the current tonie, chapter |
 | Tonie name | name of the current tonie: own name from the setup page, else teddyCloud's ("series – episode"), else the UID |
-| Progress, Chapter progress, Played, Total duration | progress in % and minutes (from the Ogg granule positions), at most every 10 s |
+| Audio ID | of the content playing (hex, as in the log and in teddyCloud), diagnostic |
+| Progress, Chapter progress, Played, Total duration | progress in % and minutes (from the Ogg granule positions), at most every 10 s. While a tonie plays as it downloads, its length is unknown (progress by position in the file, no total duration); once the download is complete the duration is read from the file and shown |
 | Download | % of a running download |
 | Volume | number, limited by `volume_max` |
 | Battery (estimated), Battery voltage, Charging, Battery low | charge estimated from the voltage (NiMH curve, amplifier load added back, unknown while charging) |

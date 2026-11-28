@@ -58,6 +58,10 @@ static bool pb_playing = false;
 static bool pb_startup_jingle = false;
 static TickType_t pb_startup_since;
 static pb_toniefile_t pb_toniefile_info;
+/* total_granule of pb_toniefile_info is written by the playback task after a
+   download (64 bit: not atomic on this CPU) and read by the decoder's reader */
+static portMUX_TYPE pb_dur_lock = portMUX_INITIALIZER_UNLOCKED;
+static bool pb_dur_tried; /* duration looked up after the download (once per playback) */
 static volatile bool pb_headset = false;
 static cloud_content_req_t *current_dl_req = NULL;
 static int pb_taskwatch = -1;
@@ -623,6 +627,7 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
 
     info->current_pos = TONIEFILE_FRAME_SIZE;
     info->current_block = 0;
+    pb_dur_tried = false;
     info->current_chapter = 0;
     info->target_chapter = -1;
     info->target_pos = -1;
@@ -987,9 +992,13 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
         {
             block = 0;
         }
+        /* set by the playback task once a download has finished */
+        taskENTER_CRITICAL(&pb_dur_lock);
+        uint64_t total = info->total_granule;
+        taskEXIT_CRITICAL(&pb_dur_lock);
         pb_prog_pos_ds = info->granule ? (int)(info->granule * 10 / PB_OPUS_RATE) : 0;
-        pb_prog_dur_ds = info->total_granule ? (int)(info->total_granule * 10 / PB_OPUS_RATE) : -1;
-        pb_prog_total = info->total_granule ? pb_percent(info->granule, info->total_granule) : pb_percent(block, audio_blocks);
+        pb_prog_dur_ds = total ? (int)(total * 10 / PB_OPUS_RATE) : -1;
+        pb_prog_total = total ? pb_percent(info->granule, total) : pb_percent(block, audio_blocks);
         int chap = info->current_chapter;
         int n = info->taf->n_track_page_nums;
         if (chap >= 0 && chap < n)
@@ -1346,6 +1355,14 @@ bool pb_is_playing()
     return pb_playing;
 }
 
+uint32_t pb_get_current_audio_id(void)
+{
+    taskENTER_CRITICAL(&pb_last_lock);
+    uint32_t id = pb_last_audio_id;
+    taskEXIT_CRITICAL(&pb_last_lock);
+    return id;
+}
+
 uint64_t pb_get_current_uid()
 {
     taskENTER_CRITICAL(&pb_last_lock);
@@ -1413,6 +1430,29 @@ static void pb_mempeak_release(void)
         pb_mempeak_taken = false;
         mempeak_leave(true);
     }
+}
+
+/* duration of a tonie that was played while it downloaded; reads the end of
+   the file with its own FILE and buffer (the reader keeps its position) */
+static void pb_duration_after_download(const char *file)
+{
+    uint8_t *buf = malloc(TONIEFILE_FRAME_SIZE);
+    FILE *f = buf && file ? fopen(file, "rb") : NULL;
+    uint64_t g = f ? pb_ogg_total_granule(f, buf, TONIEFILE_FRAME_SIZE) : 0;
+    if (f)
+    {
+        fclose(f);
+    }
+    free(buf);
+    if (!g)
+    {
+        return;
+    }
+    taskENTER_CRITICAL(&pb_dur_lock);
+    pb_toniefile_info.total_granule = g;
+    taskEXIT_CRITICAL(&pb_dur_lock);
+    int s = (int)(g / PB_OPUS_RATE);
+    ESP_LOGI(TAG, "Download complete, duration %d:%02d", s / 60, s % 60);
 }
 
 static esp_err_t pb_int_abort_dl()
@@ -1856,6 +1896,16 @@ void pb_mainthread(void *arg)
             {
                 pb_led_download = false;
                 ledman_change("playing");
+            }
+            /* while it downloaded, the length of the tonie was unknown (progress by
+               position in the file); now its last Ogg page gives the duration */
+            if (dl && !pb_dl_running(dl) && pb_toniefile_info.valid && !pb_toniefile_info.total_granule &&
+                !pb_dur_tried && cloud_content_get_state(dl) == CC_STATE_FINISHED)
+            {
+                pb_dur_tried = true;
+                /* still .tmp until playback ends; renamed already in some paths */
+                struct stat st;
+                pb_duration_after_download(stat(dl->tmpname, &st) == 0 ? dl->tmpname : dl->filename);
             }
         }
 
