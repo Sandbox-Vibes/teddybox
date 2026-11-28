@@ -22,7 +22,7 @@ teddyCloud's library, folder `teddybox/<box MAC>/`:
 | File | Written by | |
 |---|---|---|
 | `status.json` | box | state, settings, diagnostics, last command done; at start, every 30 s, on changes, and with `"online": false` before the box goes to sleep |
-| `cmd.json` | page | commands with increasing ids; the box polls it every 5 s while it is awake and runs each command once (the last id is kept in its NVS). Commands older than 10 minutes are skipped when the box wakes up, settings are always applied |
+| `cmd.json` | page | commands with increasing ids; the box polls it every 5 s while it is awake (10 s while a tonie plays, paused during downloads) and runs each command once (the last id is kept in its NVS). Commands older than 10 minutes are skipped when the box wakes up, settings are always applied |
 | `crash.txt` | box | the end of `tb_crash.txt`, when there is one |
 
 ## Requirements

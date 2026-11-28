@@ -8,7 +8,9 @@
  *                command done; at start, every 30 s, on changes, and with
  *                "online": false before it goes to sleep
  *   cmd.json     written by the plugin: {"cmds":[{"id":..,"ts":..,"cmd":..}]};
- *                the box polls it every 5 s while it is awake and runs every
+ *                the box polls it every 5 s while it is awake (10 s while a
+ *                tonie plays; not during downloads, TLS handshakes and file
+ *                checks) and runs every
  *                command with an id above the last one done (kept in NVS,
  *                so nothing runs twice after a restart). Commands older than
  *                10 minutes are skipped, except settings ("set")
@@ -38,12 +40,15 @@
 #include "control.h"
 #include "crashlog.h"
 #include "mempeak.h"
+#include "playback.h"
+#include "taf_verify.h"
 #include "settings.h"
 #include "wifi.h"
 
 static const char *TAG = "TC-Remote";
 
 #define POLL_MS 5000
+#define POLL_PLAYING_MS 10000
 #define STATUS_MS 30000
 #define STATUS_MIN_GAP_MS 2000
 #define RETRY_MS 30000
@@ -181,6 +186,16 @@ static void make_dirs(void)
     http_post("/api/dirCreate", "special=library", "text/plain", p2, l2, 1);
 }
 
+/* everything big, allocated by the task: nothing is spent while tc_remote is off */
+typedef struct
+{
+    char json[2560];
+    char state[768];
+    box_diag_t diag;
+    ha_state_t now, last;
+    box_name_cache_t names;
+} tcr_mem_t;
+
 /* ---- status ---- */
 
 static void cmd_done_store(int64_t id)
@@ -195,17 +210,19 @@ static void cmd_done_store(int64_t id)
     }
 }
 
-static int status_json(char *buf, size_t size, const ha_state_t *st, bool online)
+static int status_json(tcr_mem_t *m, bool online)
 {
-    static char state[768];
-    static box_diag_t diag;
+    char *buf = m->json;
+    size_t size = sizeof(m->json);
+    const ha_state_t *st = &m->now;
+    char *state = m->state;
     char diag_json[320];
-    if (ha_state_json(st, state, sizeof(state)) < 0)
+    if (ha_state_json(st, state, sizeof(m->state)) < 0)
     {
-        snprintf(state, sizeof(state), "{}");
+        snprintf(state, sizeof(m->state), "{}");
     }
-    box_diag_collect(&diag);
-    if (ha_diag_json(&diag.d, diag_json, sizeof(diag_json)) < 0)
+    box_diag_collect(&m->diag);
+    if (ha_diag_json(&m->diag.d, diag_json, sizeof(diag_json)) < 0)
     {
         snprintf(diag_json, sizeof(diag_json), "{}");
     }
@@ -226,7 +243,7 @@ static int status_json(char *buf, size_t size, const ha_state_t *st, bool online
                      "\"led\":%d,\"slap\":%d,\"tilt\":%d,\"slap_reverse\":%d,\"idle_timeout\":%u,\"ears_poweroff\":%d,"
                      "\"tc_log\":%d,\"tc_firmware\":%d}}",
                      box_id, fw, (long long)time(NULL), (long long)(esp_timer_get_time() / 1000000), online ? "true" : "false", ip,
-                     STATUS_MS / 1000, POLL_MS / 1000, (long long)cmd_done, crash ? "true" : "false", state, diag_json,
+                     STATUS_MS / 1000, (pb_is_playing() ? POLL_PLAYING_MS : POLL_MS) / 1000, (long long)cmd_done, crash ? "true" : "false", state, diag_json,
                      s->volume_max, s->volume_max_hdp, s->volume_min_db, ctrl_get_speaker_eq(), ctrl_get_led_brightness(),
                      s->slap_level, s->tilt_level, s->slap_reverse ? 1 : 0, (unsigned)s->idle_timeout_s, s->ears_poweroff ? 1 : 0,
                      s->tc_log ? 1 : 0, s->tc_firmware ? 1 : 0);
@@ -433,11 +450,25 @@ static int poll_commands(void)
 
 /* ---- task ---- */
 
+/* the big memory peaks of the box: a download (TLS, about 10 KB more on
+   top of playback), a TLS handshake (about 40 KB), the background check of a
+   new file. The remote control waits, as the RTNL connection does */
+static bool busy(void)
+{
+    return mempeak_busy() || cloud_tls_busy() || taf_verify_running();
+}
+
 static void tc_remote_task(void *arg)
 {
-    static char json[2560];
-    static ha_state_t now, last;
-    static box_name_cache_t names;
+    tcr_mem_t *m = calloc(1, sizeof(*m));
+    if (!m)
+    {
+        ESP_LOGE(TAG, "No memory, remote control through teddyCloud off");
+        down_done = true;
+        vTaskDelete(NULL);
+        return;
+    }
+    m->last.battery_state = "";
     bool started = false, crash_sent = false;
     int64_t next_poll = 0, next_status = 0, last_status = 0, retry_at = 0;
 
@@ -450,19 +481,20 @@ static void tc_remote_task(void *arg)
 
         if (going_down)
         {
+            /* the last status goes out even next to a download */
             if (can && started)
             {
-                box_state_collect(&now, &names);
-                int len = status_json(json, sizeof(json), &now, false);
+                box_state_collect(&m->now, &m->names);
+                int len = status_json(m, false);
                 if (len > 0)
                 {
-                    upload("status.json", json, len);
+                    upload("status.json", m->json, len);
                 }
             }
             down_done = true;
             vTaskDelay(portMAX_DELAY);
         }
-        if (!can || t < retry_at || mempeak_busy())
+        if (!can || t < retry_at || busy())
         {
             continue;
         }
@@ -476,7 +508,8 @@ static void tc_remote_task(void *arg)
 
         if (t >= next_poll)
         {
-            next_poll = t + POLL_MS;
+            /* while a tonie plays half as often: less next to the decoder */
+            next_poll = t + (pb_is_playing() ? POLL_PLAYING_MS : POLL_MS);
             int ran = poll_commands();
             if (ran < 0)
             {
@@ -494,16 +527,16 @@ static void tc_remote_task(void *arg)
             }
         }
 
-        box_state_collect(&now, &names);
-        bool changed = box_state_differs(&now, &last) && t - last_status >= STATUS_MIN_GAP_MS;
-        if (status_now || changed || t >= next_status)
+        box_state_collect(&m->now, &m->names);
+        bool changed = box_state_differs(&m->now, &m->last) && t - last_status >= STATUS_MIN_GAP_MS;
+        if ((status_now || changed || t >= next_status) && !busy())
         {
             status_now = false;
-            int len = status_json(json, sizeof(json), &now, true);
-            int st = len > 0 ? upload("status.json", json, len) : -1;
+            int len = status_json(m, true);
+            int st = len > 0 ? upload("status.json", m->json, len) : -1;
             if (st == 200)
             {
-                last = now;
+                m->last = m->now;
             }
             else if (st > 0)
             {

@@ -491,8 +491,11 @@ as for the tonie names):
 
 - The box writes `status.json` at start, every 30 s, on changes and before it
   goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`.
-- It polls `cmd.json` every 5 s while it is awake and runs each command once
-  (the last id is kept in NVS). Commands older than 10 minutes are skipped
+- It polls `cmd.json` every 5 s while it is awake (10 s while a tonie plays)
+  and runs each command once (the last id is kept in NVS). Like the RTNL
+  connection it waits during downloads, TLS handshakes and the check of a
+  new file, the tight spots for the RAM. Its buffers (about 9 KB with the
+  task) only exist while it is on. Commands older than 10 minutes are skipped
   when the box wakes up, settings are always applied.
 - On by default once teddyCloud and its web port are set; `tc_remote = 0`
   switches it off. Needs teddyCloud's web interface without login.
