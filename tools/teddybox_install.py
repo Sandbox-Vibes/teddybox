@@ -198,6 +198,9 @@ def plan(flash, tb):
             candidates.append(i)
     if boot in candidates and descs[boot] and descs[boot][0] == "teddybox":
         candidates = [boot]  # installed again over the TeddyBox that runs now
+    if len(candidates) > 1 and all(descs[i] and descs[i][0] == "teddybox" for i in candidates):
+        # only TeddyBox copies left besides the original (e.g. after "start original firmware"): any of them is safe
+        candidates = [free_nvs] if free_nvs in candidates else candidates[:1]
     if len(candidates) != 1:
         raise Stop("no single slot that is safe to write (candidates: %s)" % (", ".join("ota_%d" % i for i in candidates) or "none"))
     target = candidates[0]

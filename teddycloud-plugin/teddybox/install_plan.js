@@ -193,6 +193,10 @@ export function plan(f, tb) {
     if (!d || d.project === "teddybox" || i === freeNvs) cand.push(i);
   });
   if (cand.includes(boot) && descs[boot] && descs[boot].project === "teddybox") cand = [boot];
+  if (cand.length > 1 && cand.every((i) => descs[i] && descs[i].project === "teddybox")) {
+    // only TeddyBox copies left besides the original (e.g. after "start original firmware"): any of them is safe
+    cand = cand.includes(freeNvs) ? [freeNvs] : cand.slice(0, 1);
+  }
   if (cand.length !== 1) throw new Stop(`no single slot that is safe to write (candidates: ${cand.map((i) => "ota_" + i).join(", ") || "none"})`);
   const slot = cand[0];
 
