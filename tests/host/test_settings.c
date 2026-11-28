@@ -122,6 +122,9 @@ int main(void)
     f = fopen(SETTINGS_INI_PATH, "w"); fputs("volume_min_db = -10\n", f); fclose(f);
     settings_load_ini();
     CHECK(s->volume_min_db == -20);
+    f = fopen(SETTINGS_INI_PATH, "w"); fputs("volume_min_db = -63\n", f); fclose(f);
+    settings_load_ini();
+    CHECK(s->volume_min_db == -40); /* below -40 dB: taken as -40 */
     f = fopen(SETTINGS_INI_PATH, "w"); fputs("volume_min_db = -64\n", f); fclose(f);
     settings_load_ini();
     CHECK(s->volume_min_db == -64);
