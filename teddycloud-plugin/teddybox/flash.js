@@ -1,6 +1,6 @@
 // TeddyBox install wizard: backup, check, write over WebSerial (esptool-js)
 import { ESPLoader, Transport } from "./esptool-s3.js";
-import { plan, inspect, makeOtadata, Stop, FLASH_SIZE, OTADATA_OFFSET } from "./install_plan.js";
+import { plan, inspect, bootChoices, makeOtadata, otadataSector, Stop, FLASH_SIZE, OTADATA_OFFSET } from "./install_plan.js";
 import { md5 } from "./md5.js";
 
 const REPO = "Sandbox-Vibes/teddybox";
@@ -48,6 +48,14 @@ const DE_TEXT = {
   "Write TeddyBox {v} into ota_{s} and switch the boot selection to it?": "TeddyBox {v} nach ota_{s} schreiben und die Bootauswahl darauf umstellen?",
   "Writing {p} % …": "Schreibe {p} % …", "Written and checked. The box restarts.": "Geschrieben und geprüft. Die Box startet neu.",
   "Writing failed: {e}. The boot selection is unchanged unless the log says otherwise; the backup has everything.": "Schreiben fehlgeschlagen: {e}. Die Bootauswahl ist unverändert, außer das Protokoll sagt anderes; die Sicherung enthält alles.",
+  "Or only switch the boot slot": "Oder nur den Startslot umschalten",
+  bootHint: "Ohne Firmware zu schreiben, z. B. zurück zur TeddyBox nach „Original-Firmware starten“. Geschrieben wird nur die Bootauswahl; angeboten werden vollständige TeddyBox- und Original-Firmware-Images (Prüfsumme und SHA-256 in der Sicherung geprüft).",
+  "Switch boot slot": "Startslot umschalten", "original firmware": "Original-Firmware",
+  "not bootable: {w}": "nicht startbar: {w}", "PD app, not offered": "PD-App, wird nicht angeboten",
+  "Boot ota_{s} ({v}) from now on?": "Ab jetzt ota_{s} ({v}) starten?",
+  "Switched: the box now starts ota_{s} ({v}). Disconnect the adapter, remove the boot jumper and switch the box on.": "Umgeschaltet: Die Box startet jetzt ota_{s} ({v}). Adapter abziehen, Boot-Jumper entfernen und die Box einschalten.",
+  "Switching failed: {e}. The backup has everything.": "Umschalten fehlgeschlagen: {e}. Die Sicherung enthält alles.",
+  "The TeddyBox file is damaged or incomplete; download it again.": "Die TeddyBox-Datei ist beschädigt oder unvollständig; bitte neu herunterladen.",
 };
 const T = (s, v) => {
   let r = DE ? (DE_TEXT[s] ?? s) : s;
@@ -156,6 +164,7 @@ async function readBackup() {
     status(2, msg, "ok");
     done(2);
     enable(3);
+    showBootChoices();
     await fetchRelease();
   } catch (e) {
     log(String(e && e.stack || e));
@@ -196,6 +205,65 @@ async function fetchRelease() {
     status(3, T("GitHub not reachable from the browser: choose the file."), "warn");
     $("tbpick").hidden = false;
     $("tbrel").hidden = false;
+  }
+}
+
+let bootPick = null;
+function showBootChoices() {
+  const box = $("bootlist");
+  bootPick = null;
+  $("bootbtn").disabled = true;
+  let ch;
+  try {
+    ch = bootChoices(backup);
+  } catch (e) {
+    $("bootsel").hidden = true;
+    return;
+  }
+  $("bootsel").hidden = false;
+  box.innerHTML = "";
+  for (const c of ch) {
+    const l = document.createElement("label");
+    const name = !c.project ? T("empty") : c.project === "teddybox" ? "TeddyBox " + c.version : c.project.startsWith("toniebox-esp32-eu") ? T("original firmware") + " " + c.version : c.project + " " + c.version;
+    const note = c.boot ? " (" + T("boots now") + ")" : !c.ok && c.why === "not offered" ? " – " + T("PD app, not offered") : !c.ok && c.why !== "empty" ? " – " + T("not bootable: {w}", { w: c.why }) : "";
+    const r = document.createElement("input");
+    r.type = "radio";
+    r.name = "bootslot";
+    r.disabled = !c.ok || c.boot;
+    r.onchange = () => {
+      bootPick = c;
+      $("bootbtn").disabled = !loader;
+    };
+    l.className = r.disabled ? "no" : "";
+    l.append(r, " ", Object.assign(document.createElement("span"), { className: "mono", textContent: "ota_" + c.slot }), " " + name + note);
+    box.append(l);
+  }
+  log("boot choices: " + ch.map((c) => "ota_" + c.slot + "=" + (c.ok ? "ok" : c.why) + (c.boot ? "(boots)" : "")).join(", "));
+}
+
+async function switchBoot() {
+  const c = bootPick;
+  const v = c && (c.project === "teddybox" ? "TeddyBox " + c.version : T("original firmware") + " " + c.version);
+  if (!c || !confirm(T("Boot ota_{s} ({v}) from now on?", { s: c.slot, v }))) return;
+  $("bootbtn").disabled = true;
+  try {
+    const od = makeOtadata(backup, c.slot);
+    await loader.writeFlash({
+      fileArray: [otadataSector(backup, od)],
+      flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,
+      reportProgress: () => {},
+      calculateMD5Hash: (img) => md5(img),
+    });
+    backup.set(od, OTADATA_OFFSET); /* the backup in memory now matches the box */
+    status("b", T("Switched: the box now starts ota_{s} ({v}). Disconnect the adapter, remove the boot jumper and switch the box on.", { s: c.slot, v }), "ok");
+    log("boot selection switched to ota_" + c.slot);
+    showBootChoices();
+    if (tb) useFirmware(tb, tbName);
+    await loader.after("hard_reset").catch(() => {});
+  } catch (e) {
+    log(String(e && e.stack || e));
+    status("b", T("Switching failed: {e}. The backup has everything.", { e: e.message || e }), "err");
+    $("bootbtn").disabled = false;
   }
 }
 
@@ -244,12 +312,12 @@ async function write() {
   $("write").disabled = true;
   $("p4").hidden = false;
   try {
-    const otadata = makeOtadata(backup, p.slot);
+    const otadata = otadataSector(backup, makeOtadata(backup, p.slot));
     /* first the app, then the boot selection: an interrupted write leaves
        the old selection, which boots the old app */
-    const total = tb.length + otadata.length;
+    const total = tb.length + otadata.data.length;
     let before = 0;
-    for (const [data, address] of [[tb, p.offset], [otadata, OTADATA_OFFSET]]) {
+    for (const [data, address] of [[tb, p.offset], [otadata.data, otadata.address]]) {
       await loader.writeFlash({
         fileArray: [{ data, address }],
         flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,
@@ -280,7 +348,7 @@ function init() {
   translate();
   if (new URLSearchParams(location.search).has("test")) {
     /* tests/web/flash_ui.py: steps 3 and 4 without a box */
-    window.teddyboxTest = { setBackup: (b) => ((backup = b), enable(3)), useFirmware };
+    window.teddyboxTest = { setBackup: (b) => ((backup = b), enable(3), showBootChoices()), useFirmware };
   }
   const req = $("req");
   if (!("serial" in navigator)) {
@@ -296,5 +364,6 @@ function init() {
     if (f) useFirmware(new Uint8Array(await f.arrayBuffer()), f.name);
   };
   $("write").onclick = write;
+  $("bootbtn").onclick = switchBoot;
 }
 init();

@@ -30,8 +30,10 @@ async def main():
     moved = flash([app("toniebox-esp32-pd"), app("toniebox-esp32-eu", "v5.235.0"), app("toniebox-esp32-eu", "v5.226.0")], 1)
     stale = flash([app("teddybox", "v0.7.4-5"), app("teddybox", "v0.7.4-6"), app("toniebox-esp32-eu", "v5.235.0")], 1,
                   {"EU": "ota_1", "PD": "ota_0", "FREE": "ota_2"})
+    ofw = flash([app("teddybox", "v0.7.4-5"), app("teddybox", "v0.7.4-6", broken=True), app("toniebox-esp32-eu", "v5.235.0")], 2,
+                {"EU": "ota_1", "PD": "ota_0", "FREE": "ota_2"})
     tb = app("teddybox", "v0.8.0", size=0x1000)
-    for name, data in (("test_backup.bin", backup), ("test_moved.bin", moved), ("test_stale.bin", stale), ("test_tb.bin", tb)):
+    for name, data in (("test_ofw.bin", ofw), ("test_backup.bin", backup), ("test_moved.bin", moved), ("test_stale.bin", stale), ("test_tb.bin", tb)):
         open(os.path.join(DIR, name), "wb").write(data)
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
@@ -58,11 +60,19 @@ async def main():
             note = await pg.inner_text("#plan")
             check(lang + " NVS out of date: ota_1, note (" + st3[:60] + ")", "ota_1" in st3 and "ota_2" in st3
                   and not await pg.is_disabled("#write") and ("out of date" in note or "veraltet" in note))
+            await pg.evaluate("""async()=>{const g=async n=>new Uint8Array(await (await fetch(n)).arrayBuffer());
+                window.teddyboxTest.setBackup(await g('test_ofw.bin'))}""")
+            radios = await pg.eval_on_selector_all("#bootlist input", "l=>l.map(r=>r.disabled)")
+            txt = await pg.inner_text("#bootlist")
+            check(lang + " boot chooser: ota_0 offered, damaged ota_1 and booted ota_2 not (" + str(radios) + ")",
+                  not await pg.is_hidden("#bootsel") and radios == [False, True, True] and "checksum wrong" in txt)
+            await pg.check("#bootlist input >> nth=0")
+            check(lang + " boot button needs a connection", await pg.is_disabled("#bootbtn"))
             check(lang + " no errors", not errs)
             if errs:
                 print(errs)
         await b.close()
-    for name in ("test_backup.bin", "test_moved.bin", "test_stale.bin", "test_tb.bin"):
+    for name in ("test_ofw.bin", "test_backup.bin", "test_moved.bin", "test_stale.bin", "test_tb.bin"):
         os.remove(os.path.join(DIR, name))
     print("flash_ui: " + ("all ok" if not bad else "%d FAILED" % bad))
     sys.exit(1 if bad else 0)

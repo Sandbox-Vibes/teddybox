@@ -91,5 +91,36 @@ check("not a TeddyBox image", flash([PD, None, EU], 2, roles), app("other"), "ST
 check("image too big", flash([PD, None, EU], 2, roles), TB + b"\0" * 0x220000, "STOP")
 check("backup too short", flash([PD, None, EU], 2, roles)[:0x400000], TB, "STOP")
 
+
+
+def check_boot(name, fl, want):
+    """boot_choices() and the plugin's bootChoices() on the same image"""
+    global fails
+    import subprocess
+    import tempfile
+
+    try:
+        got = " ".join("%d:%s" % (i, why or "ok") for i, _, _, why in ti.boot_choices(fl))
+    except ti.Stop:
+        got = "STOP"
+    js = got
+    if shutil.which("node"):
+        d = tempfile.mkdtemp()
+        fp = os.path.join(d, "f.bin")
+        open(fp, "wb").write(fl)
+        js = subprocess.run(["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "boot_choices_cli.mjs"), fp],
+                            capture_output=True, text=True).stdout.strip()
+        shutil.rmtree(d)
+    ok = got == want and js == want
+    fails += not ok
+    print("%s boot: %s: %s%s" % ("ok  " if ok else "FAIL", name, got, "" if ok else " (want %s, plugin %s)" % (want, js)))
+
+
+check_boot("after start original firmware", flash([TB5, TB6, EU], 2, tbr), "0:ok 1:ok 2:ok")
+check_boot("PD app is not offered, empty slot", flash([PD, None, EU], 2, roles), "0:not offered 1:empty 2:ok")
+check_boot("half-written TeddyBox is refused", flash([PD, app("teddybox", broken=True), EU], 2, roles), "0:not offered 1:checksum wrong 2:ok")
+check_boot("no partition table", flash([PD, None, EU], 2, roles, table=False), "STOP")
+check("damaged TeddyBox file", flash([PD, None, EU], 2, roles), app("teddybox", broken=True), "STOP")
+
 print("install: %s" % ("all tests ok" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

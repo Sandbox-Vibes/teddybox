@@ -805,7 +805,7 @@ Make a full backup first and keep it safe (it contains the box certificate
 and the original firmware):
 
 ```sh
-esptool.py -b 921600 read_flash 0x0 0x800000 backup.bin
+esptool.py -b 460800 read_flash 0x0 0x800000 backup.bin
 python3 tools/teddybox_install.py backup.bin teddybox-vX.Y.Z.bin
 ```
 
@@ -844,6 +844,18 @@ go** (see "Gestures"). Or with esptool:
 dd if=backup.bin of=otadata_original.bin bs=4096 skip=367 count=2
 esptool.py write_flash 0x16f000 otadata_original.bin
 ```
+
+Back to TeddyBox after that, without writing the firmware again: in the
+plugin's installer, after the backup, "Or only switch the boot slot", or
+
+```sh
+esptool.py -b 460800 read_flash 0x0 0x800000 backup.bin
+python3 tools/teddybox_install.py backup.bin --boot ota_0   # the slot TeddyBox is in
+```
+
+Both only offer slots that hold a complete TeddyBox or original EU image
+(checksum and SHA-256 checked in the backup) and write only the boot
+selection.
 
 ## Firmware updates
 

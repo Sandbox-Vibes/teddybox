@@ -15,16 +15,31 @@ def pt_entry(ptype, sub, off, size, label):
     return struct.pack("<HBBII16sI", 0x50AA, ptype, sub, off, size, label.encode(), 0)
 
 
-def app(project, version="v1", chip=9, size=0x200):
-    img = bytearray(size)
-    img[0] = 0xE9
-    img[1] = 1
-    struct.pack_into("<H", img, 12, chip)
-    d = 32
-    struct.pack_into("<I", img, d, 0xABCD5432)
-    img[d + 0x10:d + 0x10 + len(version)] = version.encode()
-    img[d + 0x30:d + 0x30 + len(project)] = project.encode()
-    return bytes(img)
+def app(project, version="v1", chip=9, size=0x200, broken=False):
+    """a complete app image as the bootloader checks it: one segment holding
+    the app description, checksum, appended SHA-256"""
+    import hashlib
+
+    seg = bytearray(256)
+    struct.pack_into("<I", seg, 0, 0xABCD5432)
+    seg[0x10:0x10 + len(version)] = version.encode()
+    seg[0x30:0x30 + len(project)] = project.encode()
+    hdr = bytearray(24)
+    hdr[0] = 0xE9
+    hdr[1] = 1
+    struct.pack_into("<H", hdr, 12, chip)
+    hdr[23] = 1  # hash appended
+    img = hdr + struct.pack("<II", 0x3C000020, len(seg)) + seg
+    x = 0xEF
+    for b in seg:
+        x ^= b
+    while (len(img) + 1) % 16:
+        img.append(0)
+    img.append(x)
+    img += hashlib.sha256(img).digest()
+    if broken:
+        img[100] ^= 1
+    return bytes(img.ljust(size, b"\0"))
 
 
 def nvs_page(strings, seq=0, full=False):
