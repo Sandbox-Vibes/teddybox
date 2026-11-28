@@ -800,16 +800,35 @@ bootable. Keep the flash dump: it contains the PD app if you want it back.
 
 ## Install (into the free slot)
 
-Make a full backup first and keep it safe (it contains the box certificate):
+Make a full backup first and keep it safe (it contains the box certificate
+and the original firmware):
 
 ```sh
 esptool.py -b 921600 read_flash 0x0 0x800000 backup.bin
-python3 tools/make_otadata.py backup.bin 1 otadata_teddybox.bin
-esptool.py -b 921600 write_flash 0x3a0000 teddybox/build/teddybox.bin 0x16f000 otadata_teddybox.bin
+python3 tools/teddybox_install.py backup.bin teddybox-vX.Y.Z.bin
 ```
+
+`teddybox_install.py` reads the backup and finds the slot TeddyBox may go
+into: which slot holds the original EU firmware (app headers, NVS
+`TB_OTA`, the slot that boots now) and which one is free. Which slot that
+is differs between boxes: after updates of the original firmware, the EU
+app can sit in ota_1 instead of ota_2. It writes `otadata_teddybox.bin`
+(boot selection for that slot) next to the backup and prints the esptool
+command; `--write` (and `--port`) runs it after asking. It stops without
+writing anything if the layout is unexpected or the free slot is not
+certain.
 
 Only the free slot and the 8 KiB boot selection are written. Bootloader,
 partition table, NVS, certificates and both original apps stay as they are.
+Never flash a bootloader, a partition table or an `ota_data_initial.bin`.
+
+The manual way, only if you checked your layout (see "Flash layout"; here
+ota_1 free):
+
+```sh
+python3 tools/make_otadata.py backup.bin 1 otadata_teddybox.bin
+esptool.py -b 921600 write_flash 0x3a0000 teddybox-vX.Y.Z.bin 0x16f000 otadata_teddybox.bin
+```
 
 Back to the original firmware: the button "Start original firmware" on
 the setup page or in Home Assistant, or on the box: **upside down**, both

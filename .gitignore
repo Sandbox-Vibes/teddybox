@@ -17,5 +17,7 @@ teddybox/sdkconfig.old
 # host test executables
 tests/host/test_*
 !tests/host/test_*.c
+!tests/host/test_*.py
+__pycache__/
 tests/host/dac_sim/test_dac
 tests/host/nfc_sim/sim
