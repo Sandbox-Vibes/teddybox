@@ -53,12 +53,15 @@ export function nvsNamespace(f, part, wanted) {
       if (st === 2) {
         const key = cstr(f, e + 8, 16);
         if (f[e] === 0 && f[e + 1] === 0x01 && key === wanted) nsIndex = f[e + 24];
-        entries.push({ ns: f[e], type: f[e + 1], key, e, more: e + 32 });
+        entries.push({ ns: f[e], type: f[e + 1], key, e, more: e + 32, seq: u32(f, p + 4), idx: i });
         i += span;
       } else i++;
     }
   }
   if (nsIndex === null) return null;
+  /* a key written twice (an update cut off before the old entry was erased):
+     the one in the newer page counts, as in ESP-IDF */
+  entries.sort((a, b) => a.seq - b.seq || a.idx - b.idx);
   const out = {};
   for (const x of entries) {
     if (x.ns !== nsIndex) continue;
@@ -127,6 +130,25 @@ function slotOf(value, slots) {
   const v = String(value).trim().toLowerCase();
   const i = slots.findIndex((s, n) => [s.label.toLowerCase(), "ota_" + n, String(n), "0x" + s.offset.toString(16)].includes(v));
   return i >= 0 ? i : null;
+}
+
+/* what the backup holds, without any decision (shown also when plan() stops):
+   {slots: [{label, offset, project, version}], boot, roles} */
+export function inspect(f) {
+  const parts = partitions(f);
+  const slots = parts.filter((p) => p.type === 0 && p.sub >= 0x10 && p.sub <= 0x12).sort((a, b) => a.sub - b.sub);
+  const nvs = parts.filter((p) => p.type === 1 && p.sub === 2);
+  const tbota = nvs.length ? nvsNamespace(f, nvs[0], "TB_OTA") || {} : {};
+  const roles = {};
+  for (const k of ["EU", "PD", "FREE"]) if (k in tbota) roles[k] = tbota[k];
+  return {
+    slots: slots.map((s) => {
+      const d = appDesc(f, s.offset);
+      return { label: s.label, offset: s.offset, project: d ? d.project : "", version: d ? d.version : "" };
+    }),
+    boot: f.length === FLASH_SIZE ? bootedSlot(f) : null,
+    roles,
+  };
 }
 
 /* the plan: {slot, offset, size, euSlot, slots, boot, roles, tb}; throws Stop */

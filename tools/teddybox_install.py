@@ -93,7 +93,7 @@ def nvs_namespace(flash, part, wanted):
                 key = cstr(e[8:24])
                 if ns == 0 and typ == 0x01 and key == wanted:
                     ns_index = e[24]
-                entries.append((ns, typ, key, e, page[64 + (i + 1) * 32:64 + (i + span) * 32]))
+                entries.append((struct.unpack_from("<I", page, 4)[0], i, ns, typ, key, e, page[64 + (i + 1) * 32:64 + (i + span) * 32]))
                 i += span
             else:
                 i += 1
@@ -101,7 +101,10 @@ def nvs_namespace(flash, part, wanted):
     if ns_index is None:
         return None
     ints = {0x01: "<B", 0x11: "<b", 0x02: "<H", 0x12: "<h", 0x04: "<I", 0x14: "<i", 0x08: "<Q", 0x18: "<q"}
-    for ns, typ, key, e, more in entries:
+    # a key written twice (an update cut off before the old entry was
+    # erased): the one in the newer page counts, as in ESP-IDF
+    entries.sort(key=lambda x: (x[0], x[1]))
+    for _, _, ns, typ, key, e, more in entries:
         if ns != ns_index:
             continue
         if typ in ints:

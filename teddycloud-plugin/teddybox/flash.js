@@ -1,6 +1,6 @@
 // TeddyBox install wizard: backup, check, write over WebSerial (esptool-js)
 import { ESPLoader, Transport } from "./esptool-s3.js";
-import { plan, makeOtadata, Stop, FLASH_SIZE, OTADATA_OFFSET } from "./install_plan.js";
+import { plan, inspect, makeOtadata, Stop, FLASH_SIZE, OTADATA_OFFSET } from "./install_plan.js";
 import { md5 } from "./md5.js";
 
 const REPO = "Sandbox-Vibes/teddybox";
@@ -31,6 +31,7 @@ const DE_TEXT = {
   "Reading {p} % …": "Lese {p} % …", "Checking the backup …": "Prüfe die Sicherung …",
   "The backup does not match the flash (MD5), read it again.": "Die Sicherung stimmt nicht mit dem Flash überein (MD5), bitte erneut lesen.",
   "Saved as {f}.": "Gespeichert als {f}.", "teddyCloud: backup stored, certificates taken over.": "teddyCloud: Sicherung abgelegt, Zertifikate übernommen.",
+  "teddyCloud: backup stored; it already has certificates for this box and keeps them.": "teddyCloud: Sicherung abgelegt; teddyCloud hat schon Zertifikate dieser Box und behält sie.",
   "teddyCloud: backup stored; certificates: {m}": "teddyCloud: Sicherung abgelegt; Zertifikate: {m}",
   "teddyCloud did not take the backup ({e}); keep the file.": "teddyCloud hat die Sicherung nicht angenommen ({e}); die Datei gut aufheben.",
   "Fetching {v} from GitHub …": "Hole {v} von GitHub …", "GitHub not reachable from the browser: choose the file.": "GitHub ist vom Browser aus nicht erreichbar: bitte die Datei wählen.",
@@ -142,7 +143,8 @@ async function readBackup() {
     let msg = T("Saved as {f}.", { f: file });
     try {
       const certs = await toTeddyCloud(data, id);
-      msg += " " + (certs ? T("teddyCloud: backup stored; certificates: {m}", { m: certs }) : T("teddyCloud: backup stored, certificates taken over."));
+      msg += " " + (certs ? (/already exists/i.test(certs) ? T("teddyCloud: backup stored; it already has certificates for this box and keeps them.") : T("teddyCloud: backup stored; certificates: {m}", { m: certs })) : T("teddyCloud: backup stored, certificates taken over."));
+      if (certs) log("teddyCloud extractCerts: " + certs);
     } catch (e) {
       msg += " " + T("teddyCloud did not take the backup ({e}); keep the file.", { e: e.message });
     }
@@ -210,6 +212,12 @@ function useFirmware(bin, name) {
   } catch (e) {
     thePlan = null;
     if (!(e instanceof Stop)) log(String(e && e.stack || e));
+    /* what was found, so the stop can be understood (no keys or WiFi data in it) */
+    const i = inspect(backup);
+    const rows = i.slots.map((s, n) => "<tr><td class=\"mono\">" + s.label + "</td><td>" + (s.project ? s.project + " " + s.version : T("empty")) + (n === i.boot ? " (" + T("boots now") + ")" : "") + "</td></tr>");
+    const roles = Object.entries(i.roles).map(([k, v]) => k + "=" + v).join(", ") || "–";
+    box.innerHTML = "<table><tr><th>" + T("Slot") + "</th><th>" + T("Content") + "</th></tr>" + rows.join("") + "</table><p class=\"small mono\">NVS TB_OTA: " + roles + "</p>";
+    log("slots: " + i.slots.map((s) => s.label + "=" + (s.project ? s.project + " " + s.version : "empty")).join(", ") + "; boots ota_" + i.boot + "; NVS TB_OTA: " + roles);
     status(3, T("Stop, nothing will be written: {e}", { e: e.message }), "err");
   }
 }

@@ -27,9 +27,9 @@ def app(project, version="v1", chip=9, size=0x200):
     return bytes(img)
 
 
-def nvs_page(strings):
+def nvs_page(strings, seq=0, full=False):
     page = bytearray(b"\xff" * 4096)
-    struct.pack_into("<I", page, 0, 0xFFFFFFFE)
+    struct.pack_into("<II", page, 0, 0xFFFFFFFC if full else 0xFFFFFFFE, seq)
     bitmap = bytearray(b"\xff" * 32)
     slot = [0]
 
@@ -50,7 +50,7 @@ def nvs_page(strings):
     return bytes(page)
 
 
-def flash(slots, boot, tb_ota=None, table=True):
+def flash(slots, boot, tb_ota=None, table=True, stale=None):
     f = bytearray(b"\xff" * FLASH_SIZE)
     if table:
         pt = pt_entry(1, 2, 0xB000, 0x5000, "nvs") + pt_entry(1, 0, 0x16F000, 0x2000, "otadata")
@@ -64,7 +64,10 @@ def flash(slots, boot, tb_ota=None, table=True):
     if boot is not None:
         f[0x16F000:0x16F000 + 0x1000] = make_otadata.make_entry(boot + 1)
     if tb_ota is not None:
-        f[0xB000:0xC000] = nvs_page(tb_ota)
+        f[0xB000:0xC000] = nvs_page(tb_ota, seq=2)
+    if stale is not None:
+        # an older full page after it with a key left written (cut-off update)
+        f[0xC000:0xD000] = nvs_page(stale, seq=1, full=True)
     return bytes(f)
 
 
