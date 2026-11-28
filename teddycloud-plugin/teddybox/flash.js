@@ -22,6 +22,7 @@ const DE_TEXT = {
   checkHint: "Die neueste Version wird von GitHub geholt; geht das im Browser nicht, wähle die teddybox-vX.Y.Z.bin aus dem Release selbst aus.",
   "Choose file": "Datei wählen", "4. Write": "4. Schreiben", "Write TeddyBox": "TeddyBox schreiben", "5. Set up": "5. Einrichten",
   next1: "Adapter abziehen, Boot-Jumper entfernen, Akku wieder anschließen und die Box einschalten.",
+  update5: "TeddyBox war schon installiert: Die Einstellungen bleiben auf der SD-Karte, es gibt nichts einzurichten. Die Box startet mit der neuen Version; die Plugin-Übersicht zeigt sie, sobald die Box online ist.",
   next2: "TeddyBox startet ihre Einrichtung: Handy oder Rechner mit dem WLAN „TeddyBox-xxxx“ verbinden und http://192.168.4.1/ öffnen, falls die Seite nicht von selbst aufgeht.",
   next3: "WLAN und teddyCloud eintragen (Adresse, Port 443, Web-Port, CA-Zertifikat certs/server/ca.der) und speichern.",
   next4: "Zurück zur Original-Firmware jederzeit: Box auf den Kopf, beide Ohren 20 s halten, loslassen.",
@@ -263,6 +264,9 @@ async function write() {
     }
     status(4, T("Written and checked. The box restarts."), "ok");
     done(4);
+    const again = thePlan.descs[thePlan.boot] && thePlan.descs[thePlan.boot].project === "teddybox";
+    $("update5").hidden = !again;
+    $("new5").hidden = again;
     enable(5);
     await loader.after("hard_reset").catch(() => {});
   } catch (e) {
