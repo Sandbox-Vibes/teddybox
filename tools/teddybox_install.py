@@ -166,7 +166,13 @@ def plan(flash, tb):
 
     eu = [i for i, d in enumerate(descs) if d and d[0] == OFW_EU]
     eu_nvs = slot_of(roles["EU"], slots) if "EU" in roles else None
-    if eu_nvs is not None:
+    stale = False
+    if eu_nvs is not None and eu_nvs not in eu and len(eu) == 1 and descs[eu_nvs] and descs[eu_nvs][0] == "teddybox":
+        # TeddyBox was written over the slot NVS still calls EU; the original firmware is in exactly one other slot
+        print("  NVS is out of date (ota_%d holds TeddyBox); the original EU firmware is in ota_%d" % (eu_nvs, eu[0]))
+        stale = True
+        eu_slot = eu[0]
+    elif eu_nvs is not None:
         if eu_nvs not in eu:
             raise Stop("NVS names ota_%d as the EU app, but it does not hold %s" % (eu_nvs, OFW_EU))
         eu_slot = eu_nvs
@@ -177,7 +183,7 @@ def plan(flash, tb):
     else:
         raise Stop("cannot tell for sure which slot holds the original EU firmware (%s)" % (", ".join("ota_%d" % i for i in eu) or "none found"))
 
-    free_nvs = slot_of(roles["FREE"], slots) if "FREE" in roles else None
+    free_nvs = slot_of(roles["FREE"], slots) if "FREE" in roles and not stale else None
     if free_nvs is not None and free_nvs == eu_slot:
         raise Stop("NVS names ota_%d both as the EU app and as free" % eu_slot)
     candidates = []

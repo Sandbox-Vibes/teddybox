@@ -171,14 +171,19 @@ export function plan(f, tb) {
   const eu = descs.map((d, i) => (d && d.project === OFW_EU ? i : -1)).filter((i) => i >= 0);
   const euNvs = "EU" in roles ? slotOf(roles.EU, slots) : null;
   let euSlot;
-  if (euNvs !== null) {
+  let stale = false;
+  if (euNvs !== null && !eu.includes(euNvs) && eu.length === 1 && descs[euNvs] && descs[euNvs].project === "teddybox") {
+    // TeddyBox was written over the slot NVS still calls EU; the original firmware is in exactly one other slot
+    stale = true;
+    euSlot = eu[0];
+  } else if (euNvs !== null) {
     if (!eu.includes(euNvs)) throw new Stop(`NVS names ota_${euNvs} as the EU app, but it does not hold ${OFW_EU}`);
     euSlot = euNvs;
   } else if (eu.length === 1) euSlot = eu[0];
   else if (eu.includes(boot)) euSlot = boot;
   else throw new Stop(`cannot tell for sure which slot holds the original EU firmware (${eu.map((i) => "ota_" + i).join(", ") || "none found"})`);
 
-  const freeNvs = "FREE" in roles ? slotOf(roles.FREE, slots) : null;
+  const freeNvs = "FREE" in roles && !stale ? slotOf(roles.FREE, slots) : null;
   if (freeNvs !== null && freeNvs === euSlot) throw new Stop(`NVS names ota_${euSlot} both as the EU app and as free`);
   let cand = [];
   descs.forEach((d, i) => {
@@ -195,5 +200,5 @@ export function plan(f, tb) {
   if (!d || d.project !== "teddybox") throw new Stop("the TeddyBox file is not a TeddyBox app image");
   if (d.chip !== 9) throw new Stop(`the TeddyBox file is not built for the ESP32-S3 (chip id ${d.chip})`);
   if (tb.length > slots[slot].size) throw new Stop(`the TeddyBox file (${tb.length >> 10} KB) does not fit ota_${slot} (${slots[slot].size >> 10} KB)`);
-  return { slot, offset: slots[slot].offset, size: slots[slot].size, euSlot, boot, roles, descs, tb: d };
+  return { slot, offset: slots[slot].offset, size: slots[slot].size, euSlot, boot, roles, staleNvs: stale, descs, tb: d };
 }

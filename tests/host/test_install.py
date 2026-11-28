@@ -74,6 +74,13 @@ check("TeddyBox installed and booting: again into its slot", flash([PD, app("ted
 check("TeddyBox booting in ota_0 after updates: there again", flash([app("teddybox", "v0.7.4"), None, EU], 0, roles), TB, 0)
 check("TeddyBox in ota_0 not booting, ota_1 FREE: unclear", flash([app("teddybox", "v0.7.4"), None, EU], 2, roles), TB, "STOP")
 check("stale EU entry in an older NVS page: the newer counts", flash([PD, OLD_EU, EU], 2, roles, stale={"EU": "ota_1"}), TB, 1)
+tbr = {"EU": "ota_1", "PD": "ota_0", "FREE": "ota_2"}
+TB5, TB6 = app("teddybox", "v0.7.4-5"), app("teddybox", "v0.7.4-6")
+check("NVS out of date: EU slot holds TeddyBox, EU only in ota_2", flash([TB5, TB6, EU], 1, tbr), TB, 1)
+check("NVS out of date, TeddyBox booting in ota_0", flash([TB5, TB6, EU], 0, tbr), TB, 0)
+check("NVS out of date, EU in two slots: unclear", flash([EU, TB6, EU], 1, tbr), TB, "STOP")
+check("NVS EU slot holds PD app, not TeddyBox: stop", flash([TB5, PD, EU], 0, tbr), TB, "STOP")
+check("NVS out of date, TeddyBox not booting: unclear", flash([TB5, TB6, EU], 2, tbr), TB, "STOP")
 check("NVS names one slot EU and FREE", flash([PD, EU, None], 1, {"EU": "ota_1", "FREE": "ota_1"}), TB, "STOP")
 check("no partition table", flash([PD, None, EU], 2, roles, table=False), TB, "STOP")
 check("image for another chip", flash([PD, None, EU], 2, roles), app("teddybox", chip=0), "STOP")

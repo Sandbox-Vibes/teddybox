@@ -41,6 +41,7 @@ const DE_TEXT = {
   "Checksum of {f} does not match SHA256SUMS.": "Prüfsumme von {f} passt nicht zu SHA256SUMS.",
   Slot: "Slot", Content: "Inhalt", "empty": "leer", "boots now": "startet jetzt", "original firmware (stays)": "Original-Firmware (bleibt)",
   "TeddyBox {v} goes here": "TeddyBox {v} kommt hierhin",
+  "The NVS of the original firmware is out of date (it still names ota_{n} as EU); the slots themselves count.": "Das NVS der Original-Firmware ist veraltet (nennt noch ota_{n} als EU); maßgeblich ist, was in den Slots liegt.",
   "TeddyBox {v} into ota_{s}, the original firmware stays in ota_{e}.": "TeddyBox {v} kommt nach ota_{s}, die Original-Firmware bleibt in ota_{e}.",
   "Stop, nothing will be written: {e}": "Halt, es wird nichts geschrieben: {e}",
   "Write TeddyBox {v} into ota_{s} and switch the boot selection to it?": "TeddyBox {v} nach ota_{s} schreiben und die Bootauswahl darauf umstellen?",
@@ -197,6 +198,11 @@ async function fetchRelease() {
   }
 }
 
+function slotNum(v) {
+  const m = String(v).match(/(\d+)\s*$/);
+  return m ? m[1] : v;
+}
+
 function useFirmware(bin, name) {
   tb = bin;
   tbName = name;
@@ -211,7 +217,9 @@ function useFirmware(bin, name) {
       if (i === p.slot) what = "<b>" + T("TeddyBox {v} goes here", { v: p.tb.version }) + "</b> (" + what + ")";
       return "<tr><td class=\"mono\">ota_" + i + "</td><td>" + what + "</td></tr>";
     });
-    box.innerHTML = "<table><tr><th>" + T("Slot") + "</th><th>" + T("Content") + "</th></tr>" + rows.join("") + "</table>";
+    box.innerHTML = "<table><tr><th>" + T("Slot") + "</th><th>" + T("Content") + "</th></tr>" + rows.join("") + "</table>" +
+      (p.staleNvs ? "<p class=\"small\">" + T("The NVS of the original firmware is out of date (it still names ota_{n} as EU); the slots themselves count.", { n: slotNum(p.roles.EU) }) + "</p>" : "");
+    if (p.staleNvs) log("NVS TB_OTA out of date (EU=" + p.roles.EU + "), original firmware found in ota_" + p.euSlot);
     status(3, T("TeddyBox {v} into ota_{s}, the original firmware stays in ota_{e}.", { v: p.tb.version, s: p.slot, e: p.euSlot }), "ok");
     done(3);
     enable(4);
