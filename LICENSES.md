@@ -12,6 +12,7 @@ license.
 | `teddybox/main/www/opusenc.js` (opus-recorder 8.0.5 `encoderWorker.min.js`: libopus 1.3.1 and the Speex resampler compiled to WebAssembly) | MIT (opus-recorder, `www/opusenc.LICENSE.md`); libopus BSD 3-clause, Speex resampler BSD 3-clause |
 | `teddybox/components/audio_stream/`, board files in `components/toniebox/` based on ESP-ADF | ESPRESSIF MIT License (file headers; use on Espressif products) |
 | `teddybox/components/lis3dh/` | parts after electricimp's LIS3DH library (MIT), see the file header |
+| `teddycloud-plugin/teddybox/esptool-s3.js` (esptool-js 0.7.1 with the ESP32-S3 stub, pako, atob-lite, bundled with esbuild) | Apache 2.0 (esptool-js), MIT and Zlib (pako), MIT (atob-lite); texts in `teddycloud-plugin/teddybox/THIRD_PARTY_LICENSES.txt` |
 | ESP-IDF, ESP-ADF (fetched by `setup_libs.sh`, not in this repository) | Apache 2.0 / ESPRESSIF MIT |
 
 Where a file of the fork changes an upstream or third-party file, the

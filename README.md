@@ -482,8 +482,9 @@ unfinished download, one after another.
 controls the boxes like Home Assistant does: what plays, previous/next
 chapter, stop, volume, sleep timer, battery; LED, sound, maximum volume,
 lowest step, switch-off time, slap and tilt; switch off, setup mode,
-original firmware; the crash log. Copy the folder into teddyCloud's
-`plugins` folder; details in its README.
+original firmware; the crash log. It also has an installer for new boxes
+(backup, slot check and writing over Web Serial in the browser). Copy the
+folder into teddyCloud's `plugins` folder; details in its README.
 
 The box and the page exchange files in teddyCloud's library
 (`teddybox/<mac>/`), over teddyCloud's web port (`tc_web_port`, plain HTTP,
@@ -807,6 +808,10 @@ and the original firmware):
 esptool.py -b 921600 read_flash 0x0 0x800000 backup.bin
 python3 tools/teddybox_install.py backup.bin teddybox-vX.Y.Z.bin
 ```
+
+Or in the browser: the installer of the teddyCloud plugin (`flash.html`,
+Chrome or Edge, teddyCloud over https) does the backup, the same check and
+the writing over Web Serial, see the plugin's README.
 
 `teddybox_install.py` reads the backup and finds the slot TeddyBox may go
 into: which slot holds the original EU firmware (app headers, NVS
