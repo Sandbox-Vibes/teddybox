@@ -45,7 +45,7 @@
       <p class="small"><a href="https://tonies-wiki.revvox.de/docs/tools/teddycloud/setup/dump-certs/esp32/" target="_blank" rel="noopener" data-t="Wiring and download mode (teddyCloud wiki)">Wiring and download mode (teddyCloud wiki)</a></p>
       <div class="row">
         <label class="small"><span data-t="Speed">Speed</span>
-          <select id="baud"><option value="921600">921600</option><option value="460800">460800</option><option value="115200" data-t="115200 (slow, if the others fail)">115200 (slow, if the others fail)</option></select></label>
+          <select id="baud"><option value="460800" data-t="460800 (recommended)">460800 (recommended)</option><option value="921600" data-t="921600 (fast, not with every adapter)">921600 (fast, not with every adapter)</option><option value="115200" data-t="115200 (slow, if the others fail)">115200 (slow, if the others fail)</option></select></label>
         <button class="btn primary" id="connect" type="button" data-t="Connect">Connect</button>
       </div>
       <p class="status" id="st1"></p>
@@ -53,7 +53,7 @@
 
     <section class="step off" id="s2">
       <h2 data-t="2. Back up the flash">2. Back up the flash</h2>
-      <p class="small" data-t="backupHint">Reads all 8 MB (about 2 minutes at 921600). The backup is saved on this computer and uploaded to teddyCloud, which takes over the box's certificates from it. Keep it: it holds the box's private key and the original firmware.</p>
+      <p class="small" data-t="backupHint">Reads all 8 MB (about 3 minutes at 460800). The backup is saved on this computer and uploaded to teddyCloud, which takes over the box's certificates from it. Keep it: it holds the box's private key and the original firmware.</p>
       <div class="row"><button class="btn primary" id="backup" type="button" disabled data-t="Read and save">Read and save</button></div>
       <progress id="p2" max="100" value="0" hidden></progress>
       <p class="status" id="st2"></p>
@@ -62,7 +62,7 @@
     <section class="step off" id="s3">
       <h2 data-t="3. Check">3. Check</h2>
       <p class="small" data-t="checkHint">The latest release is fetched from GitHub; if the browser cannot, choose the teddybox-vX.Y.Z.bin from the release yourself.</p>
-      <div class="row"><input type="file" id="tbfile" accept=".bin" hidden /><button class="btn" id="tbpick" type="button" hidden data-t="Choose file">Choose file</button></div>
+      <div class="row"><input type="file" id="tbfile" accept=".bin" hidden /><button class="btn" id="tbpick" type="button" hidden data-t="Choose file">Choose file</button><a id="tbrel" href="https://github.com/Sandbox-Vibes/teddybox/releases/latest" target="_blank" rel="noopener" hidden data-t="Download from the latest release">Download from the latest release</a></div>
       <div id="plan"></div>
       <p class="status" id="st3"></p>
     </section>

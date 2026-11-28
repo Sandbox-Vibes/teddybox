@@ -12,9 +12,12 @@ const DE_TEXT = {
   "1. Connect the box": "1. Box verbinden",
   connectHint: "Wie beim ESP32-Werkzeug von teddyCloud: Die Box ist offen, ihr serieller Anschluss hängt an einem USB-Seriell-Adapter, der Boot-Jumper ist gesetzt. Box vom Strom trennen, auf Verbinden klicken, den Adapter wählen und gleich danach den Strom anschließen: Die Box startet dann im Download-Modus (LED aus).",
   "Wiring and download mode (teddyCloud wiki)": "Anschluss und Download-Modus (teddyCloud-Wiki)",
-  Speed: "Geschwindigkeit", "115200 (slow, if the others fail)": "115200 (langsam, falls die anderen scheitern)", Connect: "Verbinden",
+  Speed: "Geschwindigkeit", "115200 (slow, if the others fail)": "115200 (langsam, falls die anderen scheitern)",
+  "460800 (recommended)": "460800 (empfohlen)", "921600 (fast, not with every adapter)": "921600 (schnell, nicht mit jedem Adapter)",
+  "Download from the latest release": "Aus dem neuesten Release herunterladen",
+  "The transfer was disturbed ({e}). Connect again with a lower speed (460800 or 115200): disconnect the power, click Connect, connect the power.": "Die Übertragung war gestört ({e}). Mit niedrigerer Geschwindigkeit neu verbinden (460800 oder 115200): Strom trennen, Verbinden klicken, Strom anschließen.", Connect: "Verbinden",
   "2. Back up the flash": "2. Flash sichern",
-  backupHint: "Liest alle 8 MB (etwa 2 Minuten bei 921600). Die Sicherung wird auf diesem Rechner gespeichert und an teddyCloud geschickt, das daraus die Zertifikate der Box übernimmt. Gut aufheben: Sie enthält den privaten Schlüssel der Box und die Original-Firmware.",
+  backupHint: "Liest alle 8 MB (etwa 3 Minuten bei 460800). Die Sicherung wird auf diesem Rechner gespeichert und an teddyCloud geschickt, das daraus die Zertifikate der Box übernimmt. Gut aufheben: Sie enthält den privaten Schlüssel der Box und die Original-Firmware.",
   "Read and save": "Lesen und speichern", "3. Check": "3. Prüfen",
   checkHint: "Die neueste Version wird von GitHub geholt; geht das im Browser nicht, wähle die teddybox-vX.Y.Z.bin aus dem Release selbst aus.",
   "Choose file": "Datei wählen", "4. Write": "4. Schreiben", "Write TeddyBox": "TeddyBox schreiben", "5. Set up": "5. Einrichten",
@@ -154,7 +157,10 @@ async function readBackup() {
     await fetchRelease();
   } catch (e) {
     log(String(e && e.stack || e));
-    status(2, T("Failed: {e}", { e: e.message || e }), "err");
+    /* seen at 921600 with an FT232R adapter: "Serial data stream stopped" */
+    status(2, T("The transfer was disturbed ({e}). Connect again with a lower speed (460800 or 115200): disconnect the power, click Connect, connect the power.", { e: e.message || e }), "err");
+    const sel = $("baud");
+    if (sel.selectedIndex < sel.options.length - 1 && +sel.value > 115200) sel.value = +sel.value > 460800 ? "460800" : "115200";
     $("backup").disabled = false;
   }
 }
@@ -187,6 +193,7 @@ async function fetchRelease() {
     log("GitHub: " + (e.message || e));
     status(3, T("GitHub not reachable from the browser: choose the file."), "warn");
     $("tbpick").hidden = false;
+    $("tbrel").hidden = false;
   }
 }
 
