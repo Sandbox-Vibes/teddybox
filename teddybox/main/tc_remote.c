@@ -378,6 +378,12 @@ static int poll_commands(void)
         free(buf);
         return -1;
     }
+    if (status == 404)
+    {
+        /* an empty one, else teddyCloud logs two lines for every poll */
+        static const char empty[] = "{\"v\":1,\"cmds\":[]}";
+        upload("cmd.json", empty, sizeof(empty) - 1);
+    }
     int ran = 0;
     cJSON *j = status == 200 ? cJSON_Parse(buf) : NULL;
     free(buf);
