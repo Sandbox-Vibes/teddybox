@@ -19,6 +19,7 @@
 #include "mqtt_client.h"
 
 #include "mqtt_ha.h"
+#include "box_state.h"
 #include "board.h"
 #include "mqtt_ha_payload.h"
 #include "settings.h"
@@ -106,130 +107,16 @@ static void mqtt_publish_discovery(void)
     ESP_LOGI(TAG, "Home Assistant discovery sent (%d entities)", ha_discovery_count());
 }
 
-static void mqtt_collect_state(ha_state_t *st)
-{
-    memset(st, 0, sizeof(*st));
-    st->playing = pb_is_playing();
-    st->uid = st->playing ? pb_get_current_uid() : 0;
-    /* name looked up from the SD card only when the tonie or the names change */
-    static uint64_t name_uid;
-    static uint32_t name_version;
-    static char name[sizeof(st->tonie_name)];
-    if (st->uid != name_uid || tonie_names_version() != name_version)
-    {
-        name_uid = st->uid;
-        name_version = tonie_names_version();
-        name[0] = 0;
-        if (st->uid)
-        {
-            tonie_name_lookup(st->uid, name, sizeof(name));
-        }
-    }
-    strlcpy(st->tonie_name, name, sizeof(st->tonie_name));
-    st->chapters = st->playing ? pb_get_chapter_count() : 0;
-    st->chapter = st->chapters ? pb_get_chapter() + 1 : 0;
-    st->volume = ctrl_get_volume();
-    st->battery_mv = battery_get_mv();
-    st->battery_state = battery_state_name(battery_get_state());
-    /* unknown while charging: the charger lifts the voltage */
-    st->battery_percent = battery_get_state() == BATTERY_UNKNOWN || battery_is_charging()
-                              ? -1
-                              : ha_battery_percent(battery_get_rest_mv(), settings_get()->bat_critical_mv);
-    st->charging = battery_is_charging();
-    st->headphones = pb_headphones_connected();
-    st->speaker_eq = ctrl_get_speaker_eq();
-    st->led = ctrl_get_led_brightness();
-    st->slap = settings_get()->slap_level;
-    st->tilt = settings_get()->tilt_level;
-    st->slap_reverse = settings_get()->slap_reverse;
-    st->sleep_timer = ctrl_get_sleep_timer();
-
-    pb_progress_t p;
-    pb_get_progress(&p);
-    st->progress = st->playing ? p.progress : -1;
-    st->chapter_progress = st->playing ? p.chapter_progress : -1;
-    st->position_ds = st->playing ? p.position_ds : -1;
-    st->duration_ds = st->playing ? p.duration_ds : -1;
-    st->download = p.download;
-
-    wifi_ap_record_t ap;
-    st->rssi = (wifi_is_connected() && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.rssi : 0;
-}
-
-/* true if something changed the user would notice; rssi and voltage alone only go out periodically */
-static bool state_differs(const ha_state_t *a, const ha_state_t *b)
-{
-    return a->playing != b->playing || a->uid != b->uid || a->chapter != b->chapter || a->chapters != b->chapters ||
-           a->volume != b->volume || a->charging != b->charging || a->headphones != b->headphones || a->speaker_eq != b->speaker_eq || a->led != b->led ||
-           a->slap != b->slap || a->tilt != b->tilt || a->slap_reverse != b->slap_reverse || a->sleep_timer != b->sleep_timer ||
-           strcmp(a->tonie_name, b->tonie_name) ||
-           /* a value appearing or disappearing (download starts/ends, duration known) goes out at once */
-           (a->download < 0) != (b->download < 0) || (a->duration_ds < 0) != (b->duration_ds < 0) ||
-           (a->download == 100) != (b->download == 100) ||
-           strcmp(a->battery_state, b->battery_state);
-}
-
 static void mqtt_handle_command(const char *topic, int topic_len, const char *data, int data_len)
 {
     int value = 0;
-    switch (ha_parse_command(&ctx, topic, topic_len, data, data_len, &value))
+    ha_cmd_t cmd = ha_parse_command(&ctx, topic, topic_len, data, data_len, &value);
+    if (cmd == HA_CMD_NONE)
     {
-    case HA_CMD_VOLUME:
-        ESP_LOGI(TAG, "Command: volume %d", value);
-        ctrl_request_volume(value);
-        break;
-    case HA_CMD_STOP:
-        ESP_LOGI(TAG, "Command: stop");
-        pb_stop();
-        break;
-    case HA_CMD_NEXT:
-        ESP_LOGI(TAG, "Command: next chapter");
-        pb_seek_chapter(1);
-        break;
-    case HA_CMD_PREV:
-        ESP_LOGI(TAG, "Command: previous chapter");
-        pb_seek_chapter(-1);
-        break;
-    case HA_CMD_SPEAKER_EQ:
-        ESP_LOGI(TAG, "Command: speaker EQ %d", value);
-        ctrl_request_speaker_eq(value);
-        break;
-    case HA_CMD_LED:
-        ESP_LOGI(TAG, "Command: LED brightness %d", value);
-        ctrl_request_led_brightness(value);
-        break;
-    case HA_CMD_SLAP:
-        ESP_LOGI(TAG, "Command: slap level %d", value);
-        ctrl_request_motion(value, -1, -1);
-        break;
-    case HA_CMD_TILT:
-        ESP_LOGI(TAG, "Command: tilt level %d", value);
-        ctrl_request_motion(-1, value, -1);
-        break;
-    case HA_CMD_SLAP_REVERSE:
-        ESP_LOGI(TAG, "Command: slap reverse %d", value);
-        ctrl_request_motion(-1, -1, value);
-        break;
-    case HA_CMD_SLEEP_TIMER:
-        ESP_LOGI(TAG, "Command: sleep timer %d min", value);
-        ctrl_request_sleep_timer(value);
-        break;
-    case HA_CMD_BOOT_ORIGINAL:
-        ESP_LOGW(TAG, "Command: start the original firmware");
-        ctrl_request_boot_original();
-        break;
-    case HA_CMD_SETUP:
-        ESP_LOGW(TAG, "Command: start setup");
-        ctrl_request_setup();
-        break;
-    case HA_CMD_POWEROFF:
-        ESP_LOGI(TAG, "Command: power off");
-        ctrl_request_poweroff();
-        break;
-    default:
         ESP_LOGW(TAG, "Unknown command topic '%.*s'", topic_len, topic);
-        break;
+        return;
     }
+    box_cmd_exec(cmd, value, "MQTT");
 }
 
 static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data)
@@ -291,81 +178,12 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
     }
 }
 
-static const char *reset_reason_text(esp_reset_reason_t r)
-{
-    switch (r)
-    {
-    case ESP_RST_POWERON:
-        return "power on";
-    case ESP_RST_SW:
-        return "restart (update, setup)";
-    case ESP_RST_PANIC:
-        return "crash";
-    case ESP_RST_INT_WDT:
-        return "interrupt watchdog";
-    case ESP_RST_TASK_WDT:
-        return "task watchdog";
-    case ESP_RST_WDT:
-        return "watchdog";
-    case ESP_RST_DEEPSLEEP:
-    {
-        /* with the wake source: unexpected wakes */
-        static char s[112];
-        const char *w = audio_board_wake_info();
-        snprintf(s, sizeof(s), "wake from deep sleep%s%s", *w ? ": " : "", w);
-        return s;
-    }
-    case ESP_RST_BROWNOUT:
-        return "brownout (low voltage)";
-    default:
-        return "other";
-    }
-}
-
 static void mqtt_publish_diag(void)
 {
-    static char boot_iso[32];
-    /* start time once the clock is set (from teddyCloud) */
-    if (!boot_iso[0])
-    {
-        time_t now = time(NULL);
-        if (now > 1700000000)
-        {
-            time_t boot = now - (time_t)(esp_timer_get_time() / 1000000);
-            struct tm tm;
-            gmtime_r(&boot, &tm);
-            strftime(boot_iso, sizeof(boot_iso), "%Y-%m-%dT%H:%M:%S+00:00", &tm);
-        }
-    }
-    /* last nightly update: "21.11. 03:12: 2 Tonie(s) aktualisiert" */
-    char update[96] = "";
-    char result[64];
-    time_t last = maint_last(result, sizeof(result));
-    if (last > 1700000000)
-    {
-        struct tm lt;
-        localtime_r(&last, &lt);
-        snprintf(update, sizeof(update), "%02d.%02d. %02d:%02d: %s", lt.tm_mday, lt.tm_mon + 1, lt.tm_hour, lt.tm_min, result);
-    }
-    /* a restart by the task watchdog names the task */
-    char reset_buf[64];
-    const char *reset_text = reset_reason_text(esp_reset_reason());
-    if (*taskwatch_last_reason())
-    {
-        snprintf(reset_buf, sizeof(reset_buf), "crash: %s", taskwatch_last_reason());
-        reset_text = reset_buf;
-    }
-    const esp_partition_t *running = esp_ota_get_running_partition();
-    ha_diag_t d = {
-        .free_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-        .min_free_kb = (int)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
-        .boot_iso = boot_iso,
-        .reset = reset_text,
-        .slot = running ? running->label : "",
-        .update = update,
-    };
+    static box_diag_t b;
+    box_diag_collect(&b);
     char json[320];
-    int len = ha_diag_json(&d, json, sizeof(json));
+    int len = ha_diag_json(&b.d, json, sizeof(json));
     if (len > 0)
     {
         if (esp_mqtt_client_publish(client, diag_topic, json, len, 0, 1) >= 0)
@@ -381,6 +199,7 @@ static void mqtt_ha_task(void *arg)
        reads the SD card, which needs ~1.5 KB of stack on its own */
     static ha_state_t last = {.battery_state = ""};
     static ha_state_t now;
+    static box_name_cache_t names;
     static char json[768];
     UBaseType_t stack_warned = 0;
     TickType_t last_sent = 0;
@@ -409,13 +228,13 @@ static void mqtt_ha_task(void *arg)
             last_diag = xTaskGetTickCount();
         }
 
-        mqtt_collect_state(&now);
+        box_state_collect(&now, &names);
         TickType_t since = xTaskGetTickCount() - last_sent;
         bool periodic = since >= pdMS_TO_TICKS(STATE_INTERVAL_MS);
         bool progress = since >= pdMS_TO_TICKS(PROGRESS_INTERVAL_MS) &&
                         (now.progress != last.progress || now.chapter_progress != last.chapter_progress ||
                          now.position_ds / 10 != last.position_ds / 10 || now.download != last.download);
-        if (force || periodic || progress || state_differs(&now, &last))
+        if (force || periodic || progress || box_state_differs(&now, &last))
         {
             int len = ha_state_json(&now, json, sizeof(json));
             UBaseType_t left = uxTaskGetStackHighWaterMark(NULL);

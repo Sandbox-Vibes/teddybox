@@ -112,6 +112,8 @@ bool cloud_download_busy(void);
 bool cloud_tls_busy(void);
 /* the Boxine cloud (opt-in fallback) is the backend in use, not teddyCloud */
 bool cloud_backend_is_boxine(void);
+/* teddyCloud answered (time) and is the backend in use */
+bool cloud_teddycloud_up(void);
 /* a DER certificate that teddyCloud made (its root CA), not Boxine's */
 bool cloud_ca_is_teddycloud(const uint8_t *der, size_t len);
 /* reads a file (certificate) into a new buffer */

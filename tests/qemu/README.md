@@ -14,6 +14,7 @@ media), builds it, patches out the ADC calibration QEMU does not have
 | `mkqresume.sh` | automatic resume after lost connections, abort while waiting | as `mkqdl.sh`, plus `cut_proxy.py 4443 127.0.0.1 443 50000` running (cuts every connection after 50 KB) |
 | `mkqdl.sh` | downloads: abort, resume, `.tmp` handling, migration | a local teddyCloud with cloud access off, client certificate in the assets FAT under `CERT/` |
 | `mkqofw.sh` | teddyCloud patch of the original firmware: names, checksum, SHA-256, CA; undo byte for byte, also after an interrupted run (`run` builds and runs) | the original firmware in a slot of the base image, CA and client certificate under `CERT/` |
+| `mkqtcr.sh` | remote control through teddyCloud: status.json, crash.txt, commands from cmd.json once and in id order, old commands skipped, last status before power off (`run` builds and runs) | as `mkqdl.sh`, teddyCloud web API on 127.0.0.1:80 |
 | `mkqra.sh` | read-ahead: SD hangs, seek, growing file, ending during a hang | |
 | `mkqtcset.sh` | box settings from teddyCloud: baseline, change taken over, box change stays (`run` drives teddyCloud's web API) | as `mkqdl.sh`, teddyCloud web API on 127.0.0.1:80 |
 | `mkqtonies.sh` | Tonies tab: list, upload (good, damaged, too short, made in the browser), protection, delete; TAF encoder files served gzip; crash log view/delete (`run` drives it with curl through a port forward) | |

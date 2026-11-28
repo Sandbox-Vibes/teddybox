@@ -25,6 +25,11 @@ int ctrl_get_led_brightness(void);
 void ctrl_request_motion(int slap, int tilt, int reverse);
 uint32_t ctrl_get_volume(void);
 
+/* lowest volume step in dB (-20..-40, -64 = lowest step silent), applied and saved */
+void ctrl_request_volume_min(int db);
+/* plain settings were changed (another task): the main loop saves the INI */
+void ctrl_request_save(void);
+
 void ctrl_request_poweroff(void);
 /* reboot into the original firmware (main loop) */
 void ctrl_request_boot_original(void);

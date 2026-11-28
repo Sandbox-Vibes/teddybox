@@ -7,7 +7,7 @@ set(srcs
     "ear_gestures.c" "sleep_timer.c" "tc_box_settings.c" "rtnl.c"
     "rtnl_encode.c" "proto/proto/toniebox.pb.freshness-check.fc-request.pb-c.c"
     "proto/proto/toniebox.pb.freshness-check.fc-response.pb-c.c" "mqtt_ha.c"
-    "mqtt_ha_payload.c" "setup_portal.c" "backup.c" "backup_zip.c" "maint.c"
+    "mqtt_ha_payload.c" "box_state.c" "tc_remote.c" "setup_portal.c" "backup.c" "backup_zip.c" "maint.c"
     "ogg_demux.c" "tb_opus_dec.c" "readahead.c" "taf_verify.c"
     "proto/protobuf-c.c" "proto/proto/toniebox.pb.taf-header.pb-c.c"
     "taskwatch.c" "mdns_min.c" "fw_fetch.c" "ofw_patch.c")

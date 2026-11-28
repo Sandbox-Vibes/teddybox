@@ -51,6 +51,7 @@
 #include "crashlog.h"
 #include "sleep_timer.h"
 #include "mqtt_ha.h"
+#include "tc_remote.h"
 #include "setup_portal.h"
 
 #include "config.h"
@@ -162,6 +163,22 @@ void ctrl_request_motion(int slap, int tilt, int reverse)
         s->slap_reverse = reverse;
     }
     ctrl_motion_save = true;
+}
+
+static volatile int ctrl_vmin_request = 0; /* 0 = none, else dB */
+static volatile bool ctrl_save_request = false;
+
+void ctrl_request_volume_min(int db)
+{
+    if (db == -64 || (db >= -40 && db <= -20))
+    {
+        ctrl_vmin_request = db;
+    }
+}
+
+void ctrl_request_save(void)
+{
+    ctrl_save_request = true;
 }
 
 int ctrl_volume_max(void)
@@ -562,6 +579,7 @@ void app_main(void)
         wifi_init();
         cloud_init();
         mqtt_ha_init();
+        tc_remote_init();
         maint_guard_start();
         maint_run();
         /* Home Assistant shows the result (WiFi needs a few seconds, the run
@@ -571,6 +589,7 @@ void app_main(void)
         {
             ESP_LOGW(TAG, "Result not sent to Home Assistant (MQTT not connected)");
         }
+        tc_remote_shutdown();
         mqtt_ha_shutdown();
         maint_stage(L("switching off", "Ausschalten"));
         goto shutdown;
@@ -589,6 +608,7 @@ void app_main(void)
     cloud_init();
     rtnl_init();
     mqtt_ha_init();
+    tc_remote_init();
     /* already too much memory consumption, do not enable by default */
     /* updates come through the setup page, see ota.h */
 
@@ -784,6 +804,19 @@ void app_main(void)
             }
         }
 
+        int vmin_req = __atomic_exchange_n(&ctrl_vmin_request, 0, __ATOMIC_SEQ_CST);
+        if (vmin_req)
+        {
+            ESP_LOGI(TAG, "Lowest volume step: %d dB", vmin_req);
+            settings_get_mutable()->volume_min_db = vmin_req;
+            apply_board_settings();
+            settings_save_later();
+        }
+        if (ctrl_take_flag(&ctrl_save_request))
+        {
+            settings_save_later();
+        }
+
         if (ctrl_take_flag(&ctrl_motion_save))
         {
             ESP_LOGI(TAG, "Slap %d%s, tilt %d", settings_get()->slap_level, settings_get()->slap_reverse ? " (reversed)" : "",
@@ -919,6 +952,7 @@ void app_main(void)
         rtc_checksum_update();
     }
 
+    tc_remote_shutdown();
     mqtt_ha_shutdown();
 shutdown:
     /* plan the nightly update (needs the clock, set from teddyCloud) */

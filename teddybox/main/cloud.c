@@ -491,6 +491,11 @@ bool cloud_is_enabled(void)
     return cloud_request_queue != NULL;
 }
 
+bool cloud_teddycloud_up(void)
+{
+    return teddycloud_up;
+}
+
 bool cloud_backend_is_boxine(void)
 {
     return active_backend == BACKEND_BOXINE;

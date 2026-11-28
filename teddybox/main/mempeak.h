@@ -14,3 +14,5 @@
  */
 bool mempeak_enter(const char *who, uint32_t wait_ms);
 void mempeak_leave(bool taken);
+/* one of the peaks is running right now (no waiting) */
+bool mempeak_busy(void);
