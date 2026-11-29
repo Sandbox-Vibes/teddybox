@@ -77,6 +77,20 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 - **Battery monitoring** (GPIO9, 100k/33k divider) and charger detection
   (GPIO8, 100k/100k): warning sound when low (never interrupts a story),
   announcement and power off when critical
+- **Charging light while switched off** (`charge_led`, setup page Box →
+  "Ladeanzeige", on by default): on the charging station the LED pulses
+  dimmed orange; dimmed green once the learned time for a full charge has
+  passed. It is an estimate: on the station the battery reading is lifted by
+  the charger and flat for hours, so the box counts time from the level it
+  had before (last reading off the station). The time of a full charge
+  starts at 8 h and is learned (NVS `TB_CHG`): 30 min after a charge the
+  level reached and the time on the station correct it (a charge that ended
+  full can only shorten it). Instead of deep sleep the box stays awake with
+  WiFi, audio and SD card off (an estimated 20 mA, not measured, from the
+  charger); an ear starts
+  it, taking it off the station puts it to sleep. Off: deep sleep on the
+  station as before, checking every 5 minutes. Host test
+  `tests/host/test_charge_model.c`.
 - Content download from teddyCloud (`/v2/content`, resume via `Range`),
   tag password read from the tag and sent as `Authorization: BD <hex>`;
   playback starts after a few blocks while the rest downloads

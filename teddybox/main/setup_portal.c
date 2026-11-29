@@ -311,6 +311,7 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(j, "slap", s->slap_level);
     cJSON_AddBoolToObject(j, "slap_reverse", s->slap_reverse);
     cJSON_AddBoolToObject(j, "ears_poweroff", s->ears_poweroff);
+    cJSON_AddBoolToObject(j, "charge_led", s->charge_led);
     cJSON_AddStringToObject(j, "text_lang", s->text_de ? "de" : "en");
     cJSON_AddNumberToObject(j, "tilt", s->tilt_level);
     cJSON_AddNumberToObject(j, "update_hour", s->update_hour);
@@ -745,6 +746,11 @@ static esp_err_t save_handler(httpd_req_t *req)
     if (cJSON_IsString(tl) && (!strcmp(tl->valuestring, "en") || !strcmp(tl->valuestring, "de")))
     {
         s->text_de = tl->valuestring[0] == 'd';
+    }
+    cJSON *cl = cJSON_GetObjectItemCaseSensitive(o, "charge_led");
+    if (cJSON_IsBool(cl))
+    {
+        s->charge_led = cJSON_IsTrue(cl);
     }
     cJSON *ep = cJSON_GetObjectItemCaseSensitive(o, "ears_poweroff");
     if (cJSON_IsBool(ep))

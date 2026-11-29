@@ -36,6 +36,7 @@
 #include "dac3100.h"
 #include "ota.h"
 #include "maint.h"
+#include "charge_led.h"
 #include "esp_pm.h"
 #include "nfc.h"
 #include "cloud.h"
@@ -400,6 +401,9 @@ static void apply_board_settings(void)
     dac3100_set_speaker_eq(s->speaker_eq);
     dac3100_set_volume_min(s->volume_min_db <= -64 ? DAC3100_VOL_MIN_MUTE : s->volume_min_db * 2);
     led_set_brightness(s->led_brightness);
+    /* kept in NVS: known at the next wake before the SD card is up */
+    charge_led_set_enabled(s->charge_led);
+    audio_board_set_charge_display(s->charge_led);
 }
 
 void app_main(void)
@@ -407,12 +411,26 @@ void app_main(void)
     /* a timer wake is the charger check or the nightly update; everything
        else than a due update goes straight back to sleep */
     maint_clock_wake();
+    charge_init();
+    const bool charge_light = charge_led_enabled();
+    audio_board_set_charge_display(charge_light);
     const bool maint_mode = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
     audio_board_set_timer_wakeup(maint_sleep_us());
     /* 28 Nov: a test firmware, installed and then put on the charger, went
        straight back to sleep before it had confirmed itself; the next start
        rolled it back to the previous one. On probation: always start. */
-    audio_board_sleep_check(maint_mode, ota_on_probation());
+    if (audio_board_sleep_check(maint_mode, ota_on_probation()))
+    {
+        /* switched off on the station: charging light until an ear is
+           pressed (then start normally), the box is taken off or the nightly
+           update is due (both: sleep) */
+        charge_display_result_t r = charge_display(maint_sleep_us());
+        if (r != CHARGE_DISPLAY_START)
+        {
+            audio_board_set_timer_wakeup(r == CHARGE_DISPLAY_TIMER ? 1000000ULL : maint_sleep_us());
+            audio_board_sleep_again();
+        }
+    }
 
     esp_log_level_set("*", ESP_LOG_WARN);
     esp_log_level_set(TAG, ESP_LOG_INFO);
@@ -633,6 +651,7 @@ void app_main(void)
     {
         vTaskDelay(100 / portTICK_PERIOD_MS);
         taskwatch_feed(tw_main);
+        charge_tick();
         int64_t cur_time = esp_timer_get_time();
 
         if (cur_time >= memdiag_next)

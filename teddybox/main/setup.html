@@ -321,6 +321,8 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <div class="checks">
 <label><input class="chk" id="slaprev" type="checkbox">Klaps-Richtung umkehren</label>
 <label><input class="chk" id="earsoff" type="checkbox">Beide Ohren kurz drücken schaltet aus</label>
+<label class="opt"><input class="chk" id="chgled" type="checkbox">
+<span><b>Ladeanzeige im ausgeschalteten Zustand</b><span class="hint">Auf der Ladestation pulsiert die LED gedimmt orange, nach der gelernten Ladezeit leuchtet sie gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen.</span></span></label>
 </div>
 </section>
 
@@ -478,6 +480,8 @@ const $=id=>document.getElementById(id);
 /* language: German if the browser prefers German, else English */
 const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'');
 const EN={
+'Ladeanzeige im ausgeschalteten Zustand':'Charging light while switched off',
+'Auf der Ladestation pulsiert die LED gedimmt orange, nach der gelernten Ladezeit leuchtet sie gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen.':'On the charging station the LED pulses dimmed orange, after the learned charging time it lights dimmed green. An estimate: the battery cannot be measured on the station.',
 'Fernsteuerung über das TeddyBox-Plugin':'Remote control through the TeddyBox plugin',
 'Status, Befehle und Absturzprotokoll über die Bibliothek von teddyCloud (braucht den Web-Port).':'Status, commands and crash log through teddyCloud\'s library (needs the web port).',
 'Aufgelegte Tonies an teddyCloud melden':'Report placed tonies to teddyCloud',
@@ -715,7 +719,7 @@ async function load(){
     {const z=cfg.timezone||'CET-1CEST,M3.5.0,M10.5.0/3',o=$('tz');if(![...o.options].some(x=>x.value===z))o.add(new Option(T('eigene: {z}',{z}),z));o.value=z;}
     $('fcint').value=String(cfg.freshness_interval||60);
     $('fwinfo').textContent='TeddyBox '+(cfg.fw_version||'?')+' · '+(cfg.fw_slot||'?');
-    $('earsoff').checked=cfg.ears_poweroff!==false;
+    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=cfg.charge_led!==false;
     certs();renderHw();
     $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;
     if(cfg.box_id){$('bkcname').textContent='toniebox-'+cfg.box_id+'-certs.zip';$('bksize').textContent='toniebox-'+cfg.box_id+'-flash.bin';}
@@ -912,7 +916,7 @@ $('save').onclick=async()=>{
     update_hour:+$('uphour').value,update_battery:+$('upbat').value,decoder:$('decoder').value,cpu_mhz:+$('cpumhz').value,download_playing:+$('dlplay').value,
     readahead:$('readahead').value==='1',rtnl:$('rtnl').checked,volume_default:+$('vdef').value,tc_remote:$('tcremote').checked,claim:$('claim').checked,
     mem_log:$('memlog').checked,mqtt_topic:$('mtopic').value.trim(),ha_discovery_prefix:$('haprefix').value.trim()||'homeassistant',timezone:$('tz').value,boxine_fallback:$('boxfb').checked,user_agent_original:$('uaorig').checked,
-    freshness_interval:+$('fcint').value||60,ears_poweroff:$('earsoff').checked,text_lang:$('tlang').value};
+    freshness_interval:+$('fcint').value||60,ears_poweroff:$('earsoff').checked,charge_led:$('chgled').checked,text_lang:$('tlang').value};
   setStatus($('status'),T('Speichere …'));
   try{
     const j=await (await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
