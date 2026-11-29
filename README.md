@@ -842,6 +842,11 @@ often right after a long download.
   - **reset** ("Akkukurve zurücksetzen", `POST /api/battery_curve/reset`),
     e.g. after a new battery: back to the base curve.
 
+  Test file for a full discharge: `node tests/battery/make_discharge_taf.mjs
+  out.taf [hours]` makes a 12 h TAF (72 chapters of 10 min, speech-like
+  story and music at the loudness of tonies, about -18 dBFS RMS) with the
+  box's own encoder; upload it to a spare tag on the setup page.
+
   Cost: about 300 bytes RTC memory, a few additions every 2 s, one NVS write
   per learned discharge. It learns only from discharges that start full;
   a box that mostly stands on the station learns slowly.
