@@ -321,6 +321,13 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(j, "download_playing", s->dl_playing_kib_s);
     cJSON_AddBoolToObject(j, "readahead", s->readahead);
     cJSON_AddBoolToObject(j, "rtnl", s->rtnl);
+    cJSON_AddNumberToObject(j, "volume_default", s->volume_default);
+    cJSON_AddBoolToObject(j, "tc_remote", s->tc_remote);
+    cJSON_AddBoolToObject(j, "claim", s->claim);
+    cJSON_AddStringToObject(j, "mqtt_topic", s->mqtt_topic);
+    cJSON_AddStringToObject(j, "ha_discovery_prefix", s->ha_discovery_prefix);
+    cJSON_AddStringToObject(j, "timezone", s->timezone);
+    cJSON_AddBoolToObject(j, "mem_log", s->mem_log);
     esp_app_desc_t app;
     const esp_partition_t *running = esp_ota_get_running_partition();
     esp_ota_get_partition_description(running, &app);
@@ -528,6 +535,41 @@ static bool valid_host(const char *h)
     return true;
 }
 
+/* MQTT topic or prefix: no wildcards, spaces or leading/trailing slash */
+static bool valid_topic(const char *t)
+{
+    size_t n = strlen(t);
+    if (n && (t[0] == '/' || t[n - 1] == '/'))
+    {
+        return false;
+    }
+    for (const char *p = t; *p; p++)
+    {
+        if (!isalnum((unsigned char)*p) && !strchr("/_-.", *p))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* POSIX TZ string as in timezone = CET-1CEST,M3.5.0,M10.5.0/3 */
+static bool valid_tz(const char *t)
+{
+    if (!t[0])
+    {
+        return false;
+    }
+    for (const char *p = t; *p; p++)
+    {
+        if (!isalnum((unsigned char)*p) && !strchr(",.:+-/<>", *p))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool get_int(cJSON *o, const char *key, int min, int max, int *out)
 {
     cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
@@ -577,6 +619,21 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         cJSON_Delete(o);
         return send_result(req, false, L("Invalid address, only an IP or host name without http:// and path", "Ungültige Adresse, bitte nur IP oder Hostnamen ohne http:// und Pfad"));
+    }
+    char topic[sizeof(s->mqtt_topic)] = "", prefix[sizeof(s->ha_discovery_prefix)] = "", tz[sizeof(s->timezone)] = "";
+    bool has_topic = get_str(o, "mqtt_topic", topic, sizeof(topic));
+    bool has_prefix = get_str(o, "ha_discovery_prefix", prefix, sizeof(prefix));
+    bool has_tz = get_str(o, "timezone", tz, sizeof(tz));
+    if ((has_topic && !valid_topic(topic)) || (has_prefix && (!prefix[0] || !valid_topic(prefix))))
+    {
+        cJSON_Delete(o);
+        return send_result(req, false, L("Invalid MQTT topic: letters, digits and / _ - . only, no / at the start or end",
+                                         "Ungültiges MQTT-Topic: nur Buchstaben, Ziffern und / _ - ., kein / am Anfang oder Ende"));
+    }
+    if (has_tz && !valid_tz(tz))
+    {
+        cJSON_Delete(o);
+        return send_result(req, false, L("Invalid time zone", "Ungültige Zeitzone"));
     }
     /* same network and no new password: keep what is stored */
     if (ssid[0] && (strcmp(ssid, last) || wpass[0]))
@@ -630,6 +687,22 @@ static esp_err_t save_handler(httpd_req_t *req)
     if (get_int(o, "volume_min_db", -64, -20, &v))
     {
         s->volume_min_db = v;
+    }
+    if (get_int(o, "volume_default", 5, 100, &v))
+    {
+        s->volume_default = v;
+    }
+    if (has_topic)
+    {
+        memcpy(s->mqtt_topic, topic, sizeof(topic));
+    }
+    if (has_prefix)
+    {
+        memcpy(s->ha_discovery_prefix, prefix, sizeof(prefix));
+    }
+    if (has_tz)
+    {
+        memcpy(s->timezone, tz, sizeof(tz));
     }
     if (s->volume_default > s->volume_max)
     {
@@ -715,6 +788,21 @@ static esp_err_t save_handler(httpd_req_t *req)
     if (cJSON_IsBool(b))
     {
         s->rtnl = cJSON_IsTrue(b);
+    }
+    b = cJSON_GetObjectItemCaseSensitive(o, "tc_remote");
+    if (cJSON_IsBool(b))
+    {
+        s->tc_remote = cJSON_IsTrue(b);
+    }
+    b = cJSON_GetObjectItemCaseSensitive(o, "claim");
+    if (cJSON_IsBool(b))
+    {
+        s->claim = cJSON_IsTrue(b);
+    }
+    b = cJSON_GetObjectItemCaseSensitive(o, "mem_log");
+    if (cJSON_IsBool(b))
+    {
+        s->mem_log = cJSON_IsTrue(b);
     }
     b = cJSON_GetObjectItemCaseSensitive(o, "readahead");
     if (cJSON_IsBool(b))

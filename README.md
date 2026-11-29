@@ -115,16 +115,24 @@ Four tabs:
 
 </details>
 
-- **Verbindung**: WiFi (with network scan), teddyCloud (address, port, CA
-  upload as DER or PEM, connection check), Home Assistant (MQTT)
-- **Box**: volume, language, power off time, speaker sound, LED, slap and
-  tilt, gestures, nightly update, freshness check, and (sections) decoder,
-  CPU clock, download speed while playing, read-ahead, RTNL
-- **Tonies**: the tonie files on the SD card, uploading TAF files or converting audio files to a tonie, see
-  below
-- **System**: backup, hardware (see "Other board revisions and SD cards"), crash log
-  (see "Crash dumps"), firmware update, original firmware for teddyCloud
-  (patch), start the original firmware
+- **Verbindung**: WiFi (with network scan); teddyCloud (address, port, web
+  port, CA upload as DER or PEM, connection check, and the switches for the
+  plugin's remote control, taking over teddyCloud's box settings, reporting
+  placed tonies, RTNL events); Home Assistant (MQTT, topic and discovery
+  prefix folded away); Tonies cloud (Boxine) fallback and user agent, folded
+  away
+- **Box**: volume (max. speaker and headphones, volume at the first start,
+  lowest step), sound, LED and gestures, power off time, languages
+- **Tonies**: the tonie files on the SD card; "Tonie bespielen" takes a TAF
+  file (uploaded as it is) or audio files (converted in the browser, one
+  chapter each), see below; updates (nightly update, battery, freshness
+  check, time zone, download speed while playing)
+- **System**: firmware update, backup, hardware (see "Other board revisions
+  and SD cards"), crash log (see "Crash dumps"), original firmware for
+  teddyCloud (patch), diagnostics (decoder, CPU clock, read-ahead, memory
+  lines in the log, folded away), start the original firmware
+
+"Save and restart" is on every tab and saves the settings of all tabs.
 
 **Check connection** (Verbindung, teddyCloud) checks, with the address and
 port entered (not saved yet) and the CA in use:
@@ -188,9 +196,12 @@ last 8 tags placed on the box, kept in NVS) or type its UID. A large tonie
 can take a few minutes over the hotspot. QEMU test
 `tests/qemu/mkqtonies.sh run`.
 
-**Audio files to a tonie** ("Or: convert audio files"): choose MP3,
-M4A, WAV, OGG, FLAC … (whatever the browser can decode), each file becomes
-a chapter (sorted by name, order can be changed). The conversion runs in
+**Audio files to a tonie**: the same field as for a TAF file ("Tonie
+bespielen", one field for both). A single `.taf` is uploaded as it is;
+otherwise choose MP3, M4A, WAV, OGG, Opus, FLAC … (whatever the browser can
+decode), each file becomes a chapter (sorted by name, order can be
+changed). A TAF together with audio files is refused (a TAF already is a
+whole tonie). Browser test `tests/web/tonie_upload.py`. The conversion runs in
 the browser, the box only gets the finished TAF through the normal upload
 (checked and protected like any upload). Works in hotspot mode too, no
 internet needed:
@@ -1026,7 +1037,8 @@ QEMU tests (decoder, downloads, read-ahead, hash check, setup and tonies
 pages, nightly update, ...): see `tests/qemu/README.md`. The TAF encoder of
 the setup page: `tests/web/run.sh` (Chrome via Playwright, decoded with the
 box's own decoder).
-The plugin's installer page: `tests/web/flash_ui.py`. The screenshots in
+The plugin's installer page: `tests/web/flash_ui.py`; the Tonies upload
+field (TAF or audio): `tests/web/tonie_upload.py`. The screenshots in
 `docs/images/` (made-up data, no box needed): `tests/web/screenshots.py`;
 both need the plugin served by a local teddyCloud.
 

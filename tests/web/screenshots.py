@@ -46,6 +46,8 @@ CONFIG = {
     "rtnl": True, "fw_version": VERSION, "fw_slot": "ota_1", "boxine_fallback": False, "boxine_ca_custom": False,
     "user_agent_original": False, "ap_ssid": "TeddyBox-3A7F", "net_mode": "lan", "update_repo": "Sandbox-Vibes/teddybox",
     "lan_ip": "192.168.10.57", "mdns": "teddybox-3a7f.local", "box_id": BOX,
+    "volume_default": 40, "tc_remote": True, "claim": False, "mqtt_topic": "", "ha_discovery_prefix": "homeassistant",
+    "timezone": "CET-1CEST,M3.5.0,M10.5.0/3", "mem_log": True,
     "hw": {"sd": True, "sd_mb": 30420, "sd_free_mb": 24580, "sd_cluster_kb": 32, "sd_fs": "FAT32", "dac": True,
            "accel": True, "accel_part": "LIS3DH", "nfc": True},
 }
