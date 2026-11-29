@@ -256,8 +256,10 @@ Written by the setup page; all keys are optional.
 | `lang_id` | from NVS | system sounds: 0=EN-GB 1=DE 2=EN-US 3=FR |
 | `volume_max`, `volume_default` | 100, 50 | percent |
 | `volume_max_hdp` | 100 | percent, with headphones plugged in |
-| `volume_min_db` | -20 | lowest volume step in dB (speaker and headphones): -20 as the original, down to -63, -64 = silent; the steps up to the middle one (50 %) are spread evenly down to it, the upper ones stay. Setup page: Box, "Lowest step" |
+| `volume_min_db` | -20 | lowest volume step in dB (speaker and headphones): -20 as the original, down to -40 (lower is taken as -40), -64 = lowest step silent, the others as the original; the steps up to the middle one (50 %) are spread evenly down to it, the upper ones stay. Setup page: Box, "Lowest step" |
 | `tc_box_settings` | 1 | take over the Toniebox settings changed in teddyCloud (max. volume, LED, slap, as for the original firmware), see below; independent of the TeddyBox plugin |
+| `tc_remote` | 1 | remote control through the teddyCloud plugin: status, commands, crash log (needs `tc_web_port`), see "teddyCloud plugin" |
+| `tc_log`, `tc_firmware` | 0, 0 | reserved: whole log to teddyCloud, firmware updates from teddyCloud (not implemented yet) |
 | `idle_timeout` | 60 | seconds until power off |
 | `speaker_eq` | `full` | `off`, `lowcut`, `full`, see Audio |
 | `led_brightness` | 3 | 0 (off) to 3 |
@@ -474,13 +476,29 @@ unfinished download, one after another.
   sending the result), a guard notes "hung at: <step>" and switches the box
   off, silently, as after a normal run.
 
-## teddyCloud plugin
+## teddyCloud plugin: remote control without Home Assistant
 
-`teddycloud-plugin/teddybox/` is a page for teddyCloud's web interface: which
-boxes run TeddyBox and in which version (with a hint when a newer release
-exists), the link to each box's setup page, audio files to a tonie in one
-step (encoded by teddyCloud), and live box events. Copy the folder into
-teddyCloud's `plugins` folder; details in its README.
+`teddycloud-plugin/teddybox/` is a page for teddyCloud's web interface that
+controls the boxes like Home Assistant does: what plays, previous/next
+chapter, stop, volume, sleep timer, battery; LED, sound, maximum volume,
+lowest step, switch-off time, slap and tilt; switch off, setup mode,
+original firmware; the crash log. Copy the folder into teddyCloud's
+`plugins` folder; details in its README.
+
+The box and the page exchange files in teddyCloud's library
+(`teddybox/<mac>/`), over teddyCloud's web port (`tc_web_port`, plain HTTP,
+as for the tonie names):
+
+- The box writes `status.json` at start, every 30 s, on changes and before it
+  goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`.
+- It polls `cmd.json` every 5 s while it is awake (10 s while a tonie plays)
+  and runs each command once (the last id is kept in NVS). Like the RTNL
+  connection it waits during downloads, TLS handshakes and the check of a
+  new file, the tight spots for the RAM. Its buffers (about 9 KB with the
+  task) only exist while it is on. Commands older than 10 minutes are skipped
+  when the box wakes up, settings are always applied.
+- On by default once teddyCloud and its web port are set; `tc_remote = 0`
+  switches it off. Needs teddyCloud's web interface without login.
 
 ## Home Assistant
 
@@ -562,9 +580,11 @@ read from the flash dump):
   to -2 dB; each ear press moves one step. The percent values in Home
   Assistant and in the settings map onto these steps.
 - `volume_min_db` (setup page: Box, "Lowest step"): the lowest step down to
-  -63 dB or silent (both DAC channels muted); the steps up to the middle one
-  are spread evenly down to it, the middle (the usual default volume) and
-  everything above stay as in the original.
+  -40 dB; the steps up to the middle one are spread evenly down to it, the
+  middle (the usual default volume) and everything above stay as in the
+  original. Lower values made everything up to 25 % inaudible on the box and
+  are taken as -40. `-64`: only the lowest step is silent (both DAC channels
+  muted), all others as in the original.
 - **DAC clocks within the data sheet**: PLL 98.3 MHz, DAC_CLK 49.152 MHz,
   DAC_MOD_CLK 6.144 MHz, DOSR 128. The values taken over earlier from
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:

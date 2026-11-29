@@ -38,3 +38,8 @@ void mempeak_leave(bool taken)
         xSemaphoreGive(sem);
     }
 }
+
+bool mempeak_busy(void)
+{
+    return holder != NULL;
+}

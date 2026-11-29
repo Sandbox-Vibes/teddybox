@@ -87,6 +87,11 @@ typedef struct
     bool readahead;
     /* box events to teddyCloud (RTNL, like the original firmware) */
     bool rtnl;
+    /* remote control through teddyCloud's web interface (tc_remote.c):
+       status, commands and crash log; the whole log; firmware updates */
+    bool tc_remote;
+    bool tc_log;
+    bool tc_firmware;
     /* Opus decoder: true = own CELT decoder (libopus, default), false = ESP-ADF (esp_audio_codec, fallback) */
     bool decoder_celt;
     /* CPU clock: 160 or 240 MHz */

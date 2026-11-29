@@ -47,10 +47,12 @@ static uint8_t reg_page = 0;
  */
 static const int8_t vol_table_spk[DAC3100_VOL_STEPS] = {-40, -37, -34, -31, -28, -25, -22, -18, -15, -12, -9, -6, -3, 0, 3, 5};
 static const int8_t vol_table_hp[DAC3100_VOL_STEPS] = {-40, -36, -32, -28, -26, -24, -22, -20, -18, -16, -14, -12, -10, -8, -6, -4};
-/* lowest step in 0.5 dB: -40 (-20 dB) as in the original, lower for a
-   quieter start, DAC3100_VOL_MIN_MUTE for silence. Then the lower half of
-   the steps (up to the middle step, the usual default volume) is spread
-   evenly in dB between it and the middle step; the upper half stays. */
+/* lowest step in 0.5 dB: -40 (-20 dB) as in the original, lower (down to
+   -40 dB) for a quieter start: the lower half of the steps (up to the middle
+   step, the usual default volume) is then spread evenly in dB between it and
+   the middle step; the upper half stays. DAC3100_VOL_MIN_MUTE: the lowest
+   step is silent, all others as in the original (spread down from -63 dB,
+   28 Nov: everything up to 25 % could not be heard). */
 static int vol_min_hdb = DAC3100_VOL_MIN_DEFAULT;
 #define VOL_MID_STEP (DAC3100_VOL_STEPS / 2)
 static dac3100_output_t cur_output = DAC3100_OUT_NONE;
@@ -368,13 +370,16 @@ int dac3100_volume_step(int percent, int dir)
 
 static int step_half_db(const int8_t *table, int idx)
 {
+    if (vol_min_hdb <= DAC3100_VOL_MIN_MUTE)
+    {
+        /* lowest step: -63.5 dB and the DAC channels muted (step_muted) */
+        return idx == 0 ? -127 : table[idx];
+    }
     if (vol_min_hdb == DAC3100_VOL_MIN_DEFAULT || idx >= VOL_MID_STEP)
     {
         return table[idx];
     }
-    /* -63.5 dB is the lowest the DAC volume goes; below that: muted */
-    int lo = vol_min_hdb <= DAC3100_VOL_MIN_MUTE ? -127 : vol_min_hdb;
-    return lo + (table[VOL_MID_STEP] - lo) * idx / VOL_MID_STEP;
+    return vol_min_hdb + (table[VOL_MID_STEP] - vol_min_hdb) * idx / VOL_MID_STEP;
 }
 
 static bool step_muted(int idx)
@@ -410,9 +415,13 @@ void dac3100_set_volume_min(int half_db)
     {
         half_db = DAC3100_VOL_MIN_DEFAULT;
     }
-    if (half_db < DAC3100_VOL_MIN_MUTE)
+    if (half_db <= DAC3100_VOL_MIN_MUTE)
     {
         half_db = DAC3100_VOL_MIN_MUTE;
+    }
+    else if (half_db < DAC3100_VOL_MIN_LOWEST)
+    {
+        half_db = DAC3100_VOL_MIN_LOWEST;
     }
     vol_min_hdb = half_db;
     if (cur_output != DAC3100_OUT_NONE)

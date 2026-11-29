@@ -1,25 +1,39 @@
 # TeddyBox plugin for teddyCloud
 
-A page in teddyCloud's web interface for boxes running TeddyBox.
+A page in teddyCloud's web interface to control boxes running TeddyBox,
+also without Home Assistant. Per box:
 
-- **Boxes**: every box teddyCloud knows, which of them run TeddyBox and in
-  which version (from the RTNL version "TeddyBox vX.Y.Z" on newer teddyCloud,
-  otherwise from the user agent `toniebox-esp32-teddybox/vX.Y.Z`), the last
-  connection, a hint when a newer release is on GitHub, and the link to the
-  box's setup page in the home network (`http://teddybox-xxxx.local/`; it
-  answers only in setup mode).
-- **Audio to tonie**: choose a box, a tonie, a title and audio files. They
-  are uploaded to teddyCloud's library (`teddybox/<title>-<time>/`), encoded
-  there into one TAF file (one chapter per file, in name order, teddyCloud's
-  `/api/fileEncode`, needs ffmpeg as in the teddyCloud images) and set as the
-  tonie's content (`lib://teddybox/<title>-<time>.taf`). The box downloads it
-  the next time the tonie is placed or at the next check. A tonie whose file
-  was uploaded on the TeddyBox setup page is protected and keeps that file.
-- **Live events**: teddyCloud's event stream (`/api/sse`): tonie placed,
-  ears, volume, playback.
+- **Now playing**: tonie, chapter, progress; previous/next chapter, stop,
+  volume, sleep timer; battery, charger, headphones, WiFi signal
+- **Settings**: LED brightness, sound (EQ), maximum volume for speaker and
+  headphones, lowest volume step, switch-off time, slap, tilt, both ears
+  switch off. Applied on the box at once and saved in its `teddybox.ini`.
+- **Box**: address and setup page link, free memory, start time and reason,
+  firmware slot, last nightly update; switch off, setup mode, original
+  firmware
+- **Crash log**: shown when the box has one; copy or delete it
+- whether the firmware is the latest release on GitHub
 
-German when the browser prefers German, otherwise English. Follows
-teddyCloud's light or dark theme.
+## How it works
+
+teddyCloud needs nothing new. The box and the page exchange files in
+teddyCloud's library, folder `teddybox/<box MAC>/`:
+
+| File | Written by | |
+|---|---|---|
+| `status.json` | box | state, settings, diagnostics, last command done; at start, every 30 s, on changes, and with `"online": false` before the box goes to sleep |
+| `cmd.json` | page | commands with increasing ids; the box polls it every 5 s while it is awake (10 s while a tonie plays, paused during downloads) and runs each command once (the last id is kept in its NVS). Commands older than 10 minutes are skipped when the box wakes up, settings are always applied |
+| `crash.txt` | box | the end of `tb_crash.txt`, when there is one |
+
+## Requirements
+
+- TeddyBox v0.7.5 or newer with teddyCloud as backend
+- teddyCloud's web port entered on the box's setup page (`tc_web_port`,
+  usually 80), as for the tonie names
+- teddyCloud's web interface without login: the box cannot log in
+- the box must be known to teddyCloud (it is listed under Tonieboxes)
+
+On the box: `tc_remote = 0` in `teddybox.ini` switches it off.
 
 ## Install
 
@@ -29,9 +43,13 @@ volume) and reload the web interface. teddyCloud lists it under Tonieboxes.
 
 ## Limits
 
-- With the login of teddyCloud's web interface switched on, the plugin uses
-  the browser's session of teddyCloud; if the API refuses, it says so.
+- A sleeping box only gets commands after it wakes up.
+- teddyCloud quirks worked around: its multipart upload writes an empty
+  file when a received chunk ends right after the part header (the box sends
+  each upload in one piece); and a `/content/` request on a keep-alive
+  connection right after `/api/fileIndexV2` got a tonie's content JSON and
+  created `TEDDYBOX/xxxxxxxx.json` in the content folder (so the page finds
+  boxes through `/api/getBoxes`).
 - The update hint needs internet access in the browser (GitHub API).
-- teddyCloud does not say which box sent a live event.
 
 Based on the teddyCloud plugin template (theme adapter) by b1u3n4z9u1.
