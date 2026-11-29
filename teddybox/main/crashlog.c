@@ -9,7 +9,7 @@
 #include "crashlog.h"
 
 static const char *TAG = "CRASH";
-#define CRASHLOG_FILE "/sdcard/tb_crash.txt"
+#define CRASHLOG_FILE CRASHLOG_PATH
 #define CRASHLOG_NVS "TB_CRASH"
 #define CRASHLOG_VIEW_MAX 8192
 
@@ -126,6 +126,11 @@ static esp_err_t crashlog_get_handler(httpd_req_t *req)
         err = httpd_resp_send_chunk(req, NULL, 0);
     }
     return err;
+}
+
+bool crashlog_delete(void)
+{
+    return remove(CRASHLOG_FILE) == 0;
 }
 
 static esp_err_t crashlog_delete_handler(httpd_req_t *req)

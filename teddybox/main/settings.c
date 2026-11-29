@@ -50,6 +50,9 @@ static settings_t settings = {
     .ears_poweroff = true,
     .text_de = false,
     .rtnl = true,
+    .tc_remote = true,
+    .tc_log = false,
+    .tc_firmware = false,
     .decoder_celt = true,
     .cpu_mhz = 160,
     .dl_playing_kib_s = 0,
@@ -190,6 +193,16 @@ int settings_save_ini(const char *path)
                  "# on the setup page): en (default) or de\n"
                  "text_language = %s\n",
                  s->text_de ? "de" : "en") > 0 &&
+         ok;
+    ok = fprintf(f,
+                 "\n# remote control through teddyCloud's web interface (TeddyBox plugin), needs tc_web_port:\n"
+                 "# status and commands, crash log: 1 on, 0 off\n"
+                 "tc_remote = %u\n"
+                 "# the whole log of the box to teddyCloud as well (for debugging): 1 on, 0 off\n"
+                 "tc_log = %u\n"
+                 "# firmware updates started from teddyCloud: 1 allowed, 0 not\n"
+                 "tc_firmware = %u\n",
+                 s->tc_remote ? 1 : 0, s->tc_log ? 1 : 0, s->tc_firmware ? 1 : 0) > 0 &&
          ok;
     ok = (fclose(f) == 0) && ok;
 
@@ -411,6 +424,18 @@ void settings_load_ini(void)
             else
             {
                 ESP_LOGW(TAG, "Invalid download_playing '%s' (0 or 32..4096 KiB/s)", val);
+            }
+        }
+        else if (!strcmp(key, "tc_remote") || !strcmp(key, "tc_log") || !strcmp(key, "tc_firmware"))
+        {
+            bool *b = !strcmp(key, "tc_remote") ? &settings.tc_remote : !strcmp(key, "tc_log") ? &settings.tc_log : &settings.tc_firmware;
+            if (!strcmp(val, "0") || !strcmp(val, "1"))
+            {
+                *b = val[0] == '1';
+            }
+            else
+            {
+                ESP_LOGW(TAG, "Invalid %s '%s' (0 or 1)", key, val);
             }
         }
         else if (!strcmp(key, "rtnl"))

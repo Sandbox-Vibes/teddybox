@@ -258,6 +258,8 @@ Written by the setup page; all keys are optional.
 | `volume_max_hdp` | 100 | percent, with headphones plugged in |
 | `volume_min_db` | -20 | lowest volume step in dB (speaker and headphones): -20 as the original, down to -40 (lower is taken as -40), -64 = lowest step silent, the others as the original; the steps up to the middle one (50 %) are spread evenly down to it, the upper ones stay. Setup page: Box, "Lowest step" |
 | `tc_box_settings` | 1 | take over box settings changed in teddyCloud, see below |
+| `tc_remote` | 1 | remote control through the teddyCloud plugin: status, commands, crash log (needs `tc_web_port`), see "teddyCloud plugin" |
+| `tc_log`, `tc_firmware` | 0, 0 | reserved: whole log to teddyCloud, firmware updates from teddyCloud (not implemented yet) |
 | `idle_timeout` | 60 | seconds until power off |
 | `speaker_eq` | `full` | `off`, `lowcut`, `full`, see Audio |
 | `led_brightness` | 3 | 0 (off) to 3 |
@@ -474,13 +476,29 @@ unfinished download, one after another.
   sending the result), a guard notes "hung at: <step>" and switches the box
   off, silently, as after a normal run.
 
-## teddyCloud plugin
+## teddyCloud plugin: remote control without Home Assistant
 
-`teddycloud-plugin/teddybox/` is a page for teddyCloud's web interface: which
-boxes run TeddyBox and in which version (with a hint when a newer release
-exists), the link to each box's setup page, audio files to a tonie in one
-step (encoded by teddyCloud), and live box events. Copy the folder into
-teddyCloud's `plugins` folder; details in its README.
+`teddycloud-plugin/teddybox/` is a page for teddyCloud's web interface that
+controls the boxes like Home Assistant does: what plays, previous/next
+chapter, stop, volume, sleep timer, battery; LED, sound, maximum volume,
+lowest step, switch-off time, slap and tilt; switch off, setup mode,
+original firmware; the crash log. Copy the folder into teddyCloud's
+`plugins` folder; details in its README.
+
+The box and the page exchange files in teddyCloud's library
+(`teddybox/<mac>/`), over teddyCloud's web port (`tc_web_port`, plain HTTP,
+as for the tonie names):
+
+- The box writes `status.json` at start, every 30 s, on changes and before it
+  goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`.
+- It polls `cmd.json` every 5 s while it is awake (10 s while a tonie plays)
+  and runs each command once (the last id is kept in NVS). Like the RTNL
+  connection it waits during downloads, TLS handshakes and the check of a
+  new file, the tight spots for the RAM. Its buffers (about 9 KB with the
+  task) only exist while it is on. Commands older than 10 minutes are skipped
+  when the box wakes up, settings are always applied.
+- On by default once teddyCloud and its web port are set; `tc_remote = 0`
+  switches it off. Needs teddyCloud's web interface without login.
 
 ## Home Assistant
 

@@ -40,9 +40,16 @@
       .tag.warn { color: var(--warn); border-color: currentColor; }
       .status { margin: 6px 0 0; font-size: 13px; min-height: 1.2em; }
       .status.ok { color: var(--ok); } .status.err { color: var(--err); }
-      ol.files { margin: 6px 0; padding-left: 22px; font-size: 13px; }
       progress { width: 100%; }
-      #events { max-height: 300px; overflow: auto; background: var(--tc-bg-soft); border: 1px solid var(--tc-border); border-radius: 8px; padding: 8px 10px; margin: 0; white-space: pre-wrap; }
+      h3 { margin: 4px 0 8px; font-size: 15px; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      label.chk { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; margin-top: 8px; }
+      input[type="range"] { width: 100%; }
+      details { margin-top: 10px; }
+      summary { cursor: pointer; font-weight: 600; }
+      pre.b-crash { max-height: 260px; overflow: auto; background: var(--tc-bg-soft); border: 1px solid var(--tc-border); border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; }
+      .tag.off { color: var(--tc-muted); }
+      .box.stale { opacity: .85; }
       a { color: var(--tc-primary); }
       :focus-visible { outline: 2px solid var(--tc-primary); outline-offset: 2px; }
     </style>
@@ -194,46 +201,78 @@
   <body>
     <header>
       <h1>TeddyBox <span id="pluginVersion" class="muted small"></span></h1>
-      <p class="muted small" data-t="intro">Custom firmware for the ESP32 Toniebox. This page shows which boxes run it and helps to put audio on a tonie.</p>
+      <p class="muted small" data-t="intro">Remote control for boxes with the TeddyBox firmware: what plays, volume, settings and the crash log, without Home Assistant.</p>
     </header>
 
-    <section class="card" aria-labelledby="h-boxes">
-      <div class="row" style="justify-content:space-between;margin-top:0">
-        <h2 id="h-boxes" data-t="Boxes">Boxes</h2>
-        <button class="btn" id="reload" type="button" data-t="Reload">Reload</button>
-      </div>
-      <p class="muted small" id="latest"></p>
-      <div style="overflow-x:auto"><table>
-        <thead><tr><th data-t="Box">Box</th><th data-t="Firmware">Firmware</th><th data-t="Last connection">Last connection</th><th data-t="Setup page">Setup page</th></tr></thead>
-        <tbody id="boxes"><tr><td colspan="4" class="muted" data-t="Loading …">Loading …</td></tr></tbody>
-      </table></div>
-      <p class="muted small" data-t="setupHint">The setup page only answers while the box is in setup mode: Home Assistant button "Start setup", or hold the big ear while switching on.</p>
-    </section>
+    <div class="row" style="justify-content:space-between">
+      <p class="muted small" id="latest" style="margin:0"></p>
+      <button class="btn" id="reload" type="button" data-t="Reload">Reload</button>
+    </div>
+    <div id="boxes"><p class="muted" data-t="Loading …">Loading …</p></div>
+    <details class="card small">
+      <summary data-t="How it works">How it works</summary>
+      <p class="muted" data-t="howHint">The box and this page exchange files in teddyCloud's library (folder teddybox/&lt;box&gt;): the box writes its status about every 30 seconds and looks for commands every 5 seconds while it is awake. A box that sleeps carries out commands after it wakes up (settings always, other commands only within 10 minutes). Needs TeddyBox v0.7.5 or newer, the web port of teddyCloud on the box's setup page, and teddyCloud's web interface without login. Off on the box with tc_remote = 0 in teddybox.ini.</p>
+    </details>
 
-    <section class="card" aria-labelledby="h-audio">
-      <h2 id="h-audio" data-t="Audio to tonie">Audio to tonie</h2>
-      <p class="muted small" data-t="audioHint">Audio files are uploaded to teddyCloud's library, encoded there into one TAF file (one chapter per file, in name order) and set as the content of the tonie. The box downloads it the next time the tonie is placed or at the next check.</p>
-      <div class="grid">
-        <label><span data-t="Box">Box</span><select id="abox"></select></label>
-        <label><span data-t="Tonie">Tonie</span><select id="atonie"></select></label>
-        <label><span data-t="Title">Title</span><input type="text" id="atitle" maxlength="60" autocomplete="off" /></label>
-        <label><span data-t="Audio files">Audio files</span><input type="file" id="afiles" multiple accept="audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac" /></label>
-      </div>
-      <ol class="files" id="alist"></ol>
-      <div class="row"><button class="btn primary" id="ago" type="button" data-t="Convert and assign">Convert and assign</button></div>
-      <progress id="aprog" max="100" value="0" hidden></progress>
-      <p class="status" id="astatus" role="status"></p>
-      <p class="muted small" data-t="ownHint">On TeddyBox, a tonie whose file was uploaded on the setup page is protected and keeps it; switch the protection off there first.</p>
-    </section>
-
-    <section class="card" aria-labelledby="h-events">
-      <div class="row" style="justify-content:space-between;margin-top:0">
-        <h2 id="h-events" data-t="Live events">Live events</h2>
-        <button class="btn" id="evtoggle" type="button" data-t="Start">Start</button>
-      </div>
-      <p class="muted small" data-t="eventsHint">What the boxes report to teddyCloud right now: tonie placed, ears, volume, playback. teddyCloud does not say which box sent an event.</p>
-      <pre id="events" class="mono" aria-live="polite"></pre>
-    </section>
+    <template id="tpl-box">
+      <section class="card box">
+        <div class="row" style="justify-content:space-between;margin-top:0">
+          <div><h2 class="b-name"></h2><span class="muted mono small b-id"></span></div>
+          <div class="row" style="margin:0"><span class="tag b-online"></span><span class="b-fw small"></span></div>
+        </div>
+        <p class="status b-pending"></p>
+        <div class="grid">
+          <div>
+            <h3 data-t="Now playing">Now playing</h3>
+            <p class="b-tonie"></p>
+            <progress class="b-prog" max="100" value="0" hidden></progress>
+            <p class="muted small b-time"></p>
+            <div class="row">
+              <button class="btn" type="button" data-cmd="prev" data-t="◀ Chapter">◀ Chapter</button>
+              <button class="btn" type="button" data-cmd="stop" data-t="Stop">Stop</button>
+              <button class="btn" type="button" data-cmd="next" data-t="Chapter ▶">Chapter ▶</button>
+            </div>
+            <label><span><span data-t="Volume">Volume</span> <span class="b-volv mono"></span></span><input type="range" class="b-vol" min="0" max="100" step="1" /></label>
+            <label><span data-t="Sleep timer">Sleep timer</span>
+              <select class="b-sleep"><option value="0" data-t="off">off</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option><option value="90">90 min</option></select></label>
+            <p class="small b-bat"></p>
+          </div>
+          <div>
+            <h3 data-t="Settings">Settings</h3>
+            <div class="grid2">
+              <label><span data-t="LED brightness">LED brightness</span><select data-set="led"><option value="0" data-t="off">off</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+              <label><span data-t="Sound">Sound</span><select data-set="speaker_eq"><option value="2" data-t="Optimized">Optimized</option><option value="1" data-t="Bass cut only">Bass cut only</option><option value="0" data-t="Like original">Like original</option></select></label>
+              <label><span data-t="Max. volume speaker">Max. volume speaker</span><select data-set="volume_max"></select></label>
+              <label><span data-t="Max. volume headphones">Max. volume headphones</span><select data-set="volume_max_hdp"></select></label>
+              <label><span data-t="Lowest step">Lowest step</span><select data-set="volume_min_db"><option value="-20" data-t="−20 dB (as original)">−20 dB (as original)</option><option value="-30">−30 dB</option><option value="-40">−40 dB</option><option value="-64" data-t="lowest step silent">lowest step silent</option></select></label>
+              <label><span data-t="Switch off when idle">Switch off when idle</span><select data-set="idle_timeout"><option value="60">1 min</option><option value="180">3 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option></select></label>
+              <label><span data-t="Slap">Slap</span><select data-set="slap"><option value="0" data-t="off">off</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+              <label><span data-t="Tilt">Tilt</span><select data-set="tilt"><option value="0" data-t="off">off</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+            </div>
+            <label class="chk"><input type="checkbox" data-set="slap_reverse" /><span data-t="Slap reversed">Slap reversed</span></label>
+            <label class="chk"><input type="checkbox" data-set="ears_poweroff" /><span data-t="Both ears switch off">Both ears switch off</span></label>
+          </div>
+        </div>
+        <details class="b-more">
+          <summary data-t="Box">Box</summary>
+          <table class="small b-diag"></table>
+          <div class="row">
+            <button class="btn" type="button" data-cmd="poweroff" data-confirm="Switch the box off?" data-t="Switch off">Switch off</button>
+            <button class="btn" type="button" data-cmd="setup" data-confirm="Restart the box into setup mode?" data-t="Setup mode">Setup mode</button>
+            <button class="btn" type="button" data-cmd="original" data-confirm="Start the original firmware? Back to TeddyBox as described in the README." data-t="Original firmware">Original firmware</button>
+          </div>
+        </details>
+        <details class="b-crashbox" hidden>
+          <summary><span data-t="Crash log">Crash log</span> <span class="tag warn" data-t="present">present</span></summary>
+          <pre class="mono b-crash"></pre>
+          <div class="row">
+            <button class="btn" type="button" data-copy data-t="Copy">Copy</button>
+            <button class="btn" type="button" data-cmd="crash_clear" data-confirm="Delete the crash log on the box?" data-t="Delete">Delete</button>
+          </div>
+          <p class="muted small" data-t="crashHint">Version, task and addresses, no access data. Decode with the .elf of the same release (README, Crash dumps).</p>
+        </details>
+      </section>
+    </template>
 
     <p class="muted small"><a href="https://github.com/Sandbox-Vibes/teddybox" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/Sandbox-Vibes/teddybox/releases" target="_blank" rel="noopener" data-t="Releases">Releases</a> · <span data-t="disclaimer">Unofficial project, not affiliated with tonies GmbH.</span></p>
 
