@@ -155,13 +155,14 @@
     if (el.type === "checkbox") el.checked = !!v;
     else {
       const s = String(v);
-      if (el.tagName === "SELECT" && ![...el.options].some((o) => o.value === s)) el.add(new Option(s, s));
+      if (el.tagName === "SELECT" && ![...el.options].some((o) => o.value === s)) el.add(new Option(/^volume_max/.test(el.dataset.set || "") ? s + " %" : s, s));
       el.value = s;
     }
   }
   function percentOptions(sel) {
     if (sel.options.length) return;
-    for (let p = 30; p <= 100; p += 10) sel.add(new Option(p + " %", String(p)));
+    /* as the setup page: 10 to 100 % in steps of 5 */
+    for (let p = 10; p <= 100; p += 5) sel.add(new Option(p + " %", String(p)));
   }
 
   function render(id) {
