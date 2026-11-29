@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const PLUGIN_VERSION = "0.2.0";
+  const PLUGIN_VERSION = "0.3.0";
   const REPO = "Sandbox-Vibes/teddybox";
   const DIR = "teddybox";
   const POLL_MS = 4000;
@@ -23,6 +23,8 @@
     "Both ears switch off": "Beide Ohren schalten aus", Box: "Box", "Switch off": "Ausschalten", "Setup mode": "Einrichtungsmodus",
     "Original firmware": "Original-Firmware", "Crash log": "Absturzprotokoll", present: "vorhanden", Copy: "Kopieren", Delete: "Löschen",
     crashHint: "Version, Task und Adressen, keine Zugangsdaten. Entschlüsseln mit der .elf desselben Releases (README, Crash dumps).",
+    "Install TeddyBox on a box": "TeddyBox auf eine Box installieren", "Open the installer": "Installation öffnen",
+    installHint: "Sichern, prüfen und schreiben über den Seriell-Adapter, in Chrome oder Edge mit teddyCloud über https. Die Box muss dafür geöffnet werden, wie beim ESP32-Patch von teddyCloud.",
     Releases: "Versionen", disclaimer: "Inoffizielles Projekt, nicht mit tonies GmbH verbunden.",
     "Switch the box off?": "Box ausschalten?", "Restart the box into setup mode?": "Box im Einrichtungsmodus neu starten?",
     "Start the original firmware? Back to TeddyBox as described in the README.": "Original-Firmware starten? Zurück zu TeddyBox wie im README beschrieben.",

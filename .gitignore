@@ -18,6 +18,7 @@ teddybox/sdkconfig.old
 tests/host/test_*
 !tests/host/test_*.c
 !tests/host/test_*.py
+!tests/host/test_*.mjs
 __pycache__/
 tests/host/dac_sim/test_dac
 tests/host/nfc_sim/sim

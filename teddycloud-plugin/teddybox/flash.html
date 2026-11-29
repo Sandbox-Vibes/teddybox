@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>TeddyBox: install</title>
+    <style>
+      :root { --bg: #fff; --fg: #1f2328; --muted: #667085; --border: #d0d7de; --primary: #1677ff; --soft: #f6f8fa; --ok: #15803d; --warn: #b45309; --err: #b91c1c; }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #0f1419; --fg: #e6e7ea; --muted: #9aa0a6; --border: #2b3138; --primary: #3b82f6; --soft: #141b22; --ok: #4ade80; --warn: #fbbf24; --err: #f87171; }
+      }
+      html, body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif; }
+      body { margin: 16px auto; max-width: 860px; padding: 0 16px; }
+      h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 0 0 8px; }
+      .muted { color: var(--muted); } .small { font-size: 13px; }
+      .step { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
+      .step.off { opacity: .5; }
+      .step.done h2::after { content: " ✓"; color: var(--ok); }
+      .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+      .btn { font: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; background: transparent; color: inherit; cursor: pointer; }
+      .btn.primary { background: var(--primary); color: #fff; border-color: transparent; }
+      .btn[disabled] { opacity: .5; cursor: not-allowed; }
+      select, input[type=file] { font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+      progress { width: 100%; height: 14px; }
+      .status { min-height: 1.2em; font-size: 14px; margin: 6px 0 0; }
+      .ok { color: var(--ok); } .err { color: var(--err); } .warn { color: var(--warn); }
+      .note { border-left: 4px solid var(--warn); background: var(--soft); padding: 8px 12px; border-radius: 6px; font-size: 14px; }
+      table { border-collapse: collapse; font-size: 14px; margin: 6px 0; }
+      td, th { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--border); }
+      .mono, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+      pre#log { max-height: 200px; overflow: auto; background: var(--soft); border: 1px solid var(--border); border-radius: 8px; padding: 8px; white-space: pre-wrap; }
+      a { color: var(--primary); }
+      ol { margin: 6px 0; padding-left: 22px; }
+      #bootsel { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+      #bootsel h3 { font-size: 15px; margin: 0 0 4px; }
+      #bootlist label { display: block; padding: 3px 0; font-size: 14px; }
+      #bootlist label.no { color: var(--muted, #888); }
+    </style>
+  </head>
+  <body>
+    <h1 data-t="Install TeddyBox">Install TeddyBox</h1>
+    <p class="muted small" data-t="intro">From the browser, over the serial adapter: back up the whole flash, find the free slot, write TeddyBox there. Bootloader, partition table, NVS, certificates and the original firmware stay as they are.</p>
+    <div class="note" id="req" hidden></div>
+
+    <section class="step" id="s1">
+      <h2 data-t="1. Connect the box">1. Connect the box</h2>
+      <p class="small" data-t="connectHint">As for teddyCloud's ESP32 tool: the box is open, its serial port is connected to a USB serial adapter and the boot jumper is set. Disconnect the box from its power, click Connect, choose the adapter and connect the power right away: the box then starts in download mode (LED off).</p>
+      <p class="small"><a href="https://tonies-wiki.revvox.de/docs/tools/teddycloud/setup/dump-certs/esp32/" target="_blank" rel="noopener" data-t="Wiring and download mode (teddyCloud wiki)">Wiring and download mode (teddyCloud wiki)</a></p>
+      <div class="row">
+        <label class="small"><span data-t="Speed">Speed</span>
+          <select id="baud"><option value="460800" data-t="460800 (recommended)">460800 (recommended)</option><option value="921600" data-t="921600 (fast, not with every adapter)">921600 (fast, not with every adapter)</option><option value="115200" data-t="115200 (slow, if the others fail)">115200 (slow, if the others fail)</option></select></label>
+        <button class="btn primary" id="connect" type="button" data-t="Connect">Connect</button>
+      </div>
+      <p class="status" id="st1"></p>
+    </section>
+
+    <section class="step off" id="s2">
+      <h2 data-t="2. Back up the flash">2. Back up the flash</h2>
+      <p class="small" data-t="backupHint">Reads all 8 MB (about 3 minutes at 460800). The backup is saved on this computer and uploaded to teddyCloud, which takes over the box's certificates from it. Keep it: it holds the box's private key and the original firmware.</p>
+      <div class="row"><button class="btn primary" id="backup" type="button" disabled data-t="Read and save">Read and save</button></div>
+      <progress id="p2" max="100" value="0" hidden></progress>
+      <p class="status" id="st2"></p>
+    </section>
+
+    <section class="step off" id="s3">
+      <h2 data-t="3. Check">3. Check</h2>
+      <p class="small" data-t="checkHint">The latest release is fetched from GitHub; if the browser cannot, choose the teddybox-vX.Y.Z.bin from the release yourself.</p>
+      <div class="row"><input type="file" id="tbfile" accept=".bin" hidden /><button class="btn" id="tbpick" type="button" hidden data-t="Choose file">Choose file</button><a id="tbrel" href="https://github.com/Sandbox-Vibes/teddybox/releases/latest" target="_blank" rel="noopener" hidden data-t="Download from the latest release">Download from the latest release</a></div>
+      <div id="plan"></div>
+      <p class="status" id="st3"></p>
+      <div id="bootsel" hidden>
+        <h3 data-t="Or only switch the boot slot">Or only switch the boot slot</h3>
+        <p class="small" data-t="bootHint">Without writing a firmware, e.g. back to TeddyBox after "start original firmware". Only the boot selection is written; offered are complete TeddyBox and original firmware images (checksum and SHA-256 checked in the backup).</p>
+        <div id="bootlist"></div>
+        <div class="row"><button class="btn" id="bootbtn" type="button" disabled data-t="Switch boot slot">Switch boot slot</button></div>
+        <p class="status" id="stb"></p>
+      </div>
+    </section>
+
+    <section class="step off" id="s4">
+      <h2 data-t="4. Write">4. Write</h2>
+      <div class="row"><button class="btn primary" id="write" type="button" disabled data-t="Write TeddyBox">Write TeddyBox</button></div>
+      <progress id="p4" max="100" value="0" hidden></progress>
+      <p class="status" id="st4"></p>
+    </section>
+
+    <section class="step off" id="s5">
+      <h2 data-t="5. Set up">5. Set up</h2>
+      <p class="small" id="update5" hidden data-t="update5">TeddyBox was already installed: its settings stay on the SD card, so there is nothing to set up. The box starts with the new version; the plugin overview shows it once the box is online.</p>
+      <ol class="small" id="new5">
+        <li data-t="next1">Disconnect the adapter, put the battery back and switch the box on (or press reset).</li>
+        <li data-t="next2">TeddyBox starts its setup: connect your phone or computer to the WiFi "TeddyBox-xxxx" and open http://192.168.4.1/ if the page does not open by itself.</li>
+        <li data-t="next3">Enter your WiFi and teddyCloud (address, port 443, web port, CA certificate certs/server/ca.der) and save.</li>
+        <li data-t="next4">Back to the original firmware at any time: box upside down, hold both ears for 20 s, let go.</li>
+      </ol>
+    </section>
+
+    <details class="small"><summary data-t="Log">Log</summary><pre id="log"></pre></details>
+    <p class="muted small"><a href="./index.html" data-t="Back to the plugin">Back to the plugin</a> · <a href="./THIRD_PARTY_LICENSES.txt" target="_blank" data-t="Licenses">Licenses</a></p>
+    <script type="module" src="./flash.js"></script>
+  </body>
+</html>

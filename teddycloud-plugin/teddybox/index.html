@@ -209,6 +209,13 @@
       <button class="btn" id="reload" type="button" data-t="Reload">Reload</button>
     </div>
     <div id="boxes"><p class="muted" data-t="Loading …">Loading …</p></div>
+    <section class="card">
+      <div class="row" style="justify-content:space-between;margin-top:0">
+        <div><h2 style="margin:0" data-t="Install TeddyBox on a box">Install TeddyBox on a box</h2>
+        <p class="muted small" style="margin:4px 0 0" data-t="installHint">Backup, check and write over the serial adapter, in Chrome or Edge with teddyCloud over https. The box has to be opened, as for teddyCloud's ESP32 patch.</p></div>
+        <a class="btn primary" href="./flash.html" target="_blank" rel="noopener" data-t="Open the installer">Open the installer</a>
+      </div>
+    </section>
     <details class="card small">
       <summary data-t="How it works">How it works</summary>
       <p class="muted" data-t="howHint">The box and this page exchange files in teddyCloud's library (folder teddybox/&lt;box&gt;): the box writes its status about every 30 seconds and looks for commands every 5 seconds while it is awake. A box that sleeps carries out commands after it wakes up (settings always, other commands only within 10 minutes). Needs TeddyBox v0.7.5 or newer, the web port of teddyCloud on the box's setup page, and teddyCloud's web interface without login. Off on the box with tc_remote = 0 in teddybox.ini.</p>

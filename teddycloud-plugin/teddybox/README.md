@@ -1,7 +1,7 @@
 # TeddyBox plugin for teddyCloud
 
 A page in teddyCloud's web interface to control boxes running TeddyBox,
-also without Home Assistant. Per box:
+also without Home Assistant, and an installer for new boxes. Per box:
 
 - **Now playing**: tonie, chapter, progress; previous/next chapter, stop,
   volume, sleep timer; battery, charger, headphones, WiFi signal
@@ -13,6 +13,32 @@ also without Home Assistant. Per box:
   firmware
 - **Crash log**: shown when the box has one; copy or delete it
 - whether the firmware is the latest release on GitHub
+
+## Installer (`flash.html`)
+
+"Open the installer" opens a page that installs TeddyBox from the browser,
+over a USB serial adapter (Web Serial: Chrome or Edge on a computer, and
+teddyCloud opened over https, port 443). The box has to be open and in
+download mode, as for teddyCloud's own ESP32 tool.
+
+1. Connect: an ESP32-S3 only.
+2. Backup: all 8 MB are read and checked against the MD5 the box computes,
+   saved on the computer (`toniebox-<mac>-backup.bin`) and uploaded to
+   teddyCloud as `ESP32_<mac>`, which takes over the box's certificates
+   from it (`/api/esp32/uploadFirmware`, `/api/esp32/extractCerts`, as
+   teddyCloud's own tool).
+3. Check: the latest release from GitHub (SHA-256 against `SHA256SUMS`), or
+   the `.bin` chosen by hand. The slot is found with the same rules as
+   `tools/teddybox_install.py` (`install_plan.js`, tested with the same
+   cases); anything unclear stops here.
+4. Write: the app into that slot, then the 8 KiB boot selection, each
+   checked with MD5. Bootloader, partition table, NVS, certificates and the
+   original firmware are not written.
+5. Set up: on the box's setup page, as after any install.
+
+esptool-js 0.7.1 (Apache-2.0) is bundled with the ESP32-S3 stub only
+(`esptool-s3.js`, with pako and atob-lite, see `THIRD_PARTY_LICENSES.txt`).
+Writing over Web Serial has not been tried on a box yet.
 
 ## How it works
 

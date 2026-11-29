@@ -2,6 +2,7 @@
 """tools/teddybox_install.py against made-up flash images (no box data):
 the right slot in the layouts seen on boxes, a stop wherever it is unclear."""
 import os
+import shutil
 import struct
 import sys
 
@@ -9,65 +10,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import make_otadata  # noqa: E402
 import teddybox_install as ti  # noqa: E402
 
-SLOT = [0x180000, 0x3A0000, 0x5C0000]
+from install_images import app, flash  # noqa: E402
+
 fails = 0
-
-
-def pt_entry(ptype, sub, off, size, label):
-    return struct.pack("<HBBII16sI", 0x50AA, ptype, sub, off, size, label.encode(), 0)
-
-
-def app(project, version="v1", chip=9, size=0x200):
-    img = bytearray(size)
-    img[0] = 0xE9
-    img[1] = 1
-    struct.pack_into("<H", img, 12, chip)
-    d = 32
-    struct.pack_into("<I", img, d, 0xABCD5432)
-    img[d + 0x10:d + 0x10 + len(version)] = version.encode()
-    img[d + 0x30:d + 0x30 + len(project)] = project.encode()
-    return bytes(img)
-
-
-def nvs_page(strings):
-    page = bytearray(b"\xff" * 4096)
-    struct.pack_into("<I", page, 0, 0xFFFFFFFE)
-    bitmap = bytearray(b"\xff" * 32)
-    slot = [0]
-
-    def put(entry, n=1):
-        for k in range(n):
-            i = slot[0] + k
-            bitmap[i // 4] &= ~(1 << ((i % 4) * 2)) & 0xFF  # 11 -> 10: written
-        page[64 + slot[0] * 32:64 + (slot[0] + n) * 32] = entry
-        slot[0] += n
-
-    put(struct.pack("<BBBBI16sB7s", 0, 0x01, 1, 0xFF, 0, b"TB_OTA", 1, b"\xff" * 7))
-    for key, val in strings.items():
-        data = val.encode() + b"\0"
-        span = 1 + (len(data) + 31) // 32
-        e = struct.pack("<BBBBI16sHHI", 1, 0x21, span, 0xFF, 0, key.encode(), len(data), 0xFFFF, 0)
-        put(e + data.ljust((span - 1) * 32, b"\xff"), span)
-    page[32:64] = bitmap
-    return bytes(page)
-
-
-def flash(slots, boot, tb_ota=None, table=True):
-    f = bytearray(b"\xff" * ti.FLASH_SIZE)
-    if table:
-        pt = pt_entry(1, 2, 0xB000, 0x5000, "nvs") + pt_entry(1, 0, 0x16F000, 0x2000, "otadata")
-        for i, off in enumerate(SLOT):
-            pt += pt_entry(0, 0x10 + i, off, 0x220000, "ota_%d" % i)
-        pt += pt_entry(1, 0x81, 0x7E0000 - 0x1A0000, 0x1A0000, "assets")
-        f[0x9000:0x9000 + len(pt)] = pt
-    for i, img in enumerate(slots):
-        if img:
-            f[SLOT[i]:SLOT[i] + len(img)] = img
-    if boot is not None:
-        f[0x16F000:0x16F000 + 0x1000] = make_otadata.make_entry(boot + 1)
-    if tb_ota is not None:
-        f[0xB000:0xC000] = nvs_page(tb_ota)
-    return bytes(f)
 
 
 def check(name, fl, tb, want):
@@ -82,8 +27,36 @@ def check(name, fl, tb, want):
             got = "STOP"
             why = str(e)
     ok = got == want
+    js = run_js(fl, tb, got)
+    ok = ok and js == str(got)
     fails += not ok
-    print("%s %s: %s%s" % ("ok  " if ok else "FAIL", name, "ota_%d" % got if got != "STOP" else "stop", "" if ok else " (want %s)" % want))
+    print("%s %s: %s%s" % ("ok  " if ok else "FAIL", name, "ota_%d" % got if got != "STOP" else "stop",
+                           "" if ok else " (want %s, plugin %s)" % (want, js)))
+
+
+def run_js(fl, tb, slot):
+    """the plugin's install_plan.js on the same images; its otadata must equal make_otadata.py's"""
+    import subprocess
+    import tempfile
+
+    if not shutil.which("node"):
+        return str(slot)
+    d = tempfile.mkdtemp()
+    fp, tp, op = os.path.join(d, "f.bin"), os.path.join(d, "t.bin"), os.path.join(d, "o.bin")
+    open(fp, "wb").write(fl)
+    open(tp, "wb").write(tb)
+    args = ["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "install_plan_cli.mjs"), fp, tp]
+    if slot != "STOP":
+        import io
+        import contextlib
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            sys.argv = ["make_otadata.py", fp, str(slot), op]
+            make_otadata.main()
+        args.append(op)
+    out = subprocess.run(args, capture_output=True, text=True).stdout.strip()
+    shutil.rmtree(d)
+    return out
 
 
 PD, EU, OLD_EU = app("toniebox-esp32-pd"), app("toniebox-esp32-eu", "v5.235.0"), app("toniebox-esp32-eu", "v5.226.0")
@@ -100,12 +73,54 @@ check("two EU copies, neither boots, no NVS", flash([PD, EU, EU], 0), TB, "STOP"
 check("TeddyBox installed and booting: again into its slot", flash([PD, app("teddybox", "v0.7.4"), EU], 1, roles), TB, 1)
 check("TeddyBox booting in ota_0 after updates: there again", flash([app("teddybox", "v0.7.4"), None, EU], 0, roles), TB, 0)
 check("TeddyBox in ota_0 not booting, ota_1 FREE: unclear", flash([app("teddybox", "v0.7.4"), None, EU], 2, roles), TB, "STOP")
+check("stale EU entry in an older NVS page: the newer counts", flash([PD, OLD_EU, EU], 2, roles, stale={"EU": "ota_1"}), TB, 1)
+tbr = {"EU": "ota_1", "PD": "ota_0", "FREE": "ota_2"}
+TB5, TB6 = app("teddybox", "v0.7.4-5"), app("teddybox", "v0.7.4-6")
+check("NVS out of date: EU slot holds TeddyBox, EU only in ota_2", flash([TB5, TB6, EU], 1, tbr), TB, 1)
+check("NVS out of date, TeddyBox booting in ota_0", flash([TB5, TB6, EU], 0, tbr), TB, 0)
+check("NVS out of date, EU in two slots: unclear", flash([EU, TB6, EU], 1, tbr), TB, "STOP")
+check("NVS EU slot holds PD app, not TeddyBox: stop", flash([TB5, PD, EU], 0, tbr), TB, "STOP")
+check("original firmware started from TeddyBox, two TeddyBox copies", flash([TB5, TB6, EU], 2, tbr), TB, 0)
+check("same, NVS FREE names a TeddyBox slot", flash([TB5, TB6, EU], 2, roles), TB, 1)
+check("original firmware started, one TeddyBox copy, PD kept", flash([PD, TB6, EU], 2, roles), TB, 1)
+check("TeddyBox and an empty slot besides the original: unclear", flash([TB5, None, EU], 2), TB, "STOP")
 check("NVS names one slot EU and FREE", flash([PD, EU, None], 1, {"EU": "ota_1", "FREE": "ota_1"}), TB, "STOP")
 check("no partition table", flash([PD, None, EU], 2, roles, table=False), TB, "STOP")
 check("image for another chip", flash([PD, None, EU], 2, roles), app("teddybox", chip=0), "STOP")
 check("not a TeddyBox image", flash([PD, None, EU], 2, roles), app("other"), "STOP")
 check("image too big", flash([PD, None, EU], 2, roles), TB + b"\0" * 0x220000, "STOP")
 check("backup too short", flash([PD, None, EU], 2, roles)[:0x400000], TB, "STOP")
+
+
+
+def check_boot(name, fl, want):
+    """boot_choices() and the plugin's bootChoices() on the same image"""
+    global fails
+    import subprocess
+    import tempfile
+
+    try:
+        got = " ".join("%d:%s" % (i, why or "ok") for i, _, _, why in ti.boot_choices(fl))
+    except ti.Stop:
+        got = "STOP"
+    js = got
+    if shutil.which("node"):
+        d = tempfile.mkdtemp()
+        fp = os.path.join(d, "f.bin")
+        open(fp, "wb").write(fl)
+        js = subprocess.run(["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "boot_choices_cli.mjs"), fp],
+                            capture_output=True, text=True).stdout.strip()
+        shutil.rmtree(d)
+    ok = got == want and js == want
+    fails += not ok
+    print("%s boot: %s: %s%s" % ("ok  " if ok else "FAIL", name, got, "" if ok else " (want %s, plugin %s)" % (want, js)))
+
+
+check_boot("after start original firmware", flash([TB5, TB6, EU], 2, tbr), "0:ok 1:ok 2:ok")
+check_boot("PD app is not offered, empty slot", flash([PD, None, EU], 2, roles), "0:not offered 1:empty 2:ok")
+check_boot("half-written TeddyBox is refused", flash([PD, app("teddybox", broken=True), EU], 2, roles), "0:not offered 1:checksum wrong 2:ok")
+check_boot("no partition table", flash([PD, None, EU], 2, roles, table=False), "STOP")
+check("damaged TeddyBox file", flash([PD, None, EU], 2, roles), app("teddybox", broken=True), "STOP")
 
 print("install: %s" % ("all tests ok" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

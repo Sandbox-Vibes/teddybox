@@ -3,6 +3,7 @@
 First install of TeddyBox, checked against the box's own flash backup.
 
   teddybox_install.py <backup.bin> <teddybox-vX.Y.Z.bin> [--port PORT] [--write]
+  teddybox_install.py <backup.bin> --boot ota_N [--port PORT] [--write]
 
 Reads the backup (esptool.py read_flash 0x0 0x800000 backup.bin), finds
 the slot TeddyBox may go into and prints the esptool command for it; with
@@ -18,6 +19,11 @@ anything, if anything is unclear:
     the PD app, or the slot that boots now (unless that is TeddyBox)
   - the TeddyBox image is not an ESP32-S3 app named teddybox, or does not
     fit the slot
+
+--boot only switches the boot selection to a slot that already holds a
+complete TeddyBox or original EU image (checksum and SHA-256 checked in the
+backup), e.g. back to TeddyBox after "start original firmware"; no app is
+written.
 
 Only the chosen slot and the 8 KiB boot selection (otadata) are written.
 Bootloader, partition table, NVS, certificates and the original apps stay
@@ -93,7 +99,7 @@ def nvs_namespace(flash, part, wanted):
                 key = cstr(e[8:24])
                 if ns == 0 and typ == 0x01 and key == wanted:
                     ns_index = e[24]
-                entries.append((ns, typ, key, e, page[64 + (i + 1) * 32:64 + (i + span) * 32]))
+                entries.append((struct.unpack_from("<I", page, 4)[0], i, ns, typ, key, e, page[64 + (i + 1) * 32:64 + (i + span) * 32]))
                 i += span
             else:
                 i += 1
@@ -101,7 +107,10 @@ def nvs_namespace(flash, part, wanted):
     if ns_index is None:
         return None
     ints = {0x01: "<B", 0x11: "<b", 0x02: "<H", 0x12: "<h", 0x04: "<I", 0x14: "<i", 0x08: "<Q", 0x18: "<q"}
-    for ns, typ, key, e, more in entries:
+    # a key written twice (an update cut off before the old entry was
+    # erased): the one in the newer page counts, as in ESP-IDF
+    entries.sort(key=lambda x: (x[0], x[1]))
+    for _, _, ns, typ, key, e, more in entries:
         if ns != ns_index:
             continue
         if typ in ints:
@@ -134,6 +143,58 @@ def slot_of(value, slots):
     return None
 
 
+def verify_image(b, o=0, size=None):
+    """None if the ESP app image at o is complete (segments, checksum, appended
+    SHA-256, as the bootloader checks it), otherwise the reason"""
+    import hashlib
+
+    size = len(b) - o if size is None else size
+    end = o + size
+    if size < 32 or b[o] != 0xE9:
+        return "no app image"
+    segs = b[o + 1]
+    if not 1 <= segs <= 16:
+        return "bad segment count"
+    p, x = o + 24, 0xEF
+    for _ in range(segs):
+        if p + 8 > end:
+            return "cut off"
+        n = struct.unpack_from("<I", b, p + 4)[0]
+        p += 8
+        if p + n > end:
+            return "cut off"
+        for c in b[p:p + n]:
+            x ^= c
+        p += n
+    while (p - o + 1) % 16:
+        p += 1
+    if p >= end:
+        return "cut off"
+    if b[p] != x:
+        return "checksum wrong"
+    p += 1
+    if b[o + 23] == 1:
+        if p + 32 > end:
+            return "cut off"
+        if hashlib.sha256(b[o:p]).digest() != b[p:p + 32]:
+            return "SHA-256 wrong"
+    return None
+
+
+def boot_choices(flash):
+    """[(slot, project, version, reason or None)] for slots that may be booted
+    without writing an app: complete TeddyBox or original EU images"""
+    slots = sorted([p for p in partitions(flash) if p["type"] == 0 and 0x10 <= p["sub"] <= 0x12], key=lambda p: p["sub"])
+    if len(slots) != 3:
+        raise Stop("unexpected partition table: not three OTA app slots ota_0..ota_2")
+    out = []
+    for i, s in enumerate(slots):
+        d = app_desc(flash[s["offset"]:s["offset"] + 0x200])
+        why = "empty" if not d else "not offered" if d[0] not in ("teddybox", OFW_EU) else verify_image(flash, s["offset"], s["size"])
+        out.append((i, d[0] if d else "", d[1] if d else "", why))
+    return out
+
+
 def plan(flash, tb):
     if len(flash) != FLASH_SIZE:
         raise Stop("the backup has %d bytes, expected 8 MB (esptool.py read_flash 0x0 0x800000 backup.bin)" % len(flash))
@@ -163,7 +224,13 @@ def plan(flash, tb):
 
     eu = [i for i, d in enumerate(descs) if d and d[0] == OFW_EU]
     eu_nvs = slot_of(roles["EU"], slots) if "EU" in roles else None
-    if eu_nvs is not None:
+    stale = False
+    if eu_nvs is not None and eu_nvs not in eu and len(eu) == 1 and descs[eu_nvs] and descs[eu_nvs][0] == "teddybox":
+        # TeddyBox was written over the slot NVS still calls EU; the original firmware is in exactly one other slot
+        print("  NVS is out of date (ota_%d holds TeddyBox); the original EU firmware is in ota_%d" % (eu_nvs, eu[0]))
+        stale = True
+        eu_slot = eu[0]
+    elif eu_nvs is not None:
         if eu_nvs not in eu:
             raise Stop("NVS names ota_%d as the EU app, but it does not hold %s" % (eu_nvs, OFW_EU))
         eu_slot = eu_nvs
@@ -174,7 +241,7 @@ def plan(flash, tb):
     else:
         raise Stop("cannot tell for sure which slot holds the original EU firmware (%s)" % (", ".join("ota_%d" % i for i in eu) or "none found"))
 
-    free_nvs = slot_of(roles["FREE"], slots) if "FREE" in roles else None
+    free_nvs = slot_of(roles["FREE"], slots) if "FREE" in roles and not stale else None
     if free_nvs is not None and free_nvs == eu_slot:
         raise Stop("NVS names ota_%d both as the EU app and as free" % eu_slot)
     candidates = []
@@ -189,6 +256,9 @@ def plan(flash, tb):
             candidates.append(i)
     if boot in candidates and descs[boot] and descs[boot][0] == "teddybox":
         candidates = [boot]  # installed again over the TeddyBox that runs now
+    if len(candidates) > 1 and all(descs[i] and descs[i][0] == "teddybox" for i in candidates):
+        # only TeddyBox copies left besides the original (e.g. after "start original firmware"): any of them is safe
+        candidates = [free_nvs] if free_nvs in candidates else candidates[:1]
     if len(candidates) != 1:
         raise Stop("no single slot that is safe to write (candidates: %s)" % (", ".join("ota_%d" % i for i in candidates) or "none"))
     target = candidates[0]
@@ -196,6 +266,9 @@ def plan(flash, tb):
     d = app_desc(tb[:0x200])
     if not d or d[0] != "teddybox":
         raise Stop("the TeddyBox file is not a TeddyBox app image")
+    bad = verify_image(tb)
+    if bad:
+        raise Stop("the TeddyBox file is damaged or incomplete (%s); download it again" % bad)
     if d[2] != CHIP_ESP32S3:
         raise Stop("the TeddyBox file is not built for the ESP32-S3 (chip id %d)" % d[2])
     if len(tb) > slots[target]["size"]:
@@ -207,22 +280,54 @@ def plan(flash, tb):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("backup")
-    ap.add_argument("teddybox")
+    ap.add_argument("teddybox", nargs="?")
+    ap.add_argument("--boot", metavar="ota_N", help="only switch the boot selection to this slot")
     ap.add_argument("--port", help="serial port for esptool")
     ap.add_argument("--write", action="store_true", help="run esptool after asking")
     a = ap.parse_args()
+    if bool(a.teddybox) == bool(a.boot):
+        ap.error("give either the TeddyBox file or --boot ota_N")
     flash = open(a.backup, "rb").read()
+    esptool = shutil.which("esptool.py") or shutil.which("esptool") or "esptool.py"
+    out = os.path.join(os.path.dirname(os.path.abspath(a.backup)), "otadata_teddybox.bin")
+    if a.boot:
+        try:
+            if len(flash) != FLASH_SIZE:
+                raise Stop("the backup has %d bytes, expected 8 MB" % len(flash))
+            choices = boot_choices(flash)
+            boot = booted_slot(flash)
+            print("Slots in the backup:")
+            for i, proj, ver, why in choices:
+                print("  ota_%d: %s%s%s" % (i, "%s %s" % (proj, ver) if proj else "empty", " (boots now)" if i == boot else "",
+                                           "" if not why else " - not bootable here: %s" % why))
+            m = __import__("re").fullmatch(r"(?:ota_)?([0-2])", a.boot.strip().lower())
+            slot = int(m.group(1)) if m else None
+            if slot is None:
+                raise Stop("unknown slot %s (ota_0, ota_1 or ota_2)" % a.boot)
+            if choices[slot][3]:
+                raise Stop("ota_%d cannot be booted: %s" % (slot, choices[slot][3]))
+        except Stop as e:
+            sys.exit("STOP, nothing written: %s" % e)
+        sys.argv = ["make_otadata.py", a.backup, str(slot), out]
+        make_otadata.main()
+        cmd = [esptool] + (["--port", a.port] if a.port else []) + ["--chip", "esp32s3", "-b", "460800", "write_flash",
+                                                                    "0x%x" % OTADATA_OFFSET, out]
+        print("\nCommand (boot selection only):\n  " + " ".join(cmd))
+        if not a.write:
+            print("(run it yourself, or start this script again with --write)")
+            return
+        if input("Write now? Type yes: ").strip().lower() != "yes":
+            sys.exit("nothing written")
+        sys.exit(subprocess.call(cmd))
     tb = open(a.teddybox, "rb").read()
     try:
         slot, offset = plan(flash, tb)
     except Stop as e:
         sys.exit("STOP, nothing written: %s" % e)
 
-    out = os.path.join(os.path.dirname(os.path.abspath(a.backup)), "otadata_teddybox.bin")
     sys.argv = ["make_otadata.py", a.backup, str(slot), out]
     make_otadata.main()
-    esptool = shutil.which("esptool.py") or shutil.which("esptool") or "esptool.py"
-    cmd = [esptool] + (["--port", a.port] if a.port else []) + ["--chip", "esp32s3", "-b", "921600", "write_flash",
+    cmd = [esptool] + (["--port", a.port] if a.port else []) + ["--chip", "esp32s3", "-b", "460800", "write_flash",
                                                                 "0x%x" % offset, a.teddybox, "0x%x" % OTADATA_OFFSET, out]
     print("\nCommand:\n  " + " ".join(cmd))
     if not a.write:

@@ -1,8 +1,8 @@
 {
   "pluginName": "TeddyBox",
   "author": "TeddyBox contributors",
-  "version": "0.2.0",
-  "description": "Remote control for boxes running the TeddyBox custom firmware: what plays, volume, settings, power off, setup mode and the crash log, without Home Assistant.",
+  "version": "0.3.0",
+  "description": "Remote control for boxes running the TeddyBox custom firmware (what plays, volume, settings, crash log, without Home Assistant) and an installer that backs up, checks and writes TeddyBox from the browser.",
   "standalone": false,
   "pluginHomepage": "https://github.com/Sandbox-Vibes/teddybox",
   "teddyCloudSection": "tonieboxes",
