@@ -355,13 +355,19 @@ void settings_load_ini(void)
         }
         else if (!strcmp(key, "volume_min_db"))
         {
-            if (num >= -64 && num <= -20 && val[0] == '-')
+            if ((num == -64 || (num >= -40 && num <= -20)) && val[0] == '-')
             {
                 settings.volume_min_db = num;
             }
+            else if (num > -64 && num < -40 && val[0] == '-')
+            {
+                /* lower made the steps up to 25 % inaudible */
+                settings.volume_min_db = -40;
+                ESP_LOGW(TAG, "volume_min_db %d is below -40 dB, using -40", num);
+            }
             else
             {
-                ESP_LOGW(TAG, "Invalid volume_min_db '%s' (-20 to -63 dB, -64 silent)", val);
+                ESP_LOGW(TAG, "Invalid volume_min_db '%s' (-20 to -40 dB, -64 silent lowest step)", val);
             }
         }
         else if (!strcmp(key, "volume_default") && num >= 0 && num <= 100)
