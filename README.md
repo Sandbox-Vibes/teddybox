@@ -612,6 +612,30 @@ ears run outside the main loop (in the I/O task with the accelerometer and
 the battery), so restart and the switch to the original firmware also work
 when the main loop hangs.
 
+## LED
+
+Colours as on the original firmware where it has the same state (orange =
+battery low or an error, red = WiFi problem); brightness: `led_brightness`.
+
+| LED | Meaning | Original firmware |
+|---|---|---|
+| white → blue → violet → green | starting | similar |
+| green | ready, or a tonie plays | green: ready, WiFi connected |
+| blue/green, fast | tonie placed, being checked or loaded | blue blinking fast: download |
+| blue/green, slow | plays while the rest still downloads | – |
+| orange | battery low (from 60 s below `BAT_LOW_LEVEL_D`, see "Power") | orange: battery low |
+| blue/orange | as the two above, battery low | – |
+| orange blinking | the tonie cannot be played (no content, download failed, not enough memory) | orange blinking: error |
+| red pulsing slowly (idle) | no WiFi for more than 30 s; tonies on the SD card still play (green) | red blinking: WiFi problem |
+| blue/green, slow (setup) | setup page / setup mode | blue pulsing: connection mode; green blinking: not set up |
+| blue blinking | ears held for power off / original firmware, backup | – |
+| dim orange pulsing (switched off, on the station) | charging, see "Charging light while switched off" under "What works" | – |
+| dim green (switched off, on the station) | learned charging time passed | – |
+| fading out | power off | – |
+
+`tests/host/check_ledman.py` checks that every LED state the firmware asks
+for exists (a missing one shows nothing at all).
+
 ## Sleep timer
 
 Hold the **small ear alone for 2 seconds**: the sleep timer starts with 30

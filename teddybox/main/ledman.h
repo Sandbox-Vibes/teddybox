@@ -77,3 +77,14 @@ typedef struct
 void ledman_init();
 void ledman_change(const char *name);
 
+/* how the box is, changes the colours of the requested states (as the
+   original firmware: orange = battery low, red = no WiFi) */
+typedef enum
+{
+    LED_SYSTEM_NORMAL,
+    LED_SYSTEM_OFFLINE, /* no WiFi for a while */
+    LED_SYSTEM_LOWBATT, /* battery low (wins over offline) */
+    LED_SYSTEM_COUNT
+} led_system_t;
+
+void ledman_set_system(led_system_t sys);
