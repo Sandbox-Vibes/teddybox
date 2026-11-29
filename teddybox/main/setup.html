@@ -66,6 +66,10 @@ h3{margin:0;font-size:16px;font-weight:600;overflow-wrap:anywhere}
 .bars i:nth-child(1){height:4px}.bars i:nth-child(2){height:7px}.bars i:nth-child(3){height:10px}.bars i:nth-child(4){height:14px}
 .drop{position:relative;min-height:76px;border:1.5px dashed var(--dash);border-radius:14px;background:var(--soft2);display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer}
 .drop input{position:absolute;opacity:0;width:1px;height:1px}
+.cert{min-height:64px;border:1px solid var(--line,var(--dash));border-radius:14px;background:var(--soft2);display:flex;align-items:center;gap:12px;padding:10px 14px}
+.cert .tile{width:40px;height:40px;border-radius:12px;background:var(--soft);color:var(--label);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.cert .t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 0}.cert .t b{font-size:14px;overflow-wrap:anywhere}.cert .t span{font-size:12px;color:var(--muted)}
+.cert.warn .tile{color:#d97706}.certlinks{display:flex;gap:16px;flex-wrap:wrap}
 .drop .tile{width:40px;height:40px;border-radius:12px;background:var(--soft);color:var(--label);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .drop .t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 0}
 .drop .t b{font-size:14px;overflow-wrap:anywhere}.drop .t span{font-size:12px;color:var(--muted)}
@@ -206,6 +210,8 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </div>
 <p class="hint">Über den Web-Port (Weboberfläche von teddyCloud, meist 80) holt die Box die Namen der Tonies. 0 = nicht fragen.</p>
 <div class="f"><span class="lb">CA-Zertifikat von teddyCloud</span>
+<div class="cert" id="cainfo" hidden><span class="tile"><svg class="ic"><use href="#i-shield"/></svg></span><span class="t"><b id="cainame"></b><span id="caisub"></span></span></div>
+<div class="certlinks" id="calinks" hidden><button class="linkbtn" type="button" id="caswap">Anderes Zertifikat hochladen</button></div>
 <label class="drop" for="cafile"><span class="tile"><svg class="ic"><use href="#i-up"/></svg></span>
 <span class="t"><b id="caname">Datei wählen</b><span>certs/server/ca.der · DER oder PEM</span></span>
 <input id="cafile" type="file" accept=".der,.pem,.crt,.cer"></label>
@@ -283,7 +289,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <select class="in" id="fcint"><option value="15">alle 15 Minuten</option><option value="30">alle 30 Minuten</option><option value="60">stündlich (Standard)</option><option value="180">alle 3 Stunden</option><option value="360">alle 6 Stunden</option></select>
 <p class="hint">Fragt nach neuen Tonie-Versionen und geänderten Box-Einstellungen – nur wenn nichts spielt, außerdem nach dem Abnehmen eines Tonies.</p></div>
 <label class="opt"><input class="chk" id="tcset" type="checkbox">
-<span><b>Einstellungen aus teddyCloud übernehmen</b><span class="hint">Lautstärke, LED und Klapsen, wenn sie dort geändert werden.</span></span></label>
+<span><b>Toniebox-Einstellungen von teddyCloud übernehmen</b><span class="hint">Max. Lautstärke, LED und Klapsen aus den Toniebox-Einstellungen von teddyCloud (wie bei der Original-Firmware), wenn sie dort geändert werden. Das TeddyBox-Plugin in teddyCloud ist davon unabhängig, seine Einstellungen gelten immer.</span></span></label>
 </section>
 
 <section>
@@ -312,6 +318,8 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </div>
 <p class="hint">Beides ist standardmäßig aus. Boxine kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Tonies-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr.</p>
 <div class="f"><span class="lb">CA-Zertifikat der Tonies-Cloud</span>
+<div class="cert" id="bxcainfo" hidden><span class="tile"><svg class="ic"><use href="#i-shield"/></svg></span><span class="t"><b id="bxcainame"></b><span id="bxcaisub"></span></span></div>
+<div class="certlinks" id="bxcalinks" hidden><button class="linkbtn" type="button" id="bxcaswap">Anderes Zertifikat hochladen</button><button class="linkbtn" type="button" id="bxcadel">Entfernen</button></div>
 <label class="drop" for="bxcafile"><span class="tile"><svg class="ic"><use href="#i-up"/></svg></span>
 <span class="t"><b id="bxcaname">Datei wählen</b><span>teddyCloud: certs/client/ca.der · DER oder PEM</span></span>
 <input id="bxcafile" type="file" accept=".der,.pem,.crt,.cer"></label>
@@ -460,7 +468,7 @@ const EN={
 'Die Box wacht einmal täglich lautlos auf und lädt neue Versionen ihrer Tonies und abgebrochene Downloads – am Ladegerät immer. Ein Ohr drücken startet die Box normal.':'Once a day the box wakes up silently and downloads new versions of its tonies and unfinished downloads – always on the charger. Pressing an ear starts the box normally.',
 'Abgleich mit teddyCloud':'Check with teddyCloud','alle 15 Minuten':'every 15 minutes','alle 30 Minuten':'every 30 minutes','stündlich (Standard)':'hourly (default)','alle 3 Stunden':'every 3 hours','alle 6 Stunden':'every 6 hours',
 'Fragt nach neuen Tonie-Versionen und geänderten Box-Einstellungen – nur wenn nichts spielt, außerdem nach dem Abnehmen eines Tonies.':'Asks for new tonie versions and changed box settings – only while nothing plays, and after a tonie is taken off.',
-'Einstellungen aus teddyCloud übernehmen':'Take settings from teddyCloud','Lautstärke, LED und Klapsen, wenn sie dort geändert werden.':'Volume, LED and slap, when they are changed there.',
+'Toniebox-Einstellungen von teddyCloud übernehmen':'Take the Toniebox settings from teddyCloud','Max. Lautstärke, LED und Klapsen aus den Toniebox-Einstellungen von teddyCloud (wie bei der Original-Firmware), wenn sie dort geändert werden. Das TeddyBox-Plugin in teddyCloud ist davon unabhängig, seine Einstellungen gelten immer.':'Max. volume, LED and slap from teddyCloud\'s Toniebox settings (as with the original firmware), when they are changed there. The TeddyBox plugin in teddyCloud does not depend on this, its settings always apply.',
 'Strom':'Power','Ausschalten nach':'Switch off after','Sekunden ohne Tonie':'seconds without a tonie',
 'Decoder und Prozessortakt':'Decoder and CPU clock','Decoder':'Decoder','CELT (Standard, wie Original)':'CELT (default, like original)','ESP-ADF (Ausweichlösung)':'ESP-ADF (fallback)',
 'Prozessortakt':'CPU clock','160 MHz (Standard)':'160 MHz (default)','Download beim Abspielen':'Download while playing','unbegrenzt (Standard)':'unlimited (default)',
@@ -468,7 +476,7 @@ const EN={
 'Vorauslesen von der SD-Karte':'Read ahead from the SD card','an (Standard)':'on (default)','aus (nur zur Fehlersuche)':'off (debugging only)',
 'CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Tonies. Im Log zeigt „Decoder … % CPU“ die Auslastung. Der Download-Takt gilt nur, solange ein Tonie läuft.':'CELT needs much less memory. At 160 MHz the battery lasts a little longer, but with ESP-ADF some tonies stuttered at 160 MHz. "Decoder … % CPU" in the log shows the load. The download limit only applies while a tonie plays.',
 'Erweitert':'Advanced','Tonies-Cloud als Ausweg, User-Agent':'Tonies cloud as fallback, user agent',
-'Direkt zur Tonies-Cloud, wenn teddyCloud nicht erreichbar ist':'Go to the Tonies cloud directly when teddyCloud is unreachable','Als Original-Firmware ausgeben (User-Agent)':'Identify as the original firmware (user agent)','CA-Zertifikat der Tonies-Cloud':'Tonies cloud CA certificate','teddyCloud: certs/client/ca.der · DER oder PEM':'teddyCloud: certs/client/ca.der · DER or PEM','Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Tonies-Cloud wird damit abgelehnt.':'Only needed if the box is patched for teddyCloud: then the flash holds teddyCloud\'s CA, and the Tonies cloud is rejected with it.',
+'Direkt zur Tonies-Cloud, wenn teddyCloud nicht erreichbar ist':'Go to the Tonies cloud directly when teddyCloud is unreachable','Als Original-Firmware ausgeben (User-Agent)':'Identify as the original firmware (user agent)','CA-Zertifikat der Tonies-Cloud':'Tonies cloud CA certificate','Anderes Zertifikat hochladen':'Upload another certificate','Entfernen':'Remove','im Flash der Box':'in the box\'s flash','auf der SD-Karte':'on the SD card','gültig bis {d} · {w}':'valid until {d} · {w}','Das ist die CA von teddyCloud. Für die Tonies-Cloud certs/client/ca.der aus teddyCloud hochladen.':'This is teddyCloud\'s CA. For the Tonies cloud, upload certs/client/ca.der from teddyCloud.','Entfernt. Speichern nicht vergessen.':'Removed. Do not forget to save.','teddyCloud: certs/client/ca.der · DER oder PEM':'teddyCloud: certs/client/ca.der · DER or PEM','Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Tonies-Cloud wird damit abgelehnt.':'Only needed if the box is patched for teddyCloud: then the flash holds teddyCloud\'s CA, and the Tonies cloud is rejected with it.',
 'Beides ist standardmäßig aus. Boxine kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Tonies-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr.':'Both are off by default. Boxine can still recognize TeddyBox by how it connects and behaves. If the box certificate is blocked, the Tonies cloud stops working for the original firmware and through teddyCloud too.',
 'Auf der SD-Karte':'On the SD card','Lade Liste …':'Loading list …','Liste neu laden':'Reload list',
 'Tonie bespielen':'Put content on a tonie',
@@ -585,7 +593,8 @@ function advSum(){$('advsum').textContent=($('decoder').value==='celt'?'CELT':'E
 (function(){const s=$('uphour');s.add(new Option(T('Aus'),'-1'));for(let h=0;h<24;h++)s.add(new Option(String(h).padStart(2,'0')+(DE?':00 Uhr':':00'),String(h)));})();
 function chips(){
   chip($('stwifi'),cfg.wifi_ssid?'eingerichtet':'fehlt',cfg.wifi_ssid?'on':'miss');
-  chip($('sttc'),cfg.cloud_host?(cfg.ca_custom?'eingerichtet':'ohne Zertifikat'):'fehlt',cfg.cloud_host&&cfg.ca_custom?'on':'miss');
+  const haveCa=cfg.ca_custom||!!cfg.ca;
+  chip($('sttc'),cfg.cloud_host?(haveCa?'eingerichtet':'ohne Zertifikat'):'fehlt',cfg.cloud_host&&haveCa?'on':'miss');
   chip($('stha'),cfg.mqtt_host?'an':'aus',cfg.mqtt_host?'on':'');
 }
 async function load(){
@@ -595,7 +604,7 @@ async function load(){
     $('ssid').value=cfg.wifi_ssid||'';
     if(cfg.wifi_ssid)$('wpass').placeholder=T('unverändert lassen');
     $('chost').value=cfg.cloud_host||'';$('cport').value=cfg.cloud_port||443;$('cwport').value=cfg.tc_web_port??80;
-    if(cfg.ca_custom){$('caname').textContent=T('Eigenes CA-Zertifikat gespeichert');}
+
     $('mhost').value=cfg.mqtt_host||'';$('mport').value=cfg.mqtt_port||1883;$('muser').value=cfg.mqtt_user||'';
     if(cfg.mqtt_pass_set)$('mpass').placeholder=T('unverändert lassen');
     $('lang').value=String(cfg.lang_id??1);$('tlang').value=cfg.text_lang==='de'?'de':'en';$('vmax').value=cfg.volume_max||100;$('vmaxh').value=cfg.volume_max_hdp||100;{const m=String(cfg.volume_min_db??-20),o=$('vmin');if(![...o.options].some(x=>x.value===m))o.add(new Option(m+' dB',m));o.value=m;}
@@ -607,13 +616,38 @@ async function load(){
     $('fcint').value=String(cfg.freshness_interval||60);
     $('fwinfo').textContent='TeddyBox '+(cfg.fw_version||'?')+' · '+(cfg.fw_slot||'?');
     $('earsoff').checked=cfg.ears_poweroff!==false;
-    if(cfg.boxine_ca_custom){$('bxcaname').textContent=T('Eigenes CA-Zertifikat gespeichert');}
+    certs();
     $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;
     if(cfg.box_id){$('bkcname').textContent='toniebox-'+cfg.box_id+'-certs.zip';$('bksize').textContent='toniebox-'+cfg.box_id+'-flash.bin';}
     chips();
   }catch(e){setStatus($('status'),T('Einstellungen konnten nicht geladen werden.'),'err');}
   rngShow();advSum();scan();online();
 }
+/* a CA in use: name, validity, where it lies; the upload field only when there is none
+   (or for the Boxine fallback: when it is teddyCloud's) */
+function showCert(p,info,bad){
+  const ok=!!info&&!bad;
+  $(p+'info').hidden=!info;$(p+'links').hidden=!ok;
+  document.querySelector('label[for='+p+'file]').hidden=ok;
+  if(!info)return;
+  $(p+'info').classList.toggle('warn',!!bad);
+  $(p+'iname').textContent=info.name;
+  const where=info.flash?T('im Flash der Box'):T('auf der SD-Karte');
+  $(p+'isub').textContent=bad?T('Das ist die CA von teddyCloud. Für die Tonies-Cloud certs/client/ca.der aus teddyCloud hochladen.'):T('gültig bis {d} · {w}',{d:info.until,w:where});
+  if($(p+'del'))$(p+'del').hidden=info.flash;
+}
+function certs(){
+  showCert('ca',cfg.ca,false);
+  showCert('bxca',cfg.boxine_ca,cfg.boxine_ca&&cfg.boxine_ca.teddycloud);
+}
+$('caswap').onclick=()=>{document.querySelector('label[for=cafile]').hidden=false;$('calinks').hidden=true;};
+$('bxcaswap').onclick=()=>{document.querySelector('label[for=bxcafile]').hidden=false;$('bxcalinks').hidden=true;};
+$('bxcadel').onclick=async()=>{
+  try{const j=await (await fetch('/api/ca/delete?for=boxine',{method:'POST'})).json();
+    if(j.ok){cfg.boxine_ca=j.boxine_ca;cfg.boxine_ca_custom=false;certs();setStatus($('bxcastatus'),T('Entfernt. Speichern nicht vergessen.'),'ok');}
+    else setStatus($('bxcastatus'),T('Fehler: {s}',{s:j.error}),'err');
+  }catch(e){setStatus($('bxcastatus'),T('Keine Antwort der Box.'),'err');}
+};
 $('rescan').onclick=scan;
 $('cafile').onchange=async()=>{
   const f=$('cafile').files[0];if(!f)return;
@@ -621,7 +655,7 @@ $('cafile').onchange=async()=>{
   try{
     const j=await (await fetch('/api/ca',{method:'POST',body:await f.arrayBuffer()})).json();
     setStatus($('castatus'),j.ok?T('Zertifikat gespeichert: {s}',{s:j.subject}):T('Fehler: {s}',{s:j.error}),j.ok?'ok':'err');
-    if(j.ok){cfg.ca_custom=true;chips();}
+    if(j.ok){cfg.ca_custom=true;if(j.info)cfg.ca=j.info;certs();chips();}
   }catch(e){setStatus($('castatus'),T('Upload fehlgeschlagen.'),'err');}
 };
 $('bxcafile').onchange=async()=>{
@@ -630,7 +664,7 @@ $('bxcafile').onchange=async()=>{
   try{
     const j=await (await fetch('/api/ca?for=boxine',{method:'POST',body:await f.arrayBuffer()})).json();
     setStatus($('bxcastatus'),j.ok?T('Zertifikat gespeichert: {s}',{s:j.subject}):T('Fehler: {s}',{s:j.error}),j.ok?'ok':'err');
-    if(j.ok){cfg.boxine_ca_custom=true;}
+    if(j.ok){cfg.boxine_ca_custom=true;if(j.info)cfg.boxine_ca=j.info;certs();}
   }catch(e){setStatus($('bxcastatus'),T('Upload fehlgeschlagen.'),'err');}
 };
 // online update: only in the home network; the page asks GitHub for the
