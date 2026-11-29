@@ -34,6 +34,10 @@
 #include "playback.h"
 #include "ota.h"
 #include "esp_ota_ops.h"
+#include "esp_vfs_fat.h"
+#include "ff.h"
+#include "cloud_check.h"
+#include "board.h"
 
 static const char *TAG = "Setup";
 
@@ -190,6 +194,81 @@ static cJSON *cert_info(const char *path)
     return o;
 }
 
+/* what the board has: SD card (size, cluster size), DAC, accelerometer, NFC */
+static cJSON *hw_info(void)
+{
+    cJSON *o = cJSON_CreateObject();
+    bool sd, dac, accel, nfc;
+    audio_board_hw_status(&sd, &dac, &accel, &nfc);
+    cJSON_AddBoolToObject(o, "sd", sd);
+    uint64_t total = 0, free_b = 0;
+    if (sd && esp_vfs_fat_info("/sdcard", &total, &free_b) == ESP_OK)
+    {
+        cJSON_AddNumberToObject(o, "sd_mb", (double)(total >> 20));
+        cJSON_AddNumberToObject(o, "sd_free_mb", (double)(free_b >> 20));
+        /* the FatFs volume with that size is the card: cluster size and FAT type */
+        for (int v = 0; v < FF_VOLUMES; v++)
+        {
+            char drv[4] = {(char)('0' + v), ':', 0};
+            FATFS *fs = NULL;
+            DWORD fre = 0;
+            if (f_getfree(drv, &fre, &fs) == FR_OK && fs &&
+                (uint64_t)(fs->n_fatent - 2) * fs->csize * FF_SS_SDCARD / (1 << 20) == total >> 20)
+            {
+                cJSON_AddNumberToObject(o, "sd_cluster_kb", fs->csize * FF_SS_SDCARD / 1024);
+                cJSON_AddStringToObject(o, "sd_fs", fs->fs_type == FS_EXFAT ? "exFAT" : fs->fs_type == FS_FAT32 ? "FAT32" : "FAT16");
+                break;
+            }
+        }
+    }
+    cJSON_AddBoolToObject(o, "dac", dac);
+    cJSON_AddBoolToObject(o, "accel", accel);
+    cJSON_AddStringToObject(o, "accel_part", audio_board_accel_part());
+    cJSON_AddBoolToObject(o, "nfc", nfc);
+    return o;
+}
+
+static esp_err_t cloudcheck_post(httpd_req_t *req)
+{
+    touch();
+    size_t len = 0;
+    char *body = read_body(req, &len);
+    cJSON *j = body ? cJSON_Parse(body) : NULL;
+    free(body);
+    const char *host = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "host")) : NULL;
+    cJSON *port = j ? cJSON_GetObjectItem(j, "port") : NULL;
+    const settings_t *s = settings_get();
+    bool ok = cloud_check_start(host ? host : s->cloud_host, cJSON_IsNumber(port) ? (uint16_t)port->valueint : s->cloud_port);
+    cJSON_Delete(j);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+}
+
+static esp_err_t cloudcheck_get(httpd_req_t *req)
+{
+    touch();
+    static cloud_check_item_t it[CC_COUNT];
+    const char **keys = NULL;
+    bool running = cloud_check_get(it, &keys);
+    static const char *const st[] = {"pending", "running", "ok", "warn", "fail", "skip"};
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddBoolToObject(j, "running", running);
+    cJSON *list = cJSON_AddArrayToObject(j, "items");
+    for (int i = 0; i < CC_COUNT; i++)
+    {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "k", keys[i]);
+        cJSON_AddStringToObject(o, "st", st[it[i].state]);
+        cJSON_AddStringToObject(o, "c", it[i].code);
+        cJSON *a = cJSON_AddArrayToObject(o, "a");
+        cJSON_AddItemToArray(a, cJSON_CreateString(it[i].arg[0]));
+        cJSON_AddItemToArray(a, cJSON_CreateString(it[i].arg[1]));
+        cJSON_AddStringToObject(o, "msg", it[i].msg);
+        cJSON_AddItemToArray(list, o);
+    }
+    return send_json(req, j);
+}
+
 static esp_err_t config_handler(httpd_req_t *req)
 {
     touch();
@@ -216,6 +295,7 @@ static esp_err_t config_handler(httpd_req_t *req)
     {
         cJSON_AddItemToObject(j, "boxine_ca", ci);
     }
+    cJSON_AddItemToObject(j, "hw", hw_info());
     cJSON_AddStringToObject(j, "mqtt_host", s->mqtt_host);
     cJSON_AddNumberToObject(j, "mqtt_port", s->mqtt_port);
     cJSON_AddStringToObject(j, "mqtt_user", s->mqtt_user);
@@ -850,6 +930,8 @@ esp_err_t setup_portal_register(httpd_handle_t server)
         {.uri = "/api/original", .method = HTTP_POST, .handler = original_handler},
         {.uri = "/api/ofwpatch", .method = HTTP_GET, .handler = ofwpatch_get},
         {.uri = "/api/ofwpatch", .method = HTTP_POST, .handler = ofwpatch_post},
+        {.uri = "/api/cloudcheck", .method = HTTP_GET, .handler = cloudcheck_get},
+        {.uri = "/api/cloudcheck", .method = HTTP_POST, .handler = cloudcheck_post},
     };
     for (int i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {
@@ -1079,7 +1161,7 @@ void setup_portal_run(void)
     hc.stack_size = 8192;          /* cJSON and certificate parsing */
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 32;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch */
+    hc.max_uri_handlers = 36;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {

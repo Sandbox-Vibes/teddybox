@@ -7,10 +7,19 @@ which is never touched and can be booted again at any time: box upside down,
 hold both ears for 20 seconds, let go (or a button on the setup page).
 
 Built with ESP-IDF 5.5 and ESP-ADF 2.8. Tested on one box (ESP32-S3, 8 MB
-flash, LIS3DH accelerometer) against teddyCloud.
+flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
+"Other board revisions and SD cards".
 
 > **Unofficial project.** TeddyBox is not affiliated with, endorsed or
 > supported by tonies GmbH (formerly Boxine GmbH). See "Disclaimer" below.
+
+> [!WARNING]
+> **Back up the whole flash before the first install** (`esptool.py read_flash
+> 0x0 0x800000 backup.bin`, or step 2 of the browser installer, see "Install").
+> It holds the box's own certificate and key (`client.der`, `private.der`),
+> which exist nowhere else: without them neither teddyCloud nor the Tonies
+> cloud accept the box. Keep it safe and never share it, it contains the
+> private key.
 
 ## TeddyBox compared with the original firmware
 
@@ -43,7 +52,7 @@ flash, LIS3DH accelerometer) against teddyCloud.
 | Tonie names | in the app | from teddyCloud or own names: setup page and Home Assistant |
 | Crash diagnostics | crash logs to Boxine | `tb_crash.txt` on the SD card, shown on the setup page; task watchdog |
 | Tags | tonies (ICODE SLIX/SLIX2 with privacy mode) | the same, plus ISO 15693 tags without privacy mode (self-made tonies) |
-| MMA8451 accelerometer (some boxes) | yes | no, LIS3DH only |
+| MMA8451 accelerometer (some boxes) | yes | no, LIS3DH only (detected and named; no tilt/slap, ear gestures work upright, updates not rolled back for it) |
 | Tonies app pairing | yes | no |
 
 ## What works
@@ -107,14 +116,30 @@ Four tabs:
 </details>
 
 - **Verbindung**: WiFi (with network scan), teddyCloud (address, port, CA
-  upload as DER or PEM), Home Assistant (MQTT)
+  upload as DER or PEM, connection check), Home Assistant (MQTT)
 - **Box**: volume, language, power off time, speaker sound, LED, slap and
   tilt, gestures, nightly update, freshness check, and (sections) decoder,
   CPU clock, download speed while playing, read-ahead, RTNL
 - **Tonies**: the tonie files on the SD card, uploading TAF files or converting audio files to a tonie, see
   below
-- **System**: backup, crash log (see "Crash dumps"), firmware update,
-  original firmware for teddyCloud (patch), start the original firmware
+- **System**: backup, hardware (see "Other board revisions and SD cards"), crash log
+  (see "Crash dumps"), firmware update, original firmware for teddyCloud
+  (patch), start the original firmware
+
+**Check connection** (Verbindung, teddyCloud) checks, with the address and
+port entered (not saved yet) and the CA in use:
+
+- the box certificate and key in flash (`client.der`, `private.der`): both
+  there and readable, the key belongs to the certificate; name and validity
+- the CA: readable, and whether it is teddyCloud's ("TeddyCloud Root CA")
+- only when the page is opened in the home network: name lookup, TLS
+  handshake with that CA and the box certificate (wrong CA, wrong port such
+  as the web port, server refuses the box are told apart), `GET /v1/time`
+
+In the hotspot the box is not in the home network, so only the first two
+are checked; the connection shows in the log after the next start. Saving
+asks first if the check found errors, or (home network) if the teddyCloud
+address changed and was not checked. QEMU test `tests/qemu/mkqcheck.sh`.
 
 The page is in German when the browser prefers German, otherwise in
 English. Texts that come from the box itself (error messages, Home
@@ -785,6 +810,38 @@ every block). If one hangs, the box restarts instead of staying silent;
 Home Assistant shows "Reason of the last start: crash: playback stuck for
 91 s" and so on. A connection that sends nothing for a minute is given up
 (the download is then resumed). QEMU test `tests/qemu/mkqtw.sh`.
+
+## Other board revisions and SD cards
+
+TeddyBox has been run on one box only (board `toniebox_esp32_v1.6.C`,
+LIS3DH accelerometer, the box's original SD card). Other revisions may
+differ; at every start the log shows what answers (`I2C checks`, SD card
+size and speed from the SD driver), and the setup page lists it (System,
+"Hardware"):
+
+- **SD card**: size, free space, FAT type and cluster size.
+- **DAC3100** (audio) and **TRF7962A** (NFC): found or missing.
+- **Accelerometer**: only the LIS3DH at I2C address 0x19 is supported. If
+  instead an MMA8451 (0x1C/0x1D) or a LIS3DH at 0x18 answers, or none, the
+  log and the page name it: no tilt, slap or upside-down gestures; the ear
+  gestures (also back to the original firmware) work upright. Such a board
+  does not count as broken in the check after an update, so updates are not
+  rolled back for it; an accelerometer that answers but does not work still
+  is a reason to roll back.
+
+Please report a box that differs as an issue, with the start of the log.
+
+SD cards: some cards stop answering for up to about 1 s now and then,
+mostly while a download writes (`sdmmc ... 0x107` in the log). Read-ahead
+bridges that (see "SD card hangs and read-ahead"); if it still stutters:
+
+- use a brand card (Class 10 / U1 or A1), not the cheapest no-name one;
+- when formatting a card anew: FAT32 with 32 KB clusters (fewer FAT updates
+  per download; the setup page shows the cluster size). exFAT does not
+  work: TeddyBox is built without it, so cards over 32 GB have to be
+  formatted as FAT32 with another tool;
+- copy the whole content of the old card over, including `CONTENT`, the
+  `teddybox` folder and `teddybox.ini`.
 
 ## Flash layout
 

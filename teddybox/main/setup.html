@@ -106,6 +106,11 @@ details.more .body{padding:0 18px 18px;display:flex;flex-direction:column;gap:14
 .status{margin:0;font-size:13px;min-height:1.2em;color:var(--muted)}.status:empty{display:none}
 .status.ok{color:var(--ok)}.status.err{color:var(--err)}
 .badge{height:24px;padding:0 9px;border-radius:999px;background:var(--soft);color:var(--label);font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.cc{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.cc li{display:grid;grid-template-columns:20px 1fr;gap:8px;font-size:13px;line-height:1.4}.cc li b{display:block;font-weight:600}
+.cc .m{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:var(--soft);color:var(--label)}
+.cc .ok .m{background:var(--okbg);color:var(--oktx)}.cc .warn .m,.cc .fail .m{background:var(--warnbg);color:var(--warntx)}.cc .fail b{color:var(--warntx)}
+.hw{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;margin:0}.hw dt{color:var(--muted)}.hw dd{margin:0}
 .badge.good{background:var(--okbg);color:var(--oktx)}.badge.warn{background:var(--warnbg);color:var(--warntx)}.badge.own{background:var(--ownbg);color:var(--owntx)}
 .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
 .tlist{display:flex;flex-direction:column;gap:14px}
@@ -216,6 +221,9 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <span class="t"><b id="caname">Datei wählen</b><span>certs/server/ca.der · DER oder PEM</span></span>
 <input id="cafile" type="file" accept=".der,.pem,.crt,.cer"></label>
 <p class="status" id="castatus"></p></div>
+<button class="sec" id="ccbtn" type="button">Verbindung prüfen</button>
+<p class="hint" id="cchint">Prüft Zertifikat und Schlüssel der Box, die CA und – wenn diese Seite im Heimnetz geöffnet ist – die Verbindung zu teddyCloud mit der eingegebenen Adresse.</p>
+<ul class="cc" id="cclist" hidden></ul>
 </section>
 
 <section>
@@ -316,7 +324,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <label><input class="chk" id="boxfb" type="checkbox">Direkt zur Tonies-Cloud, wenn teddyCloud nicht erreichbar ist</label>
 <label><input class="chk" id="uaorig" type="checkbox">Als Original-Firmware ausgeben (User-Agent)</label>
 </div>
-<p class="hint">Beides ist standardmäßig aus. Boxine kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Tonies-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr.</p>
+<p class="hint">Beides ist standardmäßig aus. Boxine kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Tonies-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Tonies) werden nie bei Boxine angefragt.</p>
 <div class="f"><span class="lb">CA-Zertifikat der Tonies-Cloud</span>
 <div class="cert" id="bxcainfo" hidden><span class="tile"><svg class="ic"><use href="#i-shield"/></svg></span><span class="t"><b id="bxcainame"></b><span id="bxcaisub"></span></span></div>
 <div class="certlinks" id="bxcalinks" hidden><button class="linkbtn" type="button" id="bxcaswap">Anderes Zertifikat hochladen</button><button class="linkbtn" type="button" id="bxcadel">Entfernen</button></div>
@@ -392,6 +400,12 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </section>
 
 <section>
+<div class="hd"><h2 class="rd">Hardware</h2><span class="badge" id="hwbadge">…</span></div>
+<dl class="hw" id="hwlist"></dl>
+<p class="hint" id="hwhint" hidden></p>
+</section>
+
+<section>
 <div class="hd"><h2 class="rd">Absturzprotokoll</h2><span class="badge good" id="crbadge">leer</span></div>
 <pre class="mono" id="crlog">…</pre>
 <p class="hint">Enthält Version, betroffenen Task und Adressen, keine Zugangsdaten – du kannst den Text zur Fehlersuche weitergeben.</p>
@@ -439,6 +453,17 @@ const $=id=>document.getElementById(id);
 /* language: German if the browser prefers German, else English */
 const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'');
 const EN={
+'Verbindung prüfen':'Check connection',
+'Prüft Zertifikat und Schlüssel der Box, die CA und – wenn diese Seite im Heimnetz geöffnet ist – die Verbindung zu teddyCloud mit der eingegebenen Adresse.':'Checks the box certificate and key, the CA and – when this page is opened in the home network – the connection to teddyCloud with the address entered.',
+'Zertifikat der Box':'Box certificate','CA von teddyCloud':'teddyCloud CA','Heimnetz':'Home network','Adresse':'Address','TLS-Verbindung':'TLS connection','Antwort von teddyCloud':'teddyCloud answer',
+'Prüfe …':'Checking …',
+'Die Verbindungsprüfung hat Fehler gefunden (teddyCloud). Trotzdem speichern?':'The connection check found errors (teddyCloud). Save anyway?',
+'Die neue teddyCloud-Adresse ist noch nicht geprüft („Verbindung prüfen“). Trotzdem speichern?':'The new teddyCloud address has not been checked yet ("Check connection"). Save anyway?',
+'Hardware':'Hardware','gefunden':'found','fehlt':'missing','SD-Karte':'SD card','Cluster {n} KB':'cluster {n} KB','{n} GB frei':'{n} GB free',
+'Audio (DAC3100)':'Audio (DAC3100)','Lagesensor':'Accelerometer','{p} – nicht unterstützt':'{p} – not supported','NFC-Leser (TRF7962A)':'NFC reader (TRF7962A)',
+'alles da':'all there','Abweichung':'differs',
+'Ohne unterstützten Lagesensor gibt es kein Kippen, Klapsen und keine Gesten auf dem Kopf; die Ohren-Gesten gehen aufrecht. Bitte als Issue mit dem Log melden – andere Board-Revisionen sind noch unbekannt.':'Without a supported accelerometer there is no tilt, slap or upside-down gesture; the ear gestures work upright. Please report it as an issue with the log – other board revisions are not known yet.',
+'Ruckelt es während Downloads, hilft oft eine Marken-Karte; beim Neu-Formatieren FAT32 mit 32-KB-Clustern (siehe README, SD-Karte).':'If playback stutters during downloads, a brand card often helps; when formatting anew: FAT32 with 32 KB clusters (see README, SD card).',
 'Original-Firmware für teddyCloud':'Original firmware for teddyCloud','Wie der ESP32-Patch von teddyCloud: Die CA von teddyCloud kommt in den Flash, und die Original-Firmware bekommt die teddyCloud-Adresse statt der Boxine-Server. Nur nötig, wenn du auch die Original-Firmware mit teddyCloud nutzen willst; TeddyBox selbst braucht das nicht. Die Original-CA von Boxine wird vorher auf die SD-Karte gesichert.':'Like teddyCloud\'s ESP32 patch: teddyCloud\'s CA goes into flash, and the original firmware gets the teddyCloud address instead of the Boxine servers. Only needed if you want to use the original firmware with teddyCloud too; TeddyBox itself does not need it. The original Boxine CA is saved to the SD card first.',
 'Erst das komplette Flash-Abbild sichern.':'Back up the complete flash image first.','Geht beim Schreiben der Strom weg, startet die Original-Firmware nicht mehr. Freigabe wie bei der Sicherung (kleines Ohr).':'If power is lost while writing, the original firmware no longer starts. Released like the backup (small ear).',
 'Adresse von teddyCloud für die Original-Firmware':'teddyCloud address for the original firmware','Höchstens 16 Zeichen, besser höchstens 12: Bei 13 bis 16 Zeichen bleibt das Live-Log (rtnl.bxcl.de) beim Original. teddyCloud muss auf Port 443 erreichbar sein.':'At most 16 characters, better at most 12: with 13 to 16 the live log (rtnl.bxcl.de) stays as it is. teddyCloud must be reachable on port 443.',
@@ -477,7 +502,7 @@ const EN={
 'CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Tonies. Im Log zeigt „Decoder … % CPU“ die Auslastung. Der Download-Takt gilt nur, solange ein Tonie läuft.':'CELT needs much less memory. At 160 MHz the battery lasts a little longer, but with ESP-ADF some tonies stuttered at 160 MHz. "Decoder … % CPU" in the log shows the load. The download limit only applies while a tonie plays.',
 'Erweitert':'Advanced','Tonies-Cloud als Ausweg, User-Agent':'Tonies cloud as fallback, user agent',
 'Direkt zur Tonies-Cloud, wenn teddyCloud nicht erreichbar ist':'Go to the Tonies cloud directly when teddyCloud is unreachable','Als Original-Firmware ausgeben (User-Agent)':'Identify as the original firmware (user agent)','CA-Zertifikat der Tonies-Cloud':'Tonies cloud CA certificate','Anderes Zertifikat hochladen':'Upload another certificate','Entfernen':'Remove','im Flash der Box':'in the box\'s flash','auf der SD-Karte':'on the SD card','gültig bis {d} · {w}':'valid until {d} · {w}','Das ist die CA von teddyCloud. Für die Tonies-Cloud certs/client/ca.der aus teddyCloud hochladen.':'This is teddyCloud\'s CA. For the Tonies cloud, upload certs/client/ca.der from teddyCloud.','Entfernt. Speichern nicht vergessen.':'Removed. Do not forget to save.','teddyCloud: certs/client/ca.der · DER oder PEM':'teddyCloud: certs/client/ca.der · DER or PEM','Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Tonies-Cloud wird damit abgelehnt.':'Only needed if the box is patched for teddyCloud: then the flash holds teddyCloud\'s CA, and the Tonies cloud is rejected with it.',
-'Beides ist standardmäßig aus. Boxine kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Tonies-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr.':'Both are off by default. Boxine can still recognize TeddyBox by how it connects and behaves. If the box certificate is blocked, the Tonies cloud stops working for the original firmware and through teddyCloud too.',
+'Beides ist standardmäßig aus. Boxine kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Tonies-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Tonies) werden nie bei Boxine angefragt.':'Both are off by default. Boxine can still recognize TeddyBox by how it connects and behaves. If the box certificate is blocked, the Tonies cloud stops working for the original firmware and through teddyCloud too. Own tags (not original tonies) are never asked for at Boxine.',
 'Auf der SD-Karte':'On the SD card','Lade Liste …':'Loading list …','Liste neu laden':'Reload list',
 'Tonie bespielen':'Put content on a tonie',
 'Eine fertige TAF-Datei (z. B. aus teddyCloud oder TonieToolbox) hochladen. Die Box prüft Header, Länge und Prüfsumme. Hochgeladene Dateien sind geschützt: teddyCloud und die nächtliche Aktualisierung ersetzen sie nicht.':'Upload a finished TAF file (e.g. from teddyCloud or TonieToolbox). The box checks header, length and checksum. Uploaded files are protected: teddyCloud and the nightly update do not replace them.',
@@ -616,7 +641,7 @@ async function load(){
     $('fcint').value=String(cfg.freshness_interval||60);
     $('fwinfo').textContent='TeddyBox '+(cfg.fw_version||'?')+' · '+(cfg.fw_slot||'?');
     $('earsoff').checked=cfg.ears_poweroff!==false;
-    certs();
+    certs();renderHw();
     $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;
     if(cfg.box_id){$('bkcname').textContent='toniebox-'+cfg.box_id+'-certs.zip';$('bksize').textContent='toniebox-'+cfg.box_id+'-flash.bin';}
     chips();
@@ -639,6 +664,70 @@ function showCert(p,info,bad){
 function certs(){
   showCert('ca',cfg.ca,false);
   showCert('bxca',cfg.boxine_ca,cfg.boxine_ca&&cfg.boxine_ca.teddycloud);
+}
+/* connection check: box certificate, CA and (in the home network) TLS + /v1/time with the entered address */
+const CC_STEP={certs:'Zertifikat der Box',ca:'CA von teddyCloud',net:'Heimnetz',dns:'Adresse',tls:'TLS-Verbindung',time:'Antwort von teddyCloud'};
+const CC_DE={certs_missing:'{0} fehlt im Flash (/spiflash/cert/): ohne sie nimmt kein Server die Box an. Aus der Sicherung zurückspielen.',
+  certs_badcert:'client.der ist kein gültiges Zertifikat.',certs_badkey:'private.der ist kein gültiger Schlüssel.',
+  certs_mismatch:'private.der gehört nicht zu client.der (Dateien einer anderen Box?).',certs_ok:'Box-Zertifikat {0}, gültig bis {1}',
+  ca_none:'Keine CA: certs/server/ca.der aus teddyCloud hochladen.',ca_bad:'{0} ist kein gültiges Zertifikat.',ca_ok:'{0} ({1})',
+  ca_other:'{0} ({1}) ist nicht die CA von teddyCloud. Das Server-Zertifikat von teddyCloud stammt normalerweise von „TeddyCloud Root CA“ (certs/server/ca.der).',
+  net_nohost:'Keine teddyCloud-Adresse eingetragen.',
+  net_hotspot:'Die Box ist im eigenen Hotspot, nicht im Heimnetz. Die Verbindung lässt sich nur prüfen, wenn diese Seite im Heimnetz geöffnet ist; sonst steht das Ergebnis nach dem nächsten Start im Log.',
+  net_ok:'Im Heimnetz',dns_fail:'{0} nicht gefunden: Name falsch, oder die IP-Adresse eintragen.',dns_ok:'{0} = {1}',
+  tls_skip:'Braucht die Zertifikate oben.',tls_running:'Verbinde …',tls_ok:'TLS mit {0}, Zertifikat angenommen',
+  tls_untrusted:'Das Server-Zertifikat stammt nicht von dieser CA: falsche CA, oder auf {0} antwortet ein anderer Server.',
+  tls_flags:'Das Server-Zertifikat wurde abgelehnt (Flags {0}).',tls_alert:'Der Server hat die Verbindung abgelehnt (Box-Zertifikat nicht angenommen?).',
+  tls_err:'TLS fehlgeschlagen (mbedtls -{0}).',
+  tls_noconn:'Keine TLS-Verbindung zu {0}: teddyCloud läuft dort nicht, falscher Port (der Box-Port, meist 443, nicht der Web-Port) oder eine Firewall.',
+  time_send:'Anfrage konnte nicht gesendet werden.',time_nohttp:'Keine HTTP-Antwort.',time_ok:'teddyCloud antwortet, Zeit {0} UTC',
+  time_status:'HTTP {0} statt der Zeit: ist das der Box-Port von teddyCloud (443), nicht der Web-Port?',none:'–'};
+let ccLast=null; /* {host,port,fail} of the last finished check */
+function ccText(it){const t=DE?CC_DE[it.c]:null;if(!t)return it.msg;return t.replace(/\{(\d)\}/g,(_,i)=>(it.a||[])[+i]??'');}
+function ccShow(r){
+  const ul=$('cclist');ul.hidden=false;ul.innerHTML='';
+  for(const it of r.items){
+    if(it.st==='pending')continue;
+    const li=document.createElement('li');li.className=it.st;
+    const m=document.createElement('span');m.className='m';m.textContent={ok:'✓',warn:'!',fail:'✕',skip:'–',running:'…'}[it.st]||'·';
+    const d=document.createElement('span');const b=document.createElement('b');b.textContent=T(CC_STEP[it.k]||it.k);
+    d.append(b,document.createTextNode(ccText(it)));li.append(m,d);ul.append(li);
+  }
+}
+async function ccRun(){
+  const host=$('chost').value.trim(),port=+$('cport').value||443;
+  $('ccbtn').disabled=true;$('cclist').hidden=false;$('cclist').textContent=T('Prüfe …');
+  try{
+    await fetch('/api/cloudcheck',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,port})});
+    let r;
+    for(let i=0;i<90;i++){
+      await new Promise(f=>setTimeout(f,i?700:300));
+      r=await (await fetch('/api/cloudcheck')).json();
+      ccShow(r);
+      if(!r.running)break;
+    }
+    ccLast={host,port,fail:r.items.some(x=>x.st==='fail'),tested:r.items.some(x=>x.k==='time'&&x.st==='ok')};
+  }catch(e){$('cclist').textContent=T('Keine Antwort der Box.');}
+  $('ccbtn').disabled=false;
+}
+$('ccbtn').onclick=ccRun;
+/* what the board has; another accelerometer or a missing part is said plainly */
+function renderHw(){
+  const h=cfg.hw;if(!h)return;
+  const yes=T('gefunden'),no=T('fehlt');
+  const gb=mb=>(mb/1024).toLocaleString(DE?'de-DE':'en-US',{maximumFractionDigits:1});
+  const rows=[[T('SD-Karte'),h.sd?(gb(h.sd_mb)+' GB'+(h.sd_fs?' · '+h.sd_fs:'')+(h.sd_cluster_kb?' · '+T('Cluster {n} KB',{n:h.sd_cluster_kb}):'')+' · '+T('{n} GB frei',{n:gb(h.sd_free_mb)})):no],
+    [T('Audio (DAC3100)'),h.dac?yes:no],
+    [T('Lagesensor'),h.accel?'LIS3DH':(h.accel_part&&h.accel_part!=='none'?T('{p} – nicht unterstützt',{p:h.accel_part}):no)],
+    [T('NFC-Leser (TRF7962A)'),h.nfc?yes:no]];
+  const dl=$('hwlist');dl.innerHTML='';
+  for(const [k,v] of rows){const dt=document.createElement('dt');dt.textContent=k;const dd=document.createElement('dd');dd.textContent=v;dl.append(dt,dd);}
+  const ok=h.sd&&h.dac&&h.accel&&h.nfc;
+  $('hwbadge').textContent=ok?T('alles da'):T('Abweichung');$('hwbadge').className='badge '+(ok?'good':'warn');
+  const notes=[];
+  if(!h.accel)notes.push(T('Ohne unterstützten Lagesensor gibt es kein Kippen, Klapsen und keine Gesten auf dem Kopf; die Ohren-Gesten gehen aufrecht. Bitte als Issue mit dem Log melden – andere Board-Revisionen sind noch unbekannt.'));
+  if(h.sd&&h.sd_cluster_kb&&h.sd_cluster_kb<32)notes.push(T('Ruckelt es während Downloads, hilft oft eine Marken-Karte; beim Neu-Formatieren FAT32 mit 32-KB-Clustern (siehe README, SD-Karte).'));
+  $('hwhint').hidden=!notes.length;$('hwhint').textContent=notes.join(' ');
 }
 $('caswap').onclick=()=>{document.querySelector('label[for=cafile]').hidden=false;$('calinks').hidden=true;};
 $('bxcaswap').onclick=()=>{document.querySelector('label[for=bxcafile]').hidden=false;$('bxcalinks').hidden=true;};
@@ -735,6 +824,11 @@ $('ofwbtn').onclick=async()=>{
 };
 $('save').onclick=async()=>{
   if(!$('ssid').value.trim()&&!cfg.wifi_ssid){showTab('net');setStatus($('status'),T('Bitte ein WLAN auswählen.'),'err');return;}
+  {const host=$('chost').value.trim(),port=+$('cport').value||443;
+   const same=ccLast&&ccLast.host===host&&ccLast.port===port;
+   const changed=host!==(cfg.cloud_host||'')||port!==(cfg.cloud_port||443);
+   if(host&&same&&ccLast.fail&&!confirm(T('Die Verbindungsprüfung hat Fehler gefunden (teddyCloud). Trotzdem speichern?'))){showTab('net');return;}
+   if(host&&!same&&changed&&cfg.net_mode==='lan'&&!confirm(T('Die neue teddyCloud-Adresse ist noch nicht geprüft („Verbindung prüfen“). Trotzdem speichern?'))){showTab('net');return;}}
   const body={wifi_ssid:$('ssid').value.trim(),wifi_pass:$('wpass').value,
     cloud_host:$('chost').value.trim(),cloud_port:+$('cport').value||443,tc_web_port:$('cwport').value===''?80:+$('cwport').value,
     mqtt_host:$('mhost').value.trim(),mqtt_port:+$('mport').value||1883,mqtt_user:$('muser').value.trim(),mqtt_pass:$('mpass').value,

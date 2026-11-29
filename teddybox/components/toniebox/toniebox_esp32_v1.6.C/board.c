@@ -52,6 +52,9 @@ static audio_board_handle_t board_handle = 0;
 static esp_periph_handle_t sdcard_handle = 0;
 static bool i2c_lis3dh_ok = false;
 static bool i2c_dac_ok = false;
+/* which accelerometer answers on I2C: other board revisions may carry
+   another part or address; only the LIS3DH at 0x19 is supported */
+static const char *accel_part = "none";
 
 static esp_err_t i2c_init(audio_board_handle_t board)
 {
@@ -78,6 +81,31 @@ static esp_err_t i2c_init(audio_board_handle_t board)
     ret = i2c_bus_read_bytes(board->i2c_handle, 0x32, &reg_add, 1, &reg_data, 1);
     i2c_lis3dh_ok = (ret == ESP_OK) && (reg_data == 0x33);
     ESP_LOGE(TAG, "  LIS3DH:  %s", i2c_lis3dh_ok ? "[OK]" : "[FAIL]");
+    if (i2c_lis3dh_ok)
+    {
+        accel_part = "LIS3DH";
+    }
+    else
+    {
+        /* 8-bit addresses: LIS3DH with SA0 low (0x18), MMA8451 (0x1C/0x1D, WHO_AM_I 0x0D = 0x1A) */
+        static const struct
+        {
+            uint8_t addr, reg, id;
+            const char *name;
+        } other[] = {{0x30, 0x0F, 0x33, "LIS3DH at 0x18"}, {0x38, 0x0D, 0x1A, "MMA8451"}, {0x3A, 0x0D, 0x1A, "MMA8451"}};
+        for (size_t i = 0; i < sizeof(other) / sizeof(other[0]); i++)
+        {
+            reg_add = other[i].reg;
+            reg_data = 0;
+            if (i2c_bus_read_bytes(board->i2c_handle, other[i].addr, &reg_add, 1, &reg_data, 1) == ESP_OK && reg_data == other[i].id)
+            {
+                accel_part = other[i].name;
+                break;
+            }
+        }
+        ESP_LOGW(TAG, "  Accelerometer: %s found, not supported: no tilt, slap or upside-down gestures; "
+                      "the ear gestures work upright", accel_part);
+    }
 
     reg_add = 0x00;
     ret = i2c_bus_read_bytes(board->i2c_handle, DAC3100_ADDR, &reg_add, 1, &reg_data, 1);
@@ -225,9 +253,26 @@ bool audio_board_selftest(char *failed, size_t size)
     bool sd = sdcard_handle && periph_sdcard_is_mounted(sdcard_handle);
     bool nfc = board_handle && board_handle->trf7962a && board_handle->trf7962a->valid;
     bool accel = board_handle && board_handle->lis3dh && board_handle->lis3dh->valid;
+    /* a LIS3DH that does not answer at all while the DAC on the same bus does
+       is another board revision, not a broken I2C driver: no reason to reject
+       an update (it was never there). One that answers but does not work is. */
+    bool accel_ok = (i2c_lis3dh_ok && accel) || (!i2c_lis3dh_ok && i2c_dac_ok);
     snprintf(failed, size, "%s%s%s%s", sd ? "" : "SD card ", i2c_dac_ok ? "" : "DAC3100 ",
-             (i2c_lis3dh_ok && accel) ? "" : "LIS3DH ", nfc ? "" : "TRF7962A");
-    return sd && i2c_dac_ok && i2c_lis3dh_ok && accel && nfc;
+             accel_ok ? "" : "LIS3DH ", nfc ? "" : "TRF7962A");
+    return sd && i2c_dac_ok && accel_ok && nfc;
+}
+
+const char *audio_board_accel_part(void)
+{
+    return accel_part;
+}
+
+void audio_board_hw_status(bool *sd, bool *dac, bool *accel, bool *nfc)
+{
+    *sd = sdcard_handle && periph_sdcard_is_mounted(sdcard_handle);
+    *dac = i2c_dac_ok;
+    *accel = i2c_lis3dh_ok && board_handle && board_handle->lis3dh && board_handle->lis3dh->valid;
+    *nfc = board_handle && board_handle->trf7962a && board_handle->trf7962a->valid;
 }
 
 esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mode_t mode)

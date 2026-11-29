@@ -46,6 +46,8 @@ CONFIG = {
     "rtnl": True, "fw_version": VERSION, "fw_slot": "ota_1", "boxine_fallback": False, "boxine_ca_custom": False,
     "user_agent_original": False, "ap_ssid": "TeddyBox-3A7F", "net_mode": "lan", "update_repo": "Sandbox-Vibes/teddybox",
     "lan_ip": "192.168.10.57", "mdns": "teddybox-3a7f.local", "box_id": BOX,
+    "hw": {"sd": True, "sd_mb": 30420, "sd_free_mb": 24580, "sd_cluster_kb": 32, "sd_fs": "FAT32", "dac": True,
+           "accel": True, "accel_part": "LIS3DH", "nfc": True},
 }
 TONIES = {"total_mb": 30420, "free_mb": 24580, "tonies": [
     {"uid": "E00403500EEA5646", "alias": "", "tc_name": "Bedtime Stories – Volume 2", "state": "ok", "size": 31457280,
@@ -60,6 +62,13 @@ SCAN = [{"ssid": "HomeNet", "rssi": -48, "secure": True}, {"ssid": "HomeNet-Gues
 OFWPATCH = {"ofw_found": True, "ofw_valid": True, "names_api": 1, "names_rtnl": 1, "patched": False,
             "host": "teddycloud.local", "flash_ca_teddycloud": False, "boxine_ca_saved": True, "port_ok": True,
             "suggest": "teddycloud.local", "unlocked": False}
+CHECK = {"running": False, "items": [
+    {"k": "certs", "st": "ok", "c": "certs_ok", "a": [BOX.upper(), "2049-11-30"], "msg": ""},
+    {"k": "ca", "st": "ok", "c": "ca_ok", "a": ["TeddyCloud Root CA", "/sdcard/teddybox/ca.der"], "msg": ""},
+    {"k": "net", "st": "ok", "c": "net_ok", "a": ["", ""], "msg": ""},
+    {"k": "dns", "st": "ok", "c": "dns_ok", "a": ["teddycloud.local", "192.168.10.20"], "msg": ""},
+    {"k": "tls", "st": "ok", "c": "tls_ok", "a": ["teddycloud.local:443", ""], "msg": ""},
+    {"k": "time", "st": "ok", "c": "time_ok", "a": ["2026-11-29 10:12", ""], "msg": ""}]}
 RELEASE = {"tag_name": VERSION, "html_url": "https://github.com/Sandbox-Vibes/teddybox/releases/tag/" + VERSION}
 
 
@@ -95,6 +104,8 @@ async def setup_route(route):
              "/api/backup/status": {"unlocked": False, "waiting": False, "flash_size": 8388608}}
     if path in table:
         return await js(route, table[path])
+    if path == "/api/cloudcheck":
+        return await js(route, CHECK)
     if path == "/api/crashlog":
         return await route.fulfill(body="", content_type="text/plain")
     return await route.fulfill(status=404, body="")
