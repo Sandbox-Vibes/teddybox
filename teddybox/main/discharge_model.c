@@ -1,6 +1,13 @@
 #include "discharge_model.h"
 
-/* the NiMH curve of mqtt_ha_payload.c at 0, 10, ... 100 % */
+/* BASE CURVE: rest voltage in mV above BAT_CRITICAL (3600 mV by default,
+   where the box switches off = 0 %) at 0, 10, ... 100 %, used until the box
+   learned its own. 3 cell NiMH pack (50AA5S, 3.6 V): nearly flat around
+   1.23-1.27 V per cell for most of its capacity, steep when full and when
+   empty; 70 mV (3670 mV, "battery low" in the original firmware) = 10 %.
+   An estimate from typical NiMH curves so far. To replace it with a curve
+   learned on real boxes: setup page, System > Hardware > battery curve,
+   "Export" gives this line (tests/host/test_discharge_model.c checks it). */
 static const uint16_t default_mv[DIS_POINTS] = {0, 70, 100, 130, 150, 173, 200, 233, 275, 350, 550};
 
 void dis_curve_default(dis_curve_t *c)

@@ -11,3 +11,8 @@ void discharge_tick(void);
 void discharge_critical(void);
 /* for the setup page: complete and partial discharges learned from */
 void discharge_learned(int *complete, int *partial);
+/* the curve in use (learned, or the base one) and the base curve */
+#include "discharge_model.h"
+const dis_curve_t *discharge_curve(void);
+/* new battery: forget the learned curve and a running discharge */
+void discharge_reset(void);

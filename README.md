@@ -831,7 +831,16 @@ often right after a long download.
   - back on the charger earlier gives the upper part, once a complete one
     gave the capacity (an eighth of the way);
   - stored in NVS (`TB_DIS`), the setup page shows it (System, Hardware,
-    "Battery curve"), the log names the points.
+    "Battery curve"), the log names the points;
+  - **export** (System, Hardware, "Akkukurve exportieren", also
+    `GET /api/battery_curve`): the voltage at each 10 % next to the base
+    curve, and the line `static const uint16_t default_mv[DIS_POINTS] = {…};`
+    that replaces the base curve in `discharge_model.c` (the only place it is
+    defined; a host test checks the line is there once and rising). A curve
+    learned on real boxes can so become the base for every box, which then
+    keeps learning on top of it;
+  - **reset** ("Akkukurve zurücksetzen", `POST /api/battery_curve/reset`),
+    e.g. after a new battery: back to the base curve.
 
   Cost: about 300 bytes RTC memory, a few additions every 2 s, one NVS write
   per learned discharge. It learns only from discharges that start full;

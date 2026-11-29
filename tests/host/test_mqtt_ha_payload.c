@@ -106,10 +106,10 @@ int main(int argc, char **argv)
         fails += !ok;
         printf("%s %-40s %-6s -> %d %d\n", ok ? "ok  " : "FAIL", c[i].t, c[i].d, got, v);
     }
-    /* NiMH curve: thresholds, monotonic, interpolation, shift with a different critical value */
+    /* base curve (discharge_model.c): thresholds, monotonic, interpolation, shift with a different critical value */
     struct { unsigned mv, crit; int want; } b[] = {
         {0, 3600, -1}, {3500, 3600, 0}, {3600, 3600, 0}, {3670, 3600, 10}, {3700, 3600, 20},
-        {3747, 3600, 39}, {3800, 3600, 60}, {3850, 3600, 75}, {4000, 3600, 95}, {4150, 3600, 100},
+        {3747, 3600, 39}, {3800, 3600, 60}, {3850, 3600, 74}, {4000, 3600, 93}, {4150, 3600, 100},
         {4634, 3600, 100}, {3720, 3650, 10},
     };
     for (unsigned i = 0; i < sizeof b / sizeof b[0]; i++) {

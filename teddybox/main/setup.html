@@ -425,6 +425,8 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <section>
 <div class="hd"><h2 class="rd">Hardware</h2><span class="badge" id="hwbadge">…</span></div>
 <dl class="hw" id="hwlist"></dl>
+<div class="row" style="margin-top:10px"><button class="sec" id="bcexp" type="button">Akkukurve exportieren</button><button class="sec" id="bcreset" type="button">Akkukurve zurücksetzen</button></div>
+<pre class="mono" id="bcout" hidden style="white-space:pre-wrap;font-size:12px;margin:10px 0 0;padding:10px;border-radius:10px;background:var(--soft)"></pre>
 <p class="hint" id="hwhint" hidden></p>
 </section>
 
@@ -480,6 +482,10 @@ const $=id=>document.getElementById(id);
 /* language: German if the browser prefers German, else English */
 const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'');
 const EN={
+'Akkukurve exportieren':'Export battery curve','Akkukurve zurücksetzen':'Reset battery curve','Basis':'base',
+'Gelernt aus {c} vollen und {p} Teil-Entladungen':'Learned from {c} complete and {p} partial discharges',
+'Für die Firmware (discharge_model.c):':'For the firmware (discharge_model.c):','Kopiert.':'Copied.','Zurückgesetzt.':'Reset.',
+'Gelernte Akkukurve vergessen und wieder mit der Basiskurve anfangen (z. B. nach einem Akkutausch)?':'Forget the learned battery curve and start again from the base curve (e.g. after a new battery)?',
 'Akkukurve':'Battery curve','gelernt aus {c} vollen und {p} Teil-Entladungen':'learned from {c} complete and {p} partial discharges',
 'Standard (lernt aus der ersten Entladung von voll bis zur Abschaltung)':'default (learns from the first discharge from full down to the shutdown)',
 'Ladeanzeige im ausgeschalteten Zustand':'Charging light while switched off',
@@ -792,6 +798,20 @@ async function ccRun(){
   $('ccbtn').disabled=false;
 }
 $('ccbtn').onclick=ccRun;
+/* battery curve: export (to build a learned curve into the firmware as the base), reset for a new battery */
+$('bcexp').onclick=async()=>{
+  try{
+    const c=await (await fetch('/api/battery_curve')).json(),pct=[...Array(11).keys()].map(i=>i*10);
+    const rows=pct.map((p,i)=>p+' %: '+(c.critical_mv+c.mv[i])+' mV'+(c.mv[i]!==c.base[i]?' ('+T('Basis')+' '+(c.critical_mv+c.base[i])+')':'')).join('\n');
+    const txt=T('Gelernt aus {c} vollen und {p} Teil-Entladungen',{c:c.learned,p:c.partial})+'\n\n'+rows+'\n\n'+T('Für die Firmware (discharge_model.c):')+'\n'+c.c_line+'\n\n'+JSON.stringify(c);
+    $('bcout').textContent=txt;$('bcout').hidden=false;
+    try{await navigator.clipboard.writeText(txt);$('bcout').textContent=T('Kopiert.')+'\n\n'+txt;}catch(e){}
+  }catch(e){$('bcout').textContent=T('Keine Antwort der Box.');$('bcout').hidden=false;}
+};
+$('bcreset').onclick=async()=>{
+  if(!confirm(T('Gelernte Akkukurve vergessen und wieder mit der Basiskurve anfangen (z. B. nach einem Akkutausch)?')))return;
+  try{await fetch('/api/battery_curve/reset',{method:'POST'});cfg=await (await fetch('/api/config')).json();renderHw();$('bcout').textContent=T('Zurückgesetzt.');$('bcout').hidden=false;}catch(e){}
+};
 /* what the board has; another accelerometer or a missing part is said plainly */
 function renderHw(){
   const h=cfg.hw;if(!h)return;

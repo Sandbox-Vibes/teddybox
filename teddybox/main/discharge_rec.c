@@ -91,6 +91,25 @@ void discharge_init(void)
     ha_battery_set_curve(&curve);
 }
 
+const dis_curve_t *discharge_curve(void)
+{
+    return &curve;
+}
+
+void discharge_reset(void)
+{
+    dis_curve_default(&curve);
+    dr.active = 0;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK)
+    {
+        nvs_erase_key(h, "curve");
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "Battery curve reset to the base curve");
+}
+
 void discharge_learned(int *complete, int *partial)
 {
     *complete = curve.learned;

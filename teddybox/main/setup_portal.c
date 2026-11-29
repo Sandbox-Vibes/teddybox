@@ -233,6 +233,41 @@ static cJSON *hw_info(void)
     return o;
 }
 
+/* the battery curve: learned values, the base curve, and the line to build
+   the learned one into the firmware as the new base (discharge_model.c) */
+static esp_err_t battery_curve_get(httpd_req_t *req)
+{
+    touch();
+    const dis_curve_t *c = discharge_curve();
+    dis_curve_t base;
+    dis_curve_default(&base);
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddNumberToObject(j, "critical_mv", settings_get()->bat_critical_mv);
+    cJSON_AddNumberToObject(j, "learned", c->learned);
+    cJSON_AddNumberToObject(j, "partial", c->partial);
+    cJSON_AddNumberToObject(j, "full_units", c->full_units);
+    cJSON *mv = cJSON_AddArrayToObject(j, "mv"), *bm = cJSON_AddArrayToObject(j, "base");
+    char line[160];
+    int n = snprintf(line, sizeof(line), "static const uint16_t default_mv[DIS_POINTS] = {");
+    for (int i = 0; i < DIS_POINTS; i++)
+    {
+        cJSON_AddItemToArray(mv, cJSON_CreateNumber(c->mv[i]));
+        cJSON_AddItemToArray(bm, cJSON_CreateNumber(base.mv[i]));
+        n += snprintf(line + n, sizeof(line) - n, "%s%u", i ? ", " : "", c->mv[i]);
+    }
+    snprintf(line + n, sizeof(line) - n, "};");
+    cJSON_AddStringToObject(j, "c_line", line);
+    return send_json(req, j);
+}
+
+static esp_err_t battery_curve_reset(httpd_req_t *req)
+{
+    touch();
+    discharge_reset();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 static esp_err_t cloudcheck_post(httpd_req_t *req)
 {
     touch();
@@ -1031,6 +1066,8 @@ esp_err_t setup_portal_register(httpd_handle_t server)
         {.uri = "/api/ofwpatch", .method = HTTP_POST, .handler = ofwpatch_post},
         {.uri = "/api/cloudcheck", .method = HTTP_GET, .handler = cloudcheck_get},
         {.uri = "/api/cloudcheck", .method = HTTP_POST, .handler = cloudcheck_post},
+        {.uri = "/api/battery_curve", .method = HTTP_GET, .handler = battery_curve_get},
+        {.uri = "/api/battery_curve/reset", .method = HTTP_POST, .handler = battery_curve_reset},
     };
     for (int i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {
@@ -1260,7 +1297,7 @@ void setup_portal_run(void)
     hc.stack_size = 8192;          /* cJSON and certificate parsing */
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 36;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
+    hc.max_uri_handlers = 40;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {
