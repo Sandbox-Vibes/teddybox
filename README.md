@@ -256,8 +256,8 @@ Written by the setup page; all keys are optional.
 | `lang_id` | from NVS | system sounds: 0=EN-GB 1=DE 2=EN-US 3=FR |
 | `volume_max`, `volume_default` | 100, 50 | percent |
 | `volume_max_hdp` | 100 | percent, with headphones plugged in |
-| `volume_min_db` | -20 | lowest volume step in dB (speaker and headphones): -20 as the original, down to -63, -64 = silent; the steps up to the middle one (50 %) are spread evenly down to it, the upper ones stay. Setup page: Box, "Lowest step" |
-| `tc_box_settings` | 1 | take over box settings changed in teddyCloud, see below |
+| `volume_min_db` | -20 | lowest volume step in dB (speaker and headphones): -20 as the original, down to -40 (lower is taken as -40), -64 = lowest step silent, the others as the original; the steps up to the middle one (50 %) are spread evenly down to it, the upper ones stay. Setup page: Box, "Lowest step" |
+| `tc_box_settings` | 1 | take over the Toniebox settings changed in teddyCloud (max. volume, LED, slap, as for the original firmware), see below; independent of the TeddyBox plugin |
 | `tc_remote` | 1 | remote control through the teddyCloud plugin: status, commands, crash log (needs `tc_web_port`), see "teddyCloud plugin" |
 | `tc_log`, `tc_firmware` | 0, 0 | reserved: whole log to teddyCloud, firmware updates from teddyCloud (not implemented yet) |
 | `idle_timeout` | 60 | seconds until power off |
@@ -504,14 +504,15 @@ as for the tonie names):
 ## Home Assistant
 
 With `mqtt_host` set, the box registers itself via MQTT discovery as device
-"TeddyBox" (`<id>` = `teddybox_<mac>`, 35 entities). The names below are the
+"TeddyBox" (`<id>` = `teddybox_<mac>`, 36 entities). The names below are the
 English ones; with `text_language = de` Home Assistant gets them in German.
 
 | Entities | |
 |---|---|
 | Status, Tonie, Chapter, Chapters total | playing / idle, UID of the current tonie, chapter |
 | Tonie name | name of the current tonie: own name from the setup page, else teddyCloud's ("series – episode"), else the UID |
-| Progress, Chapter progress, Played, Total duration | progress in % and minutes (from the Ogg granule positions), at most every 10 s |
+| Audio ID | of the content playing (hex, as in the log and in teddyCloud), diagnostic |
+| Progress, Chapter progress, Played, Total duration | progress in % and minutes (from the Ogg granule positions), at most every 10 s. While a tonie plays as it downloads, its length is unknown (progress by position in the file, no total duration); once the download is complete the duration is read from the file and shown |
 | Download | % of a running download |
 | Volume | number, limited by `volume_max` |
 | Battery (estimated), Battery voltage, Charging, Battery low | charge estimated from the voltage (NiMH curve, amplifier load added back, unknown while charging) |
@@ -581,9 +582,11 @@ read from the flash dump):
   to -2 dB; each ear press moves one step. The percent values in Home
   Assistant and in the settings map onto these steps.
 - `volume_min_db` (setup page: Box, "Lowest step"): the lowest step down to
-  -63 dB or silent (both DAC channels muted); the steps up to the middle one
-  are spread evenly down to it, the middle (the usual default volume) and
-  everything above stay as in the original.
+  -40 dB; the steps up to the middle one are spread evenly down to it, the
+  middle (the usual default volume) and everything above stay as in the
+  original. Lower values made everything up to 25 % inaudible on the box and
+  are taken as -40. `-64`: only the lowest step is silent (both DAC channels
+  muted), all others as in the original.
 - **DAC clocks within the data sheet**: PLL 98.3 MHz, DAC_CLK 49.152 MHz,
   DAC_MOD_CLK 6.144 MHz, DOSR 128. The values taken over earlier from
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:

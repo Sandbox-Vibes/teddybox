@@ -110,6 +110,19 @@ int main(void)
     CHECK((int16_t)(regs[8][12] << 8 | regs[8][13]) == bq[1].n0 && regs[8][22] == 0x7F, "lowcut: A,B set, C flat");
     CHECK(coef_writes_while_dac_on == 0, "still never written with the DAC on");
     CHECK(dac3100_set_speaker_eq(7) != ESP_OK, "invalid mode");
+
+    /* lowest step: down to -40 dB (lower is clamped), "silent" only for step 0 */
+    dac3100_set_volume_min(DAC3100_VOL_MIN_DEFAULT);
+    int orig7 = dac3100_volume_half_db(7), orig50 = dac3100_volume_half_db(50);
+    CHECK(dac3100_volume_half_db(0) == -40 && orig7 == -37, "original steps: %d %d", dac3100_volume_half_db(0), orig7);
+    dac3100_set_volume_min(-80);
+    CHECK(dac3100_volume_half_db(0) == -80 && dac3100_volume_half_db(50) == orig50, "-40 dB: lowest -80, middle unchanged");
+    dac3100_set_volume_min(-126);
+    CHECK(dac3100_volume_half_db(0) == -80, "below -40 dB clamped, got %d", dac3100_volume_half_db(0));
+    dac3100_set_volume_min(DAC3100_VOL_MIN_MUTE);
+    CHECK(dac3100_volume_half_db(0) == -127 && dac3100_volume_half_db(7) == orig7, "silent: step 0 off, step 1 as the original (%d)",
+          dac3100_volume_half_db(7));
+    dac3100_set_volume_min(DAC3100_VOL_MIN_DEFAULT);
     printf("dac3100: %s\n", fails ? "FAILED" : "all tests ok");
     return fails != 0;
 }

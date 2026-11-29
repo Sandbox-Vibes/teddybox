@@ -143,6 +143,53 @@ static esp_err_t page_handler(httpd_req_t *req)
     return httpd_resp_send(req, (const char *)setup_html_start, setup_html_end - setup_html_start);
 }
 
+/* what the setup page shows about a CA file: its name (CN), how long it is
+   valid, whether it lies in flash or on the SD card, whether it is
+   teddyCloud's own; NULL if it is missing or not a certificate */
+static cJSON *cert_info(const char *path)
+{
+    uint8_t *der = NULL;
+    size_t len = 0;
+    if (!path || !path[0] || cloud_load_cert(path, &der, &len) != ESP_OK)
+    {
+        return NULL;
+    }
+    mbedtls_x509_crt crt;
+    mbedtls_x509_crt_init(&crt);
+    /* PEM needs the terminating NUL in the length */
+    uint8_t *buf = realloc(der, len + 1);
+    if (buf)
+    {
+        der = buf;
+        der[len] = 0;
+    }
+    bool pem = buf && strstr((char *)der, "-----BEGIN CERTIFICATE-----");
+    cJSON *o = NULL;
+    if (buf && mbedtls_x509_crt_parse(&crt, der, pem ? len + 1 : len) == 0)
+    {
+        char subject[128];
+        mbedtls_x509_dn_gets(subject, sizeof(subject), &crt.subject);
+        const char *cn = strstr(subject, "CN=");
+        char name[128];
+        strlcpy(name, cn ? cn + 3 : subject, sizeof(name));
+        char *comma = strchr(name, ',');
+        if (comma)
+        {
+            *comma = 0;
+        }
+        char until[16];
+        snprintf(until, sizeof(until), "%04d-%02d-%02d", crt.valid_to.year, crt.valid_to.mon, crt.valid_to.day);
+        o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", name);
+        cJSON_AddStringToObject(o, "until", until);
+        cJSON_AddBoolToObject(o, "flash", !strncmp(path, "/spiflash/", 10));
+        cJSON_AddBoolToObject(o, "teddycloud", cloud_ca_is_teddycloud(crt.raw.p, crt.raw.len));
+    }
+    mbedtls_x509_crt_free(&crt);
+    free(der);
+    return o;
+}
+
 static esp_err_t config_handler(httpd_req_t *req)
 {
     touch();
@@ -158,6 +205,17 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(j, "cloud_port", s->cloud_port);
     cJSON_AddNumberToObject(j, "tc_web_port", s->tc_web_port);
     cJSON_AddBoolToObject(j, "ca_custom", !strcmp(s->ca_path, CA_FILE) && stat(CA_FILE, &st) == 0);
+    /* the CA files in use, also the one in flash */
+    cJSON *ci = cert_info(s->ca_path);
+    if (ci)
+    {
+        cJSON_AddItemToObject(j, "ca", ci);
+    }
+    ci = cert_info(s->boxine_ca[0] ? s->boxine_ca : "/spiflash/cert/ca.der");
+    if (ci)
+    {
+        cJSON_AddItemToObject(j, "boxine_ca", ci);
+    }
     cJSON_AddStringToObject(j, "mqtt_host", s->mqtt_host);
     cJSON_AddNumberToObject(j, "mqtt_port", s->mqtt_port);
     cJSON_AddStringToObject(j, "mqtt_user", s->mqtt_user);
@@ -324,6 +382,36 @@ static esp_err_t ca_handler(httpd_req_t *req)
     cJSON *j = cJSON_CreateObject();
     cJSON_AddBoolToObject(j, "ok", true);
     cJSON_AddStringToObject(j, "subject", subject);
+    cJSON *ci = cert_info(file);
+    if (ci)
+    {
+        cJSON_AddItemToObject(j, "info", ci);
+    }
+    return send_json(req, j);
+}
+
+/* POST /api/ca/delete?for=boxine: the uploaded Boxine CA goes, the one in
+   flash is used again (saved with the other settings) */
+static esp_err_t ca_delete_handler(httpd_req_t *req)
+{
+    touch();
+    char query[24] = "", target[8] = "";
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "for", target, sizeof(target)) != ESP_OK || strcmp(target, "boxine"))
+    {
+        return send_result(req, false, L("Invalid request", "Ungültige Anfrage"));
+    }
+    unlink(BOXINE_CA_FILE);
+    settings_t *s = settings_get_mutable();
+    snprintf(s->boxine_ca, sizeof(s->boxine_ca), "%s", "/spiflash/cert/ca.der");
+    ESP_LOGI(TAG, "Boxine CA removed, the one in flash is used");
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddBoolToObject(j, "ok", true);
+    cJSON *ci = cert_info(s->boxine_ca);
+    if (ci)
+    {
+        cJSON_AddItemToObject(j, "boxine_ca", ci);
+    }
     return send_json(req, j);
 }
 
@@ -756,6 +844,7 @@ esp_err_t setup_portal_register(httpd_handle_t server)
         {.uri = "/api/config", .method = HTTP_GET, .handler = config_handler},
         {.uri = "/api/scan", .method = HTTP_GET, .handler = scan_handler},
         {.uri = "/api/ca", .method = HTTP_POST, .handler = ca_handler},
+        {.uri = "/api/ca/delete", .method = HTTP_POST, .handler = ca_delete_handler},
         {.uri = "/api/save", .method = HTTP_POST, .handler = save_handler},
         {.uri = "/api/firmware", .method = HTTP_POST, .handler = firmware_handler},
         {.uri = "/api/original", .method = HTTP_POST, .handler = original_handler},
@@ -990,7 +1079,7 @@ void setup_portal_run(void)
     hc.stack_size = 8192;          /* cJSON and certificate parsing */
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 30;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch */
+    hc.max_uri_handlers = 32;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch */
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {
