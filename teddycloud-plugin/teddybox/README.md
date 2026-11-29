@@ -14,6 +14,8 @@ also without Home Assistant, and an installer for new boxes. Per box:
 - **Crash log**: shown when the box has one; copy or delete it
 - whether the firmware is the latest release on GitHub
 
+![The plugin with one box](../../docs/images/plugin.png)
+
 ## Installer (`flash.html`)
 
 "Open the installer" opens a page that installs TeddyBox from the browser,
@@ -28,17 +30,36 @@ download mode, as for teddyCloud's own ESP32 tool.
    from it (`/api/esp32/uploadFirmware`, `/api/esp32/extractCerts`, as
    teddyCloud's own tool).
 3. Check: the latest release from GitHub (SHA-256 against `SHA256SUMS`), or
-   the `.bin` chosen by hand. The slot is found with the same rules as
+   the `.bin` chosen by hand (browsers often may not fetch it from GitHub;
+   the page then links the release). The file must be a complete image
+   (checksum and SHA-256). The slot is found with the same rules as
    `tools/teddybox_install.py` (`install_plan.js`, tested with the same
-   cases); anything unclear stops here.
-4. Write: the app into that slot, then the 8 KiB boot selection, each
-   checked with MD5. Bootloader, partition table, NVS, certificates and the
-   original firmware are not written.
-5. Set up: on the box's setup page, as after any install.
+   cases); anything unclear stops here, with the slots and NVS roles in the
+   log. If NVS `TB_OTA` still names a slot as the EU app that TeddyBox was
+   written over, and exactly one other slot holds the original firmware,
+   the slots count, not the NVS.
+4. Write: the app into that slot, then the boot selection, each checked
+   with MD5. Of the two boot selection entries only the older one is
+   rewritten, so an interrupted write leaves the box booting as before.
+   Bootloader, partition table, NVS, certificates and the original firmware
+   are not written.
+5. Set up: on the box's setup page, as after any install (nothing to do if
+   TeddyBox was installed already: its settings stay on the SD card).
+
+**Only switch the boot slot**: after the backup, step 3 also lists the
+slots that hold a complete TeddyBox or original firmware image (checked in
+the backup as the bootloader does) and switches the boot selection to one
+of them, without writing a firmware; e.g. back to TeddyBox after "start
+original firmware". The PD app is not offered.
+
+![The installer after the backup, steps 3 and 4](../../docs/images/installer.png)
 
 esptool-js 0.7.1 (Apache-2.0) is bundled with the ESP32-S3 stub only
 (`esptool-s3.js`, with pako and atob-lite, see `THIRD_PARTY_LICENSES.txt`).
-Writing over Web Serial has not been tried on a box yet.
+Backup and writing over Web Serial have been tried on a box (FT232R
+adapter: 460800 for reading, 921600 failed there; writing worked at both).
+The first install on a box with the original firmware only, and the boot
+slot switch, have only been tested with made-up images.
 
 ## How it works
 

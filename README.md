@@ -34,7 +34,8 @@ flash, LIS3DH accelerometer) against teddyCloud.
 | Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent) |
 | System sounds | yes | the same sounds, read from the box's assets |
 | Firmware updates | from Boxine, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
-| Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant |
+| Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant; back to TeddyBox: boot slot switch in the plugin's installer |
+| Remote control | Tonies app | Home Assistant, or the teddyCloud plugin (no Home Assistant needed) |
 | Gestures | ears, slap, tilt; upside down both ears 10 s: restart | the same, plus as Hackiebox CFW: both ears briefly = off, upside-down slap = start over; see "Gestures" |
 | Sleep timer | — (Toniebox 2 / app only) | small ear held 2 s (30 min) or Home Assistant; quieter at the end, then off |
 | Certificate / flash backup | — | on the setup page (needs a press on the box) |
@@ -113,7 +114,7 @@ Four tabs:
 - **Tonies**: the tonie files on the SD card, uploading TAF files or converting audio files to a tonie, see
   below
 - **System**: backup, crash log (see "Crash dumps"), firmware update,
-  start the original firmware
+  original firmware for teddyCloud (patch), start the original firmware
 
 The page is in German when the browser prefers German, otherwise in
 English. Texts that come from the box itself (error messages, Home
@@ -478,12 +479,15 @@ unfinished download, one after another.
 
 ## teddyCloud plugin: remote control without Home Assistant
 
+![The teddyCloud plugin with one box](docs/images/plugin.png)
+
 `teddycloud-plugin/teddybox/` is a page for teddyCloud's web interface that
 controls the boxes like Home Assistant does: what plays, previous/next
 chapter, stop, volume, sleep timer, battery; LED, sound, maximum volume,
 lowest step, switch-off time, slap and tilt; switch off, setup mode,
 original firmware; the crash log. It also has an installer for new boxes
-(backup, slot check and writing over Web Serial in the browser). Copy the
+(backup, slot check and writing over Web Serial in the browser, or only
+switching the boot slot, see "Install"). Copy the
 folder into teddyCloud's `plugins` folder; details in its README.
 
 The box and the page exchange files in teddyCloud's library
@@ -816,6 +820,12 @@ Or in the browser: the installer of the teddyCloud plugin (`flash.html`,
 Chrome or Edge, teddyCloud over https) does the backup, the same check and
 the writing over Web Serial, see the plugin's README.
 
+<details><summary>The installer in the browser</summary>
+
+![Plugin installer: slots after the backup, boot slot switch, write](docs/images/installer.png)
+
+</details>
+
 `teddybox_install.py` reads the backup and finds the slot TeddyBox may go
 into: which slot holds the original EU firmware (app headers, NVS
 `TB_OTA`, the slot that boots now) and which one is free. Which slot that
@@ -823,8 +833,11 @@ is differs between boxes: after updates of the original firmware, the EU
 app can sit in ota_1 instead of ota_2. It writes `otadata_teddybox.bin`
 (boot selection for that slot) next to the backup and prints the esptool
 command; `--write` (and `--port`) runs it after asking. It stops without
-writing anything if the layout is unexpected or the free slot is not
-certain.
+writing anything if the layout is unexpected, the free slot is not
+certain or the TeddyBox file is not a complete image (checksum, SHA-256).
+NVS `TB_OTA` can be out of date on a box that already ran TeddyBox (it
+still names the slot TeddyBox went into as the EU app); then, if exactly one
+other slot holds the original firmware, the slots count.
 
 Only the free slot and the 8 KiB boot selection are written. Bootloader,
 partition table, NVS, certificates and both original apps stay as they are.
@@ -869,7 +882,9 @@ setup mode is started at the box (big ear while switching on) or with the
 
 - **Online update**: when setup mode runs in the home network, the page asks
   GitHub (api.github.com) for the latest release of
-  `Sandbox-Vibes/teddybox` and offers "Install vX.Y.Z" if it is newer. The
+  `Sandbox-Vibes/teddybox` and offers "Install vX.Y.Z" if it is newer. On a
+  development build newer than the release (`vX.Y.Z-n-g<hash>`) it offers
+  "Back to vX.Y.Z" as a secondary button that asks first. The
   box then downloads `teddybox-vX.Y.Z.bin` of that release itself over
   HTTPS (certificate check with the common CA bundle), compares it with the
   release's `SHA256SUMS` and installs it like an upload. Only release tags
@@ -954,6 +969,9 @@ QEMU tests (decoder, downloads, read-ahead, hash check, setup and tonies
 pages, nightly update, ...): see `tests/qemu/README.md`. The TAF encoder of
 the setup page: `tests/web/run.sh` (Chrome via Playwright, decoded with the
 box's own decoder).
+The plugin's installer page: `tests/web/flash_ui.py`. The screenshots in
+`docs/images/` (made-up data, no box needed): `tests/web/screenshots.py`;
+both need the plugin served by a local teddyCloud.
 
 ## Background
 
