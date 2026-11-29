@@ -123,6 +123,20 @@ int main(int argc, char **argv)
         if (p < (int)last) { fails++; printf("FAIL battery curve not monotonic at %u\n", mv); }
         last = p;
     }
+    /* a learned curve is used once it learned something, the fixed one before */
+    {
+        dis_curve_t c;
+        dis_curve_default(&c);
+        c.mv[3] = 110; c.mv[4] = 120; c.mv[5] = 130;
+        ha_battery_set_curve(&c);
+        int fixed = ha_battery_percent(3730, 3600);
+        c.learned = 1;
+        int learned = ha_battery_percent(3730, 3600);
+        ha_battery_set_curve(NULL);
+        int ok = fixed == 30 && learned == 50 && ha_battery_percent(3730, 3600) == 30;
+        fails += !ok;
+        printf("%s learned battery curve: 130 mV above critical %d %% fixed, %d %% learned\n", ok ? "ok  " : "FAIL", fixed, learned);
+    }
     /* diagnostics */
     {
         char d[192];

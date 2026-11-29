@@ -37,6 +37,7 @@
 #include "ota.h"
 #include "maint.h"
 #include "charge_led.h"
+#include "discharge_rec.h"
 #include "esp_pm.h"
 #include "nfc.h"
 #include "cloud.h"
@@ -484,6 +485,7 @@ void app_main(void)
     }
     settings_init();
     bootsel_init();
+    discharge_init();
 
     esp_periph_config_t periph_cfg = DEFAULT_ESP_PERIPH_SET_CONFIG();
     esp_periph_set_handle_t set = esp_periph_set_init(&periph_cfg);
@@ -679,6 +681,7 @@ void app_main(void)
         vTaskDelay(100 / portTICK_PERIOD_MS);
         taskwatch_feed(tw_main);
         charge_tick();
+        discharge_tick();
         led_system_tick();
         int64_t cur_time = esp_timer_get_time();
 
@@ -966,6 +969,7 @@ void app_main(void)
         if (bat == BATTERY_CRITICAL)
         {
             ESP_LOGW(TAG, "Battery critical (%lu mV), shutting down", (unsigned long)battery_get_mv());
+            discharge_critical();
             pb_play_default(CONTENT_DEFAULT_LOW_BATTERY_SHUTDOWN);
             /* give the announcement time to start and finish */
             vTaskDelay(1000 / portTICK_PERIOD_MS);

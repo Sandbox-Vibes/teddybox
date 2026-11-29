@@ -32,6 +32,7 @@ static RTC_NOINIT_ATTR struct
     int64_t start_s, end_s;
     int16_t start_pct, last_pct;
     uint8_t active, pending;
+    uint8_t ended, ended_full; /* a charge ended (for discharge_rec.c), and whether it was full */
 } cs;
 
 static int64_t now_s(void)
@@ -121,6 +122,8 @@ static void end_session(void)
     cs.active = 0;
     cs.end_s = now_s();
     cs.pending = cs.start_pct >= 0;
+    cs.ended = 1;
+    cs.ended_full = cs.end_s - cs.start_s >= (int64_t)charge_needed_min(cs.start_pct, full_min()) * 60;
     ESP_LOGI(TAG, "Charged for %lld min", (long long)((cs.end_s - cs.start_s) / 60));
 }
 
@@ -160,6 +163,17 @@ void charge_tick(void)
             nvs_close(h);
         }
     }
+}
+
+bool charge_take_ended(bool *full)
+{
+    if (!cs.ended)
+    {
+        return false;
+    }
+    cs.ended = 0;
+    *full = cs.ended_full;
+    return true;
 }
 
 charge_display_result_t charge_display(uint64_t until_timer_us)
