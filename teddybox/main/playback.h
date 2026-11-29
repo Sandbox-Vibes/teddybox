@@ -138,6 +138,8 @@ bool pb_file_is_stream(const char *filename);
 /* uploaded on the setup page ("<filename>.own" exists): teddyCloud's
    freshness check and the nightly update leave it alone */
 bool pb_file_is_own(const char *filename);
+/* audio ID of the tonie playing (or played last), 0 if none */
+uint32_t pb_get_current_audio_id(void);
 uint64_t pb_get_current_uid();
 void pb_set_last(uint64_t nfc_uid, uint32_t play_position, uint32_t audio_id);
 /* UID, resume position and audio ID of the last tonie, read together */

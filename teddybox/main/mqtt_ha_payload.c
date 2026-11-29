@@ -23,6 +23,9 @@ static const ha_entity_t entities[] = {
     {"sensor", "tonie_name", "Tonie name", "Tonie-Name",
      "\"value_template\":\"{{ value_json.tonie_name if value_json.tonie_name else (value_json.tonie if value_json.tonie else 'kein Tonie') }}\","
      "\"icon\":\"mdi:account-music\""},
+    {"sensor", "audio_id", "Audio ID", "Audio-ID",
+     "\"value_template\":\"{{ value_json.audio_id if value_json.audio_id else 'kein Tonie' }}\",\"icon\":\"mdi:identifier\","
+     "\"entity_category\":\"diagnostic\""},
     {"sensor", "chapter", "Chapter", "Kapitel",
      "\"value_template\":\"{{ value_json.chapter if value_json.chapters else 0 }}\",\"icon\":\"mdi:book-open-page-variant\""},
     {"sensor", "chapters", "Chapters total", "Kapitel gesamt",
@@ -279,14 +282,19 @@ int ha_state_json(const ha_state_t *st, char *buf, size_t size)
     {
         snprintf(tonie, sizeof(tonie), "%016" PRIX64, st->uid);
     }
+    char audio[12] = "";
+    if (st->uid && st->audio_id)
+    {
+        snprintf(audio, sizeof(audio), "%08" PRIX32, st->audio_id);
+    }
 
     int n = snprintf(buf, size,
-                     "{\"status\":\"%s\",\"tonie\":\"%s\",\"tonie_name\":\"%s\",\"chapter\":%d,\"chapters\":%d,\"volume\":%u,"
+                     "{\"status\":\"%s\",\"tonie\":\"%s\",\"audio_id\":\"%s\",\"tonie_name\":\"%s\",\"chapter\":%d,\"chapters\":%d,\"volume\":%u,"
                      "\"battery_mv\":%u,\"battery\":%d,\"battery_state\":\"%s\",\"charging\":%s,"
                      "\"headphones\":%s,\"rssi\":%d,\"speaker_eq\":\"%s\",\"led\":%d,\"slap\":%d,\"tilt\":%d,\"slap_reverse\":%s,"
                      "\"progress\":%s,\"chapter_progress\":%s,\"position\":%s,\"duration\":%s,\"download\":%s,"
                      "\"sleep_timer\":%d}",
-                     st->playing ? "playing" : "idle", tonie, name, st->chapter, st->chapters, st->volume,
+                     st->playing ? "playing" : "idle", tonie, audio, name, st->chapter, st->chapters, st->volume,
                      st->battery_mv, st->battery_percent, st->battery_state ? st->battery_state : "unknown",
                      st->charging ? "true" : "false", st->headphones ? "true" : "false", st->rssi,
                      ha_speaker_eq_label(st->speaker_eq), st->led, st->slap, st->tilt, st->slap_reverse ? "true" : "false",

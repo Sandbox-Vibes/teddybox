@@ -37,7 +37,7 @@
     "Waiting for the box …": "Warte auf die Box …", "Sent, the box does it when it wakes up.": "Gesendet, die Box führt es nach dem Aufwachen aus.",
     "Failed: {e}": "Fehlgeschlagen: {e}", "teddyCloud asks for a login (API access denied).": "teddyCloud verlangt eine Anmeldung (Zugriff auf die API verweigert).",
     noBoxes: "Noch keine Box gefunden. Eine TeddyBox ab v0.7.5 meldet sich hier, sobald sie mit teddyCloud verbunden ist; auf ihrer Einrichtungsseite muss der Web-Port von teddyCloud eingetragen sein (meist 80).",
-    "Address": "Adresse", "setup page (setup mode only)": "Einrichtungsseite (nur im Einrichtungsmodus)", "Free memory": "Freier Speicher",
+    "Address": "Adresse", "Audio ID": "Audio-ID", "setup page (setup mode only)": "Einrichtungsseite (nur im Einrichtungsmodus)", "Free memory": "Freier Speicher",
     "Started": "Gestartet", "Last start": "Letzter Start", "Firmware slot": "Firmware-Slot", "Nightly update": "Nächtliche Aktualisierung",
     "{f} KB (lowest {m} KB)": "{f} KB (niedrigster {m} KB)", Copied: "Kopiert",
   };
@@ -227,6 +227,7 @@
     /* box details */
     const rows = [];
     if (st.ip) rows.push([T("Address"), '<span class="mono">' + esc(st.ip) + '</span> · <a href="http://' + esc(st.ip) + '/" target="_blank" rel="noopener">' + esc(T("setup page (setup mode only)")) + "</a>"]);
+    if (s.audio_id) rows.push([T("Audio ID"), '<span class="mono">' + esc(s.audio_id) + "</span>"]);
     rows.push([T("Free memory"), esc(T("{f} KB (lowest {m} KB)", { f: d.free_kb, m: d.min_free_kb }))]);
     if (d.boot) rows.push([T("Started"), esc(new Date(d.boot).toLocaleString(DE ? "de-DE" : "en-GB"))]);
     if (d.reset) rows.push([T("Last start"), esc(d.reset)]);
