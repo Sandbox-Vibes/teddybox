@@ -156,8 +156,11 @@ void app_main(void)
     {
         vTaskDelay(100);
     }
-    /* an old cmd.json from an earlier run must not matter: ids are above it */
+    /* a fresh NVS knows no done command: an old cmd.json from an earlier run
+       would replay its settings and crash_clear (always applied), so start
+       with an empty one */
     cloud_init();
+    put("cmd.json", "{\"v\":1,\"cmds\":[]}");
     tc_remote_init();
     vTaskDelay(pdMS_TO_TICKS(12000)); /* time from teddyCloud, first status */
 
