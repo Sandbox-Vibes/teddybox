@@ -139,10 +139,23 @@ int main(int argc, char **argv)
     }
     /* diagnostics */
     {
-        char d[192];
-        ha_diag_t dg = {.free_kb = 251, .min_free_kb = 138, .boot_iso = "2026-11-20T11:05:00+00:00", .reset = "task watchdog", .slot = "ota_1", .update = "21.11. 03:12: 2 Tonie(s) aktualisiert"};
+        char d[640];
+        ha_diag_t dg = {.free_kb = 251, .min_free_kb = 138, .boot_iso = "2026-11-20T11:05:00+00:00", .reset = "task watchdog", .slot = "ota_1", .update = "21.11. 03:12: 2 Tonie(s) aktualisiert",
+                        .bat_mv = "3600,3670,3700,3730,3750,3773,3800,3833,3875,3950,4150", .last_critical = -1};
         int n = ha_diag_json(&dg, d, sizeof(d));
-        int ok = n > 0 && !strcmp(d, "{\"free_kb\":251,\"min_free_kb\":138,\"boot\":\"2026-11-20T11:05:00+00:00\",\"reset\":\"task watchdog\",\"slot\":\"ota_1\",\"update\":\"21.11. 03:12: 2 Tonie(s) aktualisiert\"}");
+        int ok = n > 0 && !strcmp(d, "{\"free_kb\":251,\"min_free_kb\":138,\"boot\":\"2026-11-20T11:05:00+00:00\",\"reset\":\"task watchdog\",\"slot\":\"ota_1\",\"update\":\"21.11. 03:12: 2 Tonie(s) aktualisiert\","
+                                    "\"bat\":{\"learned\":0,\"partial\":0,\"mv\":[3600,3670,3700,3730,3750,3773,3800,3833,3875,3950,4150],\"last_h\":null}}");
+        fails += !ok;
+        printf("%s diag %s\n", ok ? "ok  " : "FAIL", d);
+        /* with a last discharge */
+        dg.bat_learned = 1;
+        dg.last_critical = 1;
+        dg.last_h10 = 74;
+        dg.last_play_h10 = 71;
+        dg.last_idle_h10 = 2;
+        dg.last_sleep_h10 = 1;
+        n = ha_diag_json(&dg, d, sizeof(d));
+        ok = n > 0 && strstr(d, "\"last_h\":7.4,\"last_playing_h\":7.1,\"last_idle_h\":0.2,\"last_asleep_h\":0.1,\"last_to\":\"critical\"}}") && strstr(d, "\"learned\":1");
         fails += !ok;
         printf("%s diag %s\n", ok ? "ok  " : "FAIL", d);
         dg.boot_iso = "";

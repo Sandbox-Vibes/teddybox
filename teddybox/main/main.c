@@ -183,6 +183,25 @@ void ctrl_request_save(void)
     ctrl_save_request = true;
 }
 
+void ctrl_request_charge(int light, int test)
+{
+    settings_t *s = settings_get_mutable();
+    if (light >= 0)
+    {
+        s->charge_led = light;
+    }
+    if (test >= 0)
+    {
+        s->battery_test = test;
+    }
+    /* NVS copies (known before the SD card at the next wake), board flags */
+    charge_led_set_enabled(s->charge_led);
+    charge_set_battery_test(s->battery_test);
+    audio_board_set_charge_display(s->charge_led);
+    audio_board_set_battery_test(s->battery_test);
+    ctrl_save_request = true;
+}
+
 int ctrl_volume_max(void)
 {
     return pb_headphones_connected() ? settings_get()->volume_max_hdp : settings_get()->volume_max;
@@ -432,6 +451,8 @@ static void apply_board_settings(void)
     /* kept in NVS: known at the next wake before the SD card is up */
     charge_led_set_enabled(s->charge_led);
     audio_board_set_charge_display(s->charge_led);
+    charge_set_battery_test(s->battery_test);
+    audio_board_set_battery_test(s->battery_test);
 }
 
 void app_main(void)
@@ -451,6 +472,9 @@ void app_main(void)
     }
     const bool charge_light = charge_led_enabled();
     audio_board_set_charge_display(charge_light);
+    const bool battery_test = charge_battery_test_enabled();
+    audio_board_set_battery_test(battery_test);
+    bool battery_test_start = false;
     const bool maint_mode = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
     audio_board_set_timer_wakeup(maint_sleep_us());
     /* 28 Nov: a test firmware, installed and then put on the charger, went
@@ -462,12 +486,18 @@ void app_main(void)
            pressed (then start normally), the box is taken off or the nightly
            update is due (both: sleep) */
         charge_display_result_t r = charge_display(maint_sleep_us());
-        if (r != CHARGE_DISPLAY_START)
+        /* battery test: taken off (the station lost power), start and play */
+        if (r == CHARGE_DISPLAY_REMOVED && battery_test)
+        {
+            battery_test_start = true;
+        }
+        if (r != CHARGE_DISPLAY_START && !(r == CHARGE_DISPLAY_REMOVED && battery_test))
         {
             audio_board_set_timer_wakeup(r == CHARGE_DISPLAY_TIMER ? 1000000ULL : maint_sleep_us());
             audio_board_sleep_again();
         }
     }
+    battery_test_start = battery_test_start || audio_board_battery_test_started();
 
     esp_log_level_set("*", ESP_LOG_WARN);
     esp_log_level_set(TAG, ESP_LOG_INFO);
@@ -595,6 +625,13 @@ void app_main(void)
     }
     else if (rtc_storage.nfc_uid)
     {
+        if (battery_test_start)
+        {
+            /* every discharge of the battery test plays the tonie from the start
+               (a 12 h test file would otherwise run out in the second one) */
+            rtc_storage.play_position = 0;
+            rtc_checksum_update();
+        }
         ESP_LOGI(TAG, "Inform playback handler UID %16llX / %d", rtc_storage.nfc_uid, rtc_storage.play_position);
         pb_set_last(rtc_storage.nfc_uid, rtc_storage.play_position, rtc_storage.audio_id);
     }

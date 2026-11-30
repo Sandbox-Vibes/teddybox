@@ -69,6 +69,7 @@ typedef struct
     /* both ears pressed and let go within 2 s: power off (as Hackiebox CFW) */
     bool ears_poweroff;
     bool charge_led; /* charging light while switched off (charge_led.c) */
+    bool battery_test; /* battery test: start and play when the station loses power */
     /* language of texts from the box (Home Assistant, results, error messages): false English, true German */
     bool text_de;
     /* tilt = chapter / seek: 0 off, 1 (tilt furthest) .. 5, 3 = 30 degrees as before */

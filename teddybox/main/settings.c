@@ -144,6 +144,9 @@ int settings_save_ini(const char *path)
                      "# switched off on the charging station: LED dimmed orange, dimmed green when the\n"
                      "# learned charging time has passed (estimate, the battery cannot be measured there), 1 on, 0 off\n"
                      "charge_led = %u\n"
+                     "# battery test (smart plug on the station, see README): when the station loses power the box\n"
+                     "# starts by itself and plays the tonie on it; 1 on, 0 off\n"
+                     "battery_test = %u\n"
                      "# slap on the side for the next/previous chapter: 0 (off), 1 (firm) to 5 (light), 3 like the original\n"
                      "slap = %u\n"
                      "slap_reverse = %u\n"
@@ -184,7 +187,7 @@ int settings_save_ini(const char *path)
                      s->mqtt_topic[0] ? "mqtt_topic = " : "", s->mqtt_topic, s->mqtt_topic[0] ? "\n" : "",
                      s->ha_discovery_prefix,
                      s->lang_id, s->volume_max, s->volume_max_hdp, s->volume_default, s->volume_min_db, (unsigned)s->idle_timeout_s,
-                     speaker_eq_name(s->speaker_eq), s->led_brightness, s->ears_poweroff ? 1 : 0, s->charge_led ? 1 : 0,
+                     speaker_eq_name(s->speaker_eq), s->led_brightness, s->ears_poweroff ? 1 : 0, s->charge_led ? 1 : 0, s->battery_test ? 1 : 0,
                      s->slap_level, s->slap_reverse ? 1 : 0, s->tilt_level, s->mem_log ? 1 : 0, s->update_hour, s->update_battery, s->timezone, s->claim ? 1 : 0, s->decoder_celt ? "celt" : "adf", s->cpu_mhz, s->dl_playing_kib_s, s->readahead ? 1 : 0, s->tc_box_settings ? 1 : 0, s->rtnl ? 1 : 0) > 0;
     ok = fprintf(f,
                  "# freshness check with teddyCloud (new tonie versions, box settings): every n minutes while\n"
@@ -543,6 +546,17 @@ void settings_load_ini(void)
             else
             {
                 ESP_LOGW(TAG, "Invalid text_language '%s' (en or de)", val);
+            }
+        }
+        else if (!strcmp(key, "battery_test"))
+        {
+            if (!strcmp(val, "0") || !strcmp(val, "1"))
+            {
+                settings.battery_test = val[0] == '1';
+            }
+            else
+            {
+                ESP_LOGW(TAG, "Invalid battery_test '%s' (0 or 1)", val);
             }
         }
         else if (!strcmp(key, "charge_led"))

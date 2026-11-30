@@ -182,7 +182,7 @@ static void mqtt_publish_diag(void)
 {
     static box_diag_t b;
     box_diag_collect(&b);
-    char json[320];
+    static char json[640]; /* static: the MQTT task stack is small */
     int len = ha_diag_json(&b.d, json, sizeof(json));
     if (len > 0)
     {

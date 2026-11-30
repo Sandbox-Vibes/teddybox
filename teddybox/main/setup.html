@@ -456,6 +456,8 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <div class="f"><label class="lb" for="decoder">Decoder</label><select class="in" id="decoder"><option value="celt">CELT (Standard, wie Original)</option><option value="adf">ESP-ADF (Ausweichlösung)</option></select></div>
 <div class="f"><label class="lb" for="cpumhz">Prozessortakt</label><select class="in" id="cpumhz"><option value="160">160 MHz (Standard)</option><option value="240">240 MHz</option></select></div>
 <div class="f"><label class="lb" for="readahead">Vorauslesen von der SD-Karte</label><select class="in" id="readahead"><option value="1">an (Standard)</option><option value="0">aus (nur zur Fehlersuche)</option></select></div>
+<label class="opt"><input class="chk" id="battest" type="checkbox">
+<span><b>Akkutest-Modus</b><span class="hint">Für einen automatischen Akkutest mit schaltbarer Steckdose an der Ladestation (README): verliert die Station den Strom, startet die Box von selbst und spielt den aufgelegten Tonie von vorn.</span></span></label>
 <label class="opt"><input class="chk" id="memlog" type="checkbox">
 <span><b>Speicher-Zeilen im Log</b><span class="hint">„MEM …“ im seriellen Log und im teddyCloud-Log, für die Fehlersuche.</span></span></label>
 <p class="hint">CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Tonies. Im Log zeigt „Decoder … % CPU“ die Auslastung.</p>
@@ -482,6 +484,8 @@ const $=id=>document.getElementById(id);
 /* language: German if the browser prefers German, else English */
 const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'');
 const EN={
+'Akkutest-Modus':'Battery test mode',
+'Für einen automatischen Akkutest mit schaltbarer Steckdose an der Ladestation (README): verliert die Station den Strom, startet die Box von selbst und spielt den aufgelegten Tonie von vorn.':'For an automatic battery test with a switchable plug on the charging station (README): when the station loses power the box starts by itself and plays the tonie on it from the start.',
 'Letzte Entladung ({w}): {h} h, davon {p} h Abspielen, {i} h an ohne Abspielen, {s} h Schlaf':'Last discharge ({w}): {h} h, {p} h playing, {i} h on without playing, {s} h asleep','bis zur Abschaltung':'down to the shutdown','bis zum Ladegerät':'until the charger',
 'Akkukurve exportieren':'Export battery curve','Akkukurve zurücksetzen':'Reset battery curve','Basis':'base',
 'Gelernt aus {c} vollen und {p} Teil-Entladungen':'Learned from {c} complete and {p} partial discharges',
@@ -728,7 +732,7 @@ async function load(){
     {const z=cfg.timezone||'CET-1CEST,M3.5.0,M10.5.0/3',o=$('tz');if(![...o.options].some(x=>x.value===z))o.add(new Option(T('eigene: {z}',{z}),z));o.value=z;}
     $('fcint').value=String(cfg.freshness_interval||60);
     $('fwinfo').textContent='TeddyBox '+(cfg.fw_version||'?')+' · '+(cfg.fw_slot||'?');
-    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=!!cfg.charge_led;
+    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=!!cfg.charge_led;$('battest').checked=!!cfg.battery_test;
     certs();renderHw();
     $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;
     if(cfg.box_id){$('bkcname').textContent='toniebox-'+cfg.box_id+'-certs.zip';$('bksize').textContent='toniebox-'+cfg.box_id+'-flash.bin';}
@@ -949,7 +953,7 @@ $('save').onclick=async()=>{
     update_hour:+$('uphour').value,update_battery:+$('upbat').value,decoder:$('decoder').value,cpu_mhz:+$('cpumhz').value,download_playing:+$('dlplay').value,
     readahead:$('readahead').value==='1',rtnl:$('rtnl').checked,volume_default:+$('vdef').value,tc_remote:$('tcremote').checked,claim:$('claim').checked,
     mem_log:$('memlog').checked,mqtt_topic:$('mtopic').value.trim(),ha_discovery_prefix:$('haprefix').value.trim()||'homeassistant',timezone:$('tz').value,boxine_fallback:$('boxfb').checked,user_agent_original:$('uaorig').checked,
-    freshness_interval:+$('fcint').value||60,ears_poweroff:$('earsoff').checked,charge_led:$('chgled').checked,text_lang:$('tlang').value};
+    freshness_interval:+$('fcint').value||60,ears_poweroff:$('earsoff').checked,charge_led:$('chgled').checked,battery_test:$('battest').checked,text_lang:$('tlang').value};
   setStatus($('status'),T('Speichere …'));
   try{
     const j=await (await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();

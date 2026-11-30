@@ -1,0 +1,195 @@
+# TeddyBox: automatic battery test with a switchable plug on the charging station.
+#
+# Replace MAC with the box MAC (lowercase, no colons: see the entity ids of
+# the box in Home Assistant) and STATION_PLUG with the switch of the plug.
+#
+# Home Assistant package: save as config/packages/teddybox_akkutest.yaml and add
+#   homeassistant:
+#     packages: !include_dir_named packages
+# to configuration.yaml (if not there yet), then restart Home Assistant.
+#
+# Needs firmware with the battery test mode (switch "Akkutest-Modus").
+# Set up: box on the station, the test tonie on top, battery test mode on.
+# Start: switch "TeddyBox Akkutest" on. Stop: off (the plug stays on).
+#
+# One cycle: charge 5 h (plug on), plug off -> the box starts by itself
+# within a minute and plays the tonie from the start until the battery is
+# critical and it switches off -> plug on, next cycle. Every second charge
+# runs with the charging light on (to compare how full it charges).
+# The box learns its battery curve from every discharge; the sensor
+# "Akkukurve (gelernte Entladungen)" shows the points as attributes.
+
+input_boolean:
+  teddybox_akkutest:
+    name: TeddyBox Akkutest
+    icon: mdi:battery-clock
+
+input_select:
+  teddybox_akkutest_phase:
+    name: TeddyBox Akkutest Phase
+    options: [aus, laden, entladen]
+    initial: aus
+
+timer:
+  teddybox_akkutest_laden:
+    name: TeddyBox Akkutest Laden
+    duration: "05:00:00"
+    restore: true
+
+counter:
+  teddybox_akkutest_zyklen:
+    name: TeddyBox Akkutest Zyklen
+    icon: mdi:counter
+
+automation:
+  - id: teddybox_akkutest_start
+    alias: "TeddyBox Akkutest: Start"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.teddybox_akkutest
+        to: "on"
+    actions:
+      - action: switch.turn_on
+        target: {entity_id: switch.teddybox_MAC_battery_test}
+        continue_on_error: true
+      # the first charge without the charging light
+      - action: switch.turn_off
+        target: {entity_id: switch.teddybox_MAC_charge_led}
+        continue_on_error: true
+      - action: input_select.select_option
+        target: {entity_id: input_select.teddybox_akkutest_phase}
+        data: {option: laden}
+
+  - id: teddybox_akkutest_laden
+    alias: "TeddyBox Akkutest: Laden"
+    triggers:
+      - trigger: state
+        entity_id: input_select.teddybox_akkutest_phase
+        to: laden
+    conditions:
+      - condition: state
+        entity_id: input_boolean.teddybox_akkutest
+        state: "on"
+    actions:
+      - action: switch.turn_on
+        target: {entity_id: switch.STATION_PLUG}
+      - action: timer.start
+        target: {entity_id: timer.teddybox_akkutest_laden}
+
+  - id: teddybox_akkutest_entladen
+    alias: "TeddyBox Akkutest: Entladen"
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data: {entity_id: timer.teddybox_akkutest_laden}
+    conditions:
+      - condition: state
+        entity_id: input_boolean.teddybox_akkutest
+        state: "on"
+    actions:
+      - action: input_select.select_option
+        target: {entity_id: input_select.teddybox_akkutest_phase}
+        data: {option: entladen}
+      - action: switch.turn_off
+        target: {entity_id: switch.STATION_PLUG}
+
+  # the box is back: it started by itself after the plug went off. Set the
+  # charging light for the next charge now (while it is off it can not be reached):
+  # cycles 1, 3, 5 ... charge with it, 0, 2, 4 ... without.
+  - id: teddybox_akkutest_box_online
+    alias: "TeddyBox Akkutest: Box läuft"
+    triggers:
+      - trigger: state
+        entity_id: sensor.teddybox_MAC_battery_voltage
+        from: unavailable
+    conditions:
+      - condition: state
+        entity_id: input_select.teddybox_akkutest_phase
+        state: entladen
+    actions:
+      - action: >-
+          {{ 'switch.turn_on' if states('counter.teddybox_akkutest_zyklen') | int(0) % 2 == 0 else 'switch.turn_off' }}
+        target: {entity_id: switch.teddybox_MAC_charge_led}
+
+  # did not start: no tonie on it, battery test mode off, no WiFi ...
+  - id: teddybox_akkutest_kein_start
+    alias: "TeddyBox Akkutest: Box startet nicht"
+    triggers:
+      - trigger: state
+        entity_id: input_select.teddybox_akkutest_phase
+        to: entladen
+        for: "00:15:00"
+    conditions:
+      - condition: state
+        entity_id: sensor.teddybox_MAC_battery_voltage
+        state: unavailable
+    actions:
+      - action: persistent_notification.create
+        data:
+          title: TeddyBox Akkutest
+          message: >-
+            Die Box ist 15 Minuten nach dem Ausschalten der Steckdose nicht gestartet.
+            Akkutest-Modus an? Tonie aufgelegt? Der Test wartet weiter.
+
+  # discharged: the box switched off with a low voltage (critical); a WiFi drop
+  # with a good battery does not count
+  - id: teddybox_akkutest_leer
+    alias: "TeddyBox Akkutest: Akku leer"
+    triggers:
+      - trigger: state
+        entity_id: sensor.teddybox_MAC_battery_voltage
+        to: unavailable
+        for: "00:05:00"
+    conditions:
+      - condition: state
+        entity_id: input_select.teddybox_akkutest_phase
+        state: entladen
+      - condition: template
+        value_template: "{{ trigger.from_state.state | float(9) < 3.72 }}"
+    actions:
+      - action: counter.increment
+        target: {entity_id: counter.teddybox_akkutest_zyklen}
+      - action: persistent_notification.create
+        data:
+          title: TeddyBox Akkutest
+          message: >-
+            Zyklus {{ states('counter.teddybox_akkutest_zyklen') }} beendet
+            (Ladeanzeige beim Laden davor: {{ 'an' if states('counter.teddybox_akkutest_zyklen') | int(0) % 2 == 0 else 'aus' }}).
+            Akkukurve: {{ state_attr('sensor.teddybox_MAC_diag_battery_curve', 'mv') }},
+            letzte Entladung {{ states('sensor.teddybox_MAC_diag_last_discharge') }} h.
+      - action: input_select.select_option
+        target: {entity_id: input_select.teddybox_akkutest_phase}
+        data: {option: laden}
+
+  # a discharge that takes far too long
+  - id: teddybox_akkutest_zu_lang
+    alias: "TeddyBox Akkutest: Entladen dauert zu lange"
+    triggers:
+      - trigger: state
+        entity_id: input_select.teddybox_akkutest_phase
+        to: entladen
+        for: "14:00:00"
+    actions:
+      - action: persistent_notification.create
+        data:
+          title: TeddyBox Akkutest
+          message: Die Entladung läuft seit 14 Stunden. Spielt die Box noch?
+
+  - id: teddybox_akkutest_stop
+    alias: "TeddyBox Akkutest: Stopp"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.teddybox_akkutest
+        to: "off"
+    actions:
+      - action: timer.cancel
+        target: {entity_id: timer.teddybox_akkutest_laden}
+      - action: input_select.select_option
+        target: {entity_id: input_select.teddybox_akkutest_phase}
+        data: {option: aus}
+      # leave the box charging
+      - action: switch.turn_on
+        target: {entity_id: switch.STATION_PLUG}
+      - action: switch.turn_off
+        target: {entity_id: switch.teddybox_MAC_battery_test}
+        continue_on_error: true

@@ -86,6 +86,33 @@ void charge_led_set_enabled(bool on)
     }
 }
 
+bool charge_battery_test_enabled(void)
+{
+    nvs_handle_t h;
+    uint8_t on = 0;
+    if (nvs_ns(&h, NVS_READONLY))
+    {
+        nvs_get_u8(h, "test", &on);
+        nvs_close(h);
+    }
+    return on != 0;
+}
+
+void charge_set_battery_test(bool on)
+{
+    if (charge_battery_test_enabled() == on)
+    {
+        return;
+    }
+    nvs_handle_t h;
+    if (nvs_ns(&h, NVS_READWRITE))
+    {
+        nvs_set_u8(h, "test", on);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
 static int full_min(void)
 {
     nvs_handle_t h;

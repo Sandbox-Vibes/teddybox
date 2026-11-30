@@ -56,6 +56,8 @@ typedef struct
     int duration_ds;         /* total, 1/10 s */
     int download;            /* % of a running download */
     int sleep_timer;         /* minutes left, 0 = off */
+    bool charge_led;         /* charging light while switched off */
+    bool battery_test;       /* battery test mode (start when the station loses power) */
 } ha_state_t;
 
 typedef enum
@@ -71,6 +73,8 @@ typedef enum
     HA_CMD_SLAP,
     HA_CMD_TILT,
     HA_CMD_SLAP_REVERSE,
+    HA_CMD_CHARGE_LED,
+    HA_CMD_BATTERY_TEST,
     HA_CMD_SLEEP_TIMER,
     HA_CMD_BOOT_ORIGINAL,
     HA_CMD_SETUP,
@@ -101,6 +105,11 @@ typedef struct
     const char *reset;    /* reason of the last start, e.g. "power on", "task watchdog" */
     const char *slot;     /* running app partition, e.g. "ota_0" */
     const char *update;   /* last nightly update, "" = none yet */
+    /* learned battery curve: discharges learned from, mV at 0..100 % ("3600,3642,..."),
+       the last discharge (tenths of hours, last_critical -1 = none since power-on) */
+    int bat_learned, bat_partial;
+    const char *bat_mv;
+    int last_h10, last_play_h10, last_idle_h10, last_sleep_h10, last_critical;
 } ha_diag_t;
 int ha_diag_json(const ha_diag_t *d, char *buf, size_t size);
 

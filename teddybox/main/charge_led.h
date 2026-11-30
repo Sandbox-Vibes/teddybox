@@ -11,6 +11,9 @@ void charge_init(void);
 /* the setting, kept in NVS so it is known before the SD card is up */
 bool charge_led_enabled(void);
 void charge_led_set_enabled(bool on);
+/* battery test mode (NVS copy of the setting battery_test) */
+bool charge_battery_test_enabled(void);
+void charge_set_battery_test(bool on);
 /* from a wake out of deep sleep (the box checks the station every 5 minutes
    there): notes the start and end of charging without the charging light */
 void charge_station(bool on_station);
