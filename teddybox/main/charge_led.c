@@ -1,4 +1,3 @@
-#include <math.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -63,7 +62,7 @@ static bool nvs_ns(nvs_handle_t *h, nvs_open_mode_t mode)
 bool charge_led_enabled(void)
 {
     nvs_handle_t h;
-    uint8_t on = 1;
+    uint8_t on = 0; /* off until it is shown not to hinder charging */
     if (nvs_ns(&h, NVS_READONLY))
     {
         nvs_get_u8(h, "on", &on);
@@ -125,6 +124,30 @@ static void end_session(void)
     cs.ended = 1;
     cs.ended_full = cs.end_s - cs.start_s >= (int64_t)charge_needed_min(cs.start_pct, full_min()) * 60;
     ESP_LOGI(TAG, "Charged for %lld min", (long long)((cs.end_s - cs.start_s) / 60));
+}
+
+void charge_station(bool on_station)
+{
+    if (on_station)
+    {
+        start_session();
+    }
+    else
+    {
+        end_session();
+    }
+}
+
+void charge_reset_learned(void)
+{
+    nvs_handle_t h;
+    if (nvs_ns(&h, NVS_READWRITE))
+    {
+        nvs_erase_key(h, "full");
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    cs.pending = 0;
 }
 
 void charge_tick(void)
@@ -195,10 +218,11 @@ charge_display_result_t charge_display(uint64_t until_timer_us)
         }
         else
         {
-            /* slow breathing, 4 s */
-            float b = 0.5f - 0.5f * cosf((float)(t % 4000000) / 4000000.0f * 6.2832f);
-            float red = 0.6f + 5.0f * b;
-            led_set_rgb(red, red * 0.3f, 0);
+            /* steady, not pulsing: NiMH chargers end the charge on a small
+               voltage drop (-dV), a load that rises and falls every few
+               seconds may look like one (a night with the pulsing light
+               charged the battery only half) */
+            led_set_rgb(3, 1, 0);
         }
         if (i % 10 == 0)
         {

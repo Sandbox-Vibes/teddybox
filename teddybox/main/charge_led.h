@@ -11,6 +11,11 @@ void charge_init(void);
 /* the setting, kept in NVS so it is known before the SD card is up */
 bool charge_led_enabled(void);
 void charge_led_set_enabled(bool on);
+/* from a wake out of deep sleep (the box checks the station every 5 minutes
+   there): notes the start and end of charging without the charging light */
+void charge_station(bool on_station);
+/* forget the learned duration of a full charge (new battery) */
+void charge_reset_learned(void);
 /* from the main loop: notes the battery level, start and end of charging,
    learns the duration of a full charge */
 void charge_tick(void);

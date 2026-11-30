@@ -78,19 +78,25 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
   (GPIO8, 100k/100k): warning sound when low (never interrupts a story),
   announcement and power off when critical
 - **Charging light while switched off** (`charge_led`, setup page Box →
-  "Ladeanzeige", on by default): on the charging station the LED pulses
-  dimmed orange; dimmed green once the learned time for a full charge has
-  passed. It is an estimate: on the station the battery reading is lifted by
-  the charger and flat for hours, so the box counts time from the level it
-  had before (last reading off the station). The time of a full charge
-  starts at 12 h (8 h were too short for an empty battery on one box) and is
-  learned (NVS `TB_CHG`): 30 min after a charge the
-  level reached and the time on the station correct it (a charge that ended
-  full can only shorten it). Instead of deep sleep the box stays awake with
-  WiFi, audio and SD card off (an estimated 20 mA, not measured, from the
-  charger); an ear starts
-  it, taking it off the station puts it to sleep. Off: deep sleep on the
-  station as before, checking every 5 minutes. Host test
+  "Ladeanzeige", **off by default, still being tested**): on the charging
+  station the LED lights dimmed orange (steady); dimmed green once the
+  learned time for a full charge has passed. It is an estimate: on the
+  station the battery reading is lifted by the charger and flat for hours,
+  so the box counts time from the level it had before (last reading off the
+  station). The time of a full charge starts at 4 h (tonies: about 3 h from
+  empty) and is learned (NVS `TB_CHG`): 30 min after a charge the level
+  reached and the time on the station correct it (a charge that ended full
+  can only shorten it); "Akkukurve zurücksetzen" forgets it too. The charge
+  itself is noted with the light off too: the box wakes every 5 minutes on
+  the station in deep sleep and notes start and end there. Instead of
+  deep sleep the box stays awake with WiFi, audio and SD card off. Open
+  question: after one night with the (then pulsing) light the battery was
+  only half full (3.86 V instead of 4.05 V after a night in deep sleep).
+  Possibly the changing load looked like the end of charge to the NiMH
+  charger (-dV), so the light is steady now; until a comparison shows it
+  charges as fully, it stays off by default. An ear starts the box, taking
+  it off the station puts it to sleep. Off: deep sleep on the station as
+  before, checking every 5 minutes. Host test
   `tests/host/test_charge_model.c`.
 - Content download from teddyCloud (`/v2/content`, resume via `Range`),
   tag password read from the tag and sent as `Authorization: BD <hex>`;

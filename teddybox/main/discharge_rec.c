@@ -111,7 +111,8 @@ void discharge_reset(void)
         nvs_commit(h);
         nvs_close(h);
     }
-    ESP_LOGI(TAG, "Battery curve reset to the base curve");
+    charge_reset_learned();
+    ESP_LOGI(TAG, "Battery curve and charging time reset");
 }
 
 void discharge_learned(int *complete, int *partial)

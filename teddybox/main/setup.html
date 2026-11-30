@@ -322,7 +322,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <label><input class="chk" id="slaprev" type="checkbox">Klaps-Richtung umkehren</label>
 <label><input class="chk" id="earsoff" type="checkbox">Beide Ohren kurz drücken schaltet aus</label>
 <label class="opt"><input class="chk" id="chgled" type="checkbox">
-<span><b>Ladeanzeige im ausgeschalteten Zustand</b><span class="hint">Auf der Ladestation pulsiert die LED gedimmt orange, nach der gelernten Ladezeit leuchtet sie gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen.</span></span></label>
+<span><b>Ladeanzeige im ausgeschalteten Zustand</b><span class="hint">Auf der Ladestation leuchtet die LED gedimmt orange, nach der gelernten Ladezeit gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen. Noch im Test: die Box bleibt dabei wach, ob sie dann genauso voll lädt, ist nicht geklärt.</span></span></label>
 </div>
 </section>
 
@@ -490,7 +490,7 @@ const EN={
 'Akkukurve':'Battery curve','gelernt aus {c} vollen und {p} Teil-Entladungen':'learned from {c} complete and {p} partial discharges',
 'Standard (lernt aus der ersten Entladung von voll bis zur Abschaltung)':'default (learns from the first discharge from full down to the shutdown)',
 'Ladeanzeige im ausgeschalteten Zustand':'Charging light while switched off',
-'Auf der Ladestation pulsiert die LED gedimmt orange, nach der gelernten Ladezeit leuchtet sie gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen.':'On the charging station the LED pulses dimmed orange, after the learned charging time it lights dimmed green. An estimate: the battery cannot be measured on the station.',
+'Auf der Ladestation leuchtet die LED gedimmt orange, nach der gelernten Ladezeit gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen. Noch im Test: die Box bleibt dabei wach, ob sie dann genauso voll lädt, ist nicht geklärt.':'On the charging station the LED lights dimmed orange, after the learned charging time dimmed green. An estimate: the battery cannot be measured on the station. Still being tested: the box stays awake for it, whether it charges as fully is not clear yet.',
 'Fernsteuerung über das TeddyBox-Plugin':'Remote control through the TeddyBox plugin',
 'Status, Befehle und Absturzprotokoll über die Bibliothek von teddyCloud (braucht den Web-Port).':'Status, commands and crash log through teddyCloud\'s library (needs the web port).',
 'Aufgelegte Tonies an teddyCloud melden':'Report placed tonies to teddyCloud',
@@ -728,7 +728,7 @@ async function load(){
     {const z=cfg.timezone||'CET-1CEST,M3.5.0,M10.5.0/3',o=$('tz');if(![...o.options].some(x=>x.value===z))o.add(new Option(T('eigene: {z}',{z}),z));o.value=z;}
     $('fcint').value=String(cfg.freshness_interval||60);
     $('fwinfo').textContent='TeddyBox '+(cfg.fw_version||'?')+' · '+(cfg.fw_slot||'?');
-    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=cfg.charge_led!==false;
+    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=!!cfg.charge_led;
     certs();renderHw();
     $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;
     if(cfg.box_id){$('bkcname').textContent='toniebox-'+cfg.box_id+'-certs.zip';$('bksize').textContent='toniebox-'+cfg.box_id+'-flash.bin';}
