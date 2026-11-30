@@ -876,6 +876,21 @@ often right after a long download.
   per learned discharge. It learns only from discharges that start full;
   a box that mostly stands on the station learns slowly.
 
+## Debug build
+
+`idf.py -D SDKCONFIG=build-debug/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build`
+builds a firmware with the options of `sdkconfig.debug` (menu "TeddyBox" in
+`idf.py menuconfig`); the release build has none of them:
+
+- `CONFIG_TEDDYBOX_SD_LOG`: the whole log (what the serial port shows) also
+  goes to `tb_log.txt` on the SD card, so no serial adapter is needed. Lines
+  are collected in a 6 KB RAM buffer and appended every 2 s by a low
+  priority task, before power off and on a restart too (a crash loses the
+  last 2 s, the crash dump has the rest); a line with the clock time once a
+  minute. At 4 MB the file becomes `tb_log.old.txt`. Setup page, System:
+  size, download (both files), delete. About 11 KB RAM.
+- `CONFIG_TEDDYBOX_BATTERY_TEST`: battery test mode, see "Power".
+
 ## Crash dumps
 
 On a crash (exception, watchdog) the box writes a core dump to the

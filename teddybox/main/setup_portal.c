@@ -23,6 +23,7 @@
 #include "tonies_portal.h"
 #include "backup.h"
 #include "crashlog.h"
+#include "sdlog.h"
 #include "speaker_eq.h"
 #include "settings.h"
 #include "cloud.h"
@@ -1109,6 +1110,10 @@ esp_err_t setup_portal_register(httpd_handle_t server)
     }
     if (err == ESP_OK)
     {
+        err = sdlog_register(server, touch);
+    }
+    if (err == ESP_OK)
+    {
         err = fw_fetch_register(server, touch, fetch_finished);
     }
     if (err != ESP_OK)
@@ -1318,7 +1323,7 @@ void setup_portal_run(void)
     hc.stack_size = 8192;          /* cJSON and certificate parsing */
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 40;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
+    hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {

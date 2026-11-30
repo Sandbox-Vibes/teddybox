@@ -10,4 +10,12 @@ config TEDDYBOX_BATTERY_TEST
         switchable plug). Not for everyday use. Build it with
         idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build
 
+config TEDDYBOX_SD_LOG
+    bool "Log to the SD card (debug build)"
+    default n
+    help
+        Writes the whole log (what the serial port shows) to tb_log.txt on
+        the SD card as well; the setup page downloads and deletes it. Costs
+        about 11 KB RAM (buffer, writer task).
+
 endmenu
