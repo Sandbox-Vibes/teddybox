@@ -102,9 +102,15 @@ static bool usable(const dis_sample_t *s, int n, uint32_t span)
     return s[0].above >= s[n - 1].above + 100;
 }
 
+/* the discharge really started full */
+static bool from_full(const dis_sample_t *s, int n)
+{
+    return n && s[0].above >= DIS_FULL_MIN_MV;
+}
+
 bool dis_learn_complete(dis_curve_t *c, const dis_sample_t *s, int n, uint32_t total)
 {
-    if (!usable(s, n, total) || total < s[n - 1].t)
+    if (!usable(s, n, total) || total < s[n - 1].t || !from_full(s, n))
     {
         return false;
     }
@@ -131,7 +137,7 @@ bool dis_learn_complete(dis_curve_t *c, const dis_sample_t *s, int n, uint32_t t
 
 bool dis_learn_partial(dis_curve_t *c, const dis_sample_t *s, int n)
 {
-    if (!c->full_units || !usable(s, n, n ? s[n - 1].t : 0))
+    if (!c->full_units || !usable(s, n, n ? s[n - 1].t : 0) || !from_full(s, n))
     {
         return false;
     }

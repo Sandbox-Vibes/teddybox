@@ -83,7 +83,8 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
   passed. It is an estimate: on the station the battery reading is lifted by
   the charger and flat for hours, so the box counts time from the level it
   had before (last reading off the station). The time of a full charge
-  starts at 8 h and is learned (NVS `TB_CHG`): 30 min after a charge the
+  starts at 12 h (8 h were too short for an empty battery on one box) and is
+  learned (NVS `TB_CHG`): 30 min after a charge the
   level reached and the time on the station correct it (a charge that ended
   full can only shorten it). Instead of deep sleep the box stays awake with
   WiFi, audio and SD card off (an estimated 20 mA, not measured, from the

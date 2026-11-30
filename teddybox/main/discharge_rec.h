@@ -14,5 +14,12 @@ void discharge_learned(int *complete, int *partial);
 /* the curve in use (learned, or the base one) and the base curve */
 #include "discharge_model.h"
 const dis_curve_t *discharge_curve(void);
+/* the last discharge that ended (critical or charger), NULL = none since power-on */
+typedef struct
+{
+    uint32_t wall_s, play_s, idle_s, sleep_s, units;
+    uint8_t samples, critical;
+} discharge_stats_t;
+const discharge_stats_t *discharge_last(void);
 /* new battery: forget the learned curve and a running discharge */
 void discharge_reset(void);

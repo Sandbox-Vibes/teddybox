@@ -257,6 +257,18 @@ static esp_err_t battery_curve_get(httpd_req_t *req)
     }
     snprintf(line + n, sizeof(line) - n, "};");
     cJSON_AddStringToObject(j, "c_line", line);
+    const discharge_stats_t *l = discharge_last();
+    if (l)
+    {
+        cJSON *o = cJSON_AddObjectToObject(j, "last");
+        cJSON_AddBoolToObject(o, "critical", l->critical);
+        cJSON_AddNumberToObject(o, "hours", l->wall_s / 360 / 10.0);
+        cJSON_AddNumberToObject(o, "playing_h", l->play_s / 360 / 10.0);
+        cJSON_AddNumberToObject(o, "idle_h", l->idle_s / 360 / 10.0);
+        cJSON_AddNumberToObject(o, "asleep_h", l->sleep_s / 360 / 10.0);
+        cJSON_AddNumberToObject(o, "units", l->units);
+        cJSON_AddNumberToObject(o, "samples", l->samples);
+    }
     return send_json(req, j);
 }
 

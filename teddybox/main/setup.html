@@ -482,9 +482,10 @@ const $=id=>document.getElementById(id);
 /* language: German if the browser prefers German, else English */
 const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'');
 const EN={
+'Letzte Entladung ({w}): {h} h, davon {p} h Abspielen, {i} h an ohne Abspielen, {s} h Schlaf':'Last discharge ({w}): {h} h, {p} h playing, {i} h on without playing, {s} h asleep','bis zur Abschaltung':'down to the shutdown','bis zum Ladegerät':'until the charger',
 'Akkukurve exportieren':'Export battery curve','Akkukurve zurücksetzen':'Reset battery curve','Basis':'base',
 'Gelernt aus {c} vollen und {p} Teil-Entladungen':'Learned from {c} complete and {p} partial discharges',
-'Für die Firmware (discharge_model.c):':'For the firmware (discharge_model.c):','Kopiert.':'Copied.','Zurückgesetzt.':'Reset.',
+'Für die Firmware (discharge_model.c):':'For the firmware (discharge_model.c):','Kopiert und als Datei gespeichert.':'Copied and saved as a file.','Als Datei gespeichert.':'Saved as a file.','Zurückgesetzt.':'Reset.',
 'Gelernte Akkukurve vergessen und wieder mit der Basiskurve anfangen (z. B. nach einem Akkutausch)?':'Forget the learned battery curve and start again from the base curve (e.g. after a new battery)?',
 'Akkukurve':'Battery curve','gelernt aus {c} vollen und {p} Teil-Entladungen':'learned from {c} complete and {p} partial discharges',
 'Standard (lernt aus der ersten Entladung von voll bis zur Abschaltung)':'default (learns from the first discharge from full down to the shutdown)',
@@ -803,9 +804,18 @@ $('bcexp').onclick=async()=>{
   try{
     const c=await (await fetch('/api/battery_curve')).json(),pct=[...Array(11).keys()].map(i=>i*10);
     const rows=pct.map((p,i)=>p+' %: '+(c.critical_mv+c.mv[i])+' mV'+(c.mv[i]!==c.base[i]?' ('+T('Basis')+' '+(c.critical_mv+c.base[i])+')':'')).join('\n');
-    const txt=T('Gelernt aus {c} vollen und {p} Teil-Entladungen',{c:c.learned,p:c.partial})+'\n\n'+rows+'\n\n'+T('Für die Firmware (discharge_model.c):')+'\n'+c.c_line+'\n\n'+JSON.stringify(c);
+    const L=c.last,last=L?'\n'+T('Letzte Entladung ({w}): {h} h, davon {p} h Abspielen, {i} h an ohne Abspielen, {s} h Schlaf',{w:T(L.critical?'bis zur Abschaltung':'bis zum Ladegerät'),h:L.hours,p:L.playing_h,i:L.idle_h,s:L.asleep_h}):'';
+    const txt=T('Gelernt aus {c} vollen und {p} Teil-Entladungen',{c:c.learned,p:c.partial})+last+'\n\n'+rows+'\n\n'+T('Für die Firmware (discharge_model.c):')+'\n'+c.c_line+'\n\n'+JSON.stringify(c);
     $('bcout').textContent=txt;$('bcout').hidden=false;
-    try{await navigator.clipboard.writeText(txt);$('bcout').textContent=T('Kopiert.')+'\n\n'+txt;}catch(e){}
+    /* the page is http: navigator.clipboard is not there, copy via a selected textarea */
+    let copied=false;
+    try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(txt);copied=true;}}catch(e){}
+    if(!copied){const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.append(ta);ta.select();
+      try{copied=document.execCommand('copy');}catch(e){}ta.remove();}
+    /* and as a file */
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));
+    a.download='teddybox-akkukurve-'+(cfg.box_id||'box')+'.txt';document.body.append(a);a.click();a.remove();
+    $('bcout').textContent=(copied?T('Kopiert und als Datei gespeichert.'):T('Als Datei gespeichert.'))+'\n\n'+txt;
   }catch(e){$('bcout').textContent=T('Keine Antwort der Box.');$('bcout').hidden=false;}
 };
 $('bcreset').onclick=async()=>{
