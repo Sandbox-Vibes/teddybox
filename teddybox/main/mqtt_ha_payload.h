@@ -27,6 +27,7 @@ typedef struct
     const char *sw_version;
     int volume_max;
     const char *config_url;  /* setup page in the home network ("http://<ip>/"), NULL or "" = none */
+    bool battery_test;       /* debug build: battery test switch; otherwise its config is removed */
 } ha_ctx_t;
 
 typedef struct

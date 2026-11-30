@@ -552,7 +552,7 @@ void settings_load_ini(void)
         {
             if (!strcmp(val, "0") || !strcmp(val, "1"))
             {
-                settings.battery_test = val[0] == '1';
+                settings.battery_test = BATTERY_TEST_BUILT && val[0] == '1';
             }
             else
             {

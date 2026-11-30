@@ -855,7 +855,11 @@ often right after a long download.
   box's own encoder; upload it to a spare tag on the setup page.
 
   **Battery test with a switchable plug** (the station on a smart plug,
-  Home Assistant): `battery_test` (setup page System, Diagnose
+  Home Assistant), **debug build only**:
+  `idf.py -D SDKCONFIG=build-debug/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build`
+  (`CONFIG_TEDDYBOX_BATTERY_TEST`; the normal build has none of it: no
+  option, no switch, a switch left in Home Assistant by a debug build is
+  removed). `battery_test` (setup page System, Diagnose
   "Akkutest-Modus", or the Home Assistant switch "Akkutest-Modus") makes the
   box check the station every 60 s while it sleeps on it; when the station
   has lost its power the box starts by itself and plays the tonie on it from

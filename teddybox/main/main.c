@@ -192,7 +192,7 @@ void ctrl_request_charge(int light, int test)
     }
     if (test >= 0)
     {
-        s->battery_test = test;
+        s->battery_test = test && BATTERY_TEST_BUILT;
     }
     /* NVS copies (known before the SD card at the next wake), board flags */
     charge_led_set_enabled(s->charge_led);

@@ -197,6 +197,16 @@ int ha_discovery(const ha_ctx_t *ctx, int idx, char *topic, size_t topic_size, c
     {
         return -1;
     }
+    if (!ctx->battery_test && !strcmp(e->object, "battery_test"))
+    {
+        /* not built in: an empty retained config removes the switch (left by a debug build) */
+        if (payload_size < 1)
+        {
+            return -1;
+        }
+        payload[0] = '\0';
+        return 0;
+    }
 
     char extra[400];
     if (format_extra(ctx, e, extra, sizeof(extra)) < 0)

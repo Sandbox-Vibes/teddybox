@@ -22,6 +22,7 @@
  *
  */
 
+#include "sdkconfig.h"
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -567,6 +568,7 @@ bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
        while charging). Do not start, sleep on (waking on the ears). */
     bool put_on_charger = cause == ESP_SLEEP_WAKEUP_EXT0 && sleep_mode == SLEEP_MODE_LINE && (line || station) && !big && !small;
     bool charger_timer = cause == ESP_SLEEP_WAKEUP_TIMER && !stay_awake_on_timer;
+#ifdef CONFIG_TEDDYBOX_BATTERY_TEST
     if (charger_timer && battery_test && sleep_mode == SLEEP_MODE_EARS && !audio_board_charger_present())
     {
         /* slept on the station, which has no power now: start */
@@ -574,6 +576,7 @@ bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
         battery_test_started = true;
         return false;
     }
+#endif
     if ((charger_timer || put_on_charger) && !must_start && charge_display &&
         (put_on_charger || audio_board_charger_present()))
     {

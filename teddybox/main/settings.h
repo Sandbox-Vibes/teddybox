@@ -18,6 +18,18 @@
 #define SETTINGS_INI_PATH "/sdcard/teddybox.ini"
 #endif
 
+/* battery test mode: only in the debug build (sdkconfig.debug) */
+#if defined(__has_include)
+#if __has_include("sdkconfig.h")
+#include "sdkconfig.h"
+#endif
+#endif
+#ifdef CONFIG_TEDDYBOX_BATTERY_TEST
+#define BATTERY_TEST_BUILT 1
+#else
+#define BATTERY_TEST_BUILT 0
+#endif
+
 typedef struct
 {
     /* language folder for system sounds (0=EN-GB, 1=DE, 2=EN-US, 3=FR) */

@@ -293,6 +293,7 @@ void mqtt_ha_init(void)
         .prefix = s->ha_discovery_prefix,
         .sw_version = sw_version,
         .volume_max = s->volume_max,
+        .battery_test = BATTERY_TEST_BUILT,
     };
 
     esp_mqtt_client_config_t cfg = {

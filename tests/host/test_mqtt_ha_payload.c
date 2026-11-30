@@ -6,6 +6,7 @@ int main(int argc, char **argv)
     ha_ctx_t ctx = {"teddybox_aabbccddeeff", "teddybox/aabbccddeeff", "homeassistant", "testver", 80};
     char topic[128], payload[1024];
     if (argc > 1 && !strcmp(argv[1], "discovery")) {
+        ctx.battery_test = 1; /* all entities, as in the debug build */
         for (int i = 0; i < ha_discovery_count(); i++) {
             int n = ha_discovery(&ctx, i, topic, sizeof topic, payload, sizeof payload);
             if (n < 0) { fprintf(stderr, "FAIL discovery %d\n", i); return 1; }
@@ -58,6 +59,17 @@ int main(int argc, char **argv)
         ha_discovery(&ctx, 0, topic, sizeof topic, payload, sizeof payload);
         ok = strstr(payload, "\"sw_version\":\"testver\",\"configuration_url\":\"http://192.168.10.42/\"}") != NULL;
         printf("%s configuration_url in the device\n", ok ? "ok  " : "FAIL"); fails += !ok;
+        /* battery test switch: only in the debug build, otherwise an empty config removes it */
+        for (int i = 0; i < ha_discovery_count(); i++) {
+            ctx.battery_test = 0;
+            int n = ha_discovery(&ctx, i, topic, sizeof topic, payload, sizeof payload);
+            if (!strstr(topic, "/battery_test/")) continue;
+            ok = n == 0 && payload[0] == 0;
+            ctx.battery_test = 1;
+            ok = ok && ha_discovery(&ctx, i, topic, sizeof topic, payload, sizeof payload) > 0 && strstr(payload, "cmd/battery_test");
+            printf("%s battery test switch only in the debug build\n", ok ? "ok  " : "FAIL"); fails += !ok;
+        }
+        ctx.battery_test = 0;
         ctx.config_url = NULL;
         return fails != 0;
     }

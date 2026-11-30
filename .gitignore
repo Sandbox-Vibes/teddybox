@@ -4,6 +4,7 @@ esp-idf
 idf-extra
 idf-extra-src
 teddybox/build
+teddybox/build-debug
 teddybox/managed_components
 # written by the component manager when it fetches jsmn, nghttp and zlib
 teddybox/dependencies.lock

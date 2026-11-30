@@ -732,7 +732,7 @@ async function load(){
     {const z=cfg.timezone||'CET-1CEST,M3.5.0,M10.5.0/3',o=$('tz');if(![...o.options].some(x=>x.value===z))o.add(new Option(T('eigene: {z}',{z}),z));o.value=z;}
     $('fcint').value=String(cfg.freshness_interval||60);
     $('fwinfo').textContent='TeddyBox '+(cfg.fw_version||'?')+' · '+(cfg.fw_slot||'?');
-    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=!!cfg.charge_led;$('battest').checked=!!cfg.battery_test;
+    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=!!cfg.charge_led;$('battest').checked=!!cfg.battery_test;$('battest').closest('label').hidden=cfg.battery_test===undefined;
     certs();renderHw();
     $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;
     if(cfg.box_id){$('bkcname').textContent='toniebox-'+cfg.box_id+'-certs.zip';$('bksize').textContent='toniebox-'+cfg.box_id+'-flash.bin';}

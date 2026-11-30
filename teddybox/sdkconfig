@@ -1110,6 +1110,13 @@ CONFIG_PARTITION_TABLE_MD5=y
 # end of Partition Table
 
 #
+# TeddyBox
+#
+# default:
+# CONFIG_TEDDYBOX_BATTERY_TEST is not set
+# end of TeddyBox
+
+#
 # Toniebox Hardware Revision
 #
 CONFIG_TONIEBOX_ESP32_V1_6_C=y

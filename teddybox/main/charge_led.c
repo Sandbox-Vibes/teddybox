@@ -88,6 +88,10 @@ void charge_led_set_enabled(bool on)
 
 bool charge_battery_test_enabled(void)
 {
+    if (!BATTERY_TEST_BUILT)
+    {
+        return false;
+    }
     nvs_handle_t h;
     uint8_t on = 0;
     if (nvs_ns(&h, NVS_READONLY))
@@ -100,6 +104,7 @@ bool charge_battery_test_enabled(void)
 
 void charge_set_battery_test(bool on)
 {
+    on = on && BATTERY_TEST_BUILT;
     if (charge_battery_test_enabled() == on)
     {
         return;

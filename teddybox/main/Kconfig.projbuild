@@ -1,0 +1,13 @@
+menu "TeddyBox"
+
+config TEDDYBOX_BATTERY_TEST
+    bool "Battery test mode (debug build)"
+    default n
+    help
+        Builds in the battery test mode: a box asleep on the charging
+        station starts by itself when the station loses its power and plays
+        the tonie from the start (automatic charge/discharge test with a
+        switchable plug). Not for everyday use. Build it with
+        idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build
+
+endmenu
