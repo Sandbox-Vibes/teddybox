@@ -7,12 +7,12 @@ done when it has passed its test** ([TESTPLAN.md](TESTPLAN.md)).
 ## Rules
 
 1. **Ideas become issues first.** Every idea is an issue with the label
-   `idee`, no code. During a freeze or test phase no idea becomes a PR.
+   `idea`, no code. During a freeze or test phase no idea becomes a PR.
 2. **At most two open feature PRs.** A new one starts only when one is
    merged or closed. Bug fixes are not limited.
 3. **One change at a time.** PRs are tested on hardware one by one (L1)
    before they are merged; a beta is only built from PRs that passed.
-4. **Every test is written down** as a test report issue (`testbericht`).
+4. **Every test is written down** as a test report issue (`test-report`).
 5. **Stable is conservative.** New behaviour comes off by default, in the
    beta first, or only in the debug build.
 
@@ -20,7 +20,7 @@ done when it has passed its test** ([TESTPLAN.md](TESTPLAN.md)).
 
 | Phase | Length | Allowed | Done when |
 |---|---|---|---|
-| Planning | 1 day | pick 1–3 `idee` issues for this cycle | the issues are labelled for the milestone |
+| Planning | 1 day | pick 1–3 `idea` issues for this cycle | the issues are labelled for the milestone |
 | Development | 1–2 weeks | the picked issues, bug fixes; max. 2 feature PRs | each PR passed L0 and L1 (labels `needs-test` → `tested`) |
 | Feature freeze + beta | – | bug fixes only | `vX.Y.0-beta.N` published as a pre-release |
 | Test phase | at least 1 week | bug fixes only (each one → new beta) | full plan T01–T15 passed, at least one test report on the release build, no open `release-blocker` |
@@ -48,12 +48,13 @@ reports.
 
 | Label | Meaning |
 |---|---|
-| `idee` | idea, parked until a cycle picks it |
+| `idea` | idea, parked until a cycle picks it |
 | `needs-test` | PR passed L0, waits for the hardware test (L1) |
 | `tested` | PR passed L1, report linked |
-| `testbericht` | test report |
+| `test-report` | test report |
 | `release-blocker` | must be fixed before the next release |
 | `debug-tool` | only for diagnosis / the debug build |
+| `unconfirmed` | bug reported, not reproduced yet |
 
 ## Testers
 

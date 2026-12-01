@@ -18,7 +18,7 @@ Stable releases have gone through a full test cycle on real hardware
 ([docs/TESTPLAN.md](docs/TESTPLAN.md)); betas are marked as pre-releases and
 are for testers. How ideas, PRs, betas and releases follow each other:
 [docs/RELEASE.md](docs/RELEASE.md). Ideas and test reports are welcome as
-issues (templates "Idee / Idea", "Testbericht / Test report").
+issues (templates "Idea", "Test report").
 
 ## TeddyBox compared with the original firmware
 

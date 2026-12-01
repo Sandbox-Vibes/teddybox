@@ -3,7 +3,7 @@
 **Rule: a change is done when it has passed its test on real hardware, not
 when the code builds or the PR is merged.** Every release candidate goes
 through the same tests below; the results are written down as a test report
-(issue template "Testbericht / Test report").
+(issue template "Test report").
 
 ## Test levels
 
@@ -62,7 +62,7 @@ from what was noticed; for details use the debug build's SD log afterwards.
 
 ## Test report
 
-Use the issue template **"Testbericht / Test report"**. It asks for:
+Use the issue template **"Test report"**. It asks for:
 firmware version and build (release/debug), hardware revision (setup page,
 System, Hardware), test level and PR(s), tests done, run time and restarts
 with reasons, minimum free heap, WiFi drops, NFC errors, problems found,

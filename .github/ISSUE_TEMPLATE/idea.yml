@@ -1,0 +1,32 @@
+name: Idea
+description: Park an idea. It is picked at the start of a release cycle, not built right away (docs/RELEASE.md).
+title: "[Idea] "
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: Ideas are collected here and picked at the start of a cycle, not built right away.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is missing or annoying today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options: [Battery / charging / sleep, NFC, Audio / playback, WiFi / teddyCloud, Home Assistant, Setup page, Installation / update, Other]
+  - type: textarea
+    id: test
+    attributes:
+      label: How would it be tested?
+      description: Optional, helps picking it.
