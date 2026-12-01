@@ -75,8 +75,16 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 - **Language and battery thresholds from the original settings**
   (NVS `TB_SETTINGS`: `LANG_ID`/`FAC_LANG_ID`, `BAT_CRITICAL`, `BAT_LOW_LEVEL_D/U`)
 - **Battery monitoring** (GPIO9, 100k/33k divider) and charger detection
-  (GPIO8, 100k/100k): warning sound when low (never interrupts a story),
-  announcement and power off when critical
+  (GPIO8, 100k/100k), on the measured (loaded) voltage, read every 2 s and
+  smoothed:
+  - **low** below `BAT_LOW_LEVEL_D` (3.67 V) for 60 s: warning sound, once
+    per discharge, as soon as no story plays; ok again above
+    `BAT_LOW_LEVEL_U` (3.70 V)
+  - **critical** below `BAT_CRITICAL` (3.60 V) for 30 s: announcement, then
+    the box switches off
+  - never while on the charger. The confirmation times keep the short dip
+    when a tonie starts (amplifier, WiFi, download; ~100 mV for half a
+    minute) from counting as low
 - Content download from teddyCloud (`/v2/content`, resume via `Range`),
   tag password read from the tag and sent as `Authorization: BD <hex>`;
   playback starts after a few blocks while the rest downloads
