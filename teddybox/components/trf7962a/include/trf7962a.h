@@ -19,6 +19,7 @@ extern "C"
         int ss_gpio;
         QueueHandle_t irq_received;
         uint8_t irq_status;
+        bool heard; /* the last exchange got an answer, even a broken one (collision, CRC, framing) */
     };
 
     enum ISO15693_RESULT
@@ -144,6 +145,9 @@ void trf7962a_init_regs(trf7962a_t ctx);
 void trf7962a_isr(void *ctx_in);
 esp_err_t trf7962a_xmit(trf7962a_t ctx, uint8_t *tx_data, uint8_t tx_length, uint8_t *data_data, uint8_t *rx_length);
 void trf7962a_field(trf7962a_t ctx, bool enabled);
+/* true if a tag answered in the last trf7962a_xmit, also when the answer was
+   unusable (two tags at once collide); false on silence (no response) */
+bool trf7962a_heard(trf7962a_t ctx);
 
 #ifdef __cplusplus
 }

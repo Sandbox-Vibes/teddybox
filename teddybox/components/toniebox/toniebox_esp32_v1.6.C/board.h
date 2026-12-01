@@ -66,6 +66,12 @@ audio_board_handle_t audio_board_init(void);
    answered; otherwise the failed parts are named in "failed" */
 bool audio_board_selftest(char *failed, size_t size);
 
+/* "LIS3DH", or the unsupported part found instead ("MMA8451", "LIS3DH at 0x18", "none") */
+const char *audio_board_accel_part(void);
+
+/* what works on this board, for the setup page */
+void audio_board_hw_status(bool *sd, bool *dac, bool *accel, bool *nfc);
+
 /**
  * @brief Initialize codec chip
  *
