@@ -51,6 +51,7 @@
 #include "control.h"
 #include "rtnl.h"
 #include "crashlog.h"
+#include "sdlog.h"
 #include "sleep_timer.h"
 #include "mqtt_ha.h"
 #include "tc_remote.h"
@@ -457,6 +458,7 @@ static void apply_board_settings(void)
 
 void app_main(void)
 {
+    sdlog_init(); /* debug build: the log also to the SD card */
     /* a timer wake is the charger check or the nightly update; everything
        else than a due update goes straight back to sleep */
     maint_clock_wake();
@@ -583,6 +585,7 @@ void app_main(void)
     /* first boot: no settings file yet */
     bool setup_mode = setup_requested || !settings_ini_exists();
     settings_load_ini();
+    sdlog_start();
     /* 28 Nov: LED brightness, EQ and lowest step were set before the SD
        card was mounted and stayed at their defaults after every restart */
     apply_board_settings();
@@ -1058,6 +1061,7 @@ shutdown:
     maint_clock_sleep();
     ledman_change("poweroff");
     settings_save_now();
+    sdlog_stop();
     audio_board_sdcard_unmount();
     rtc_checksum_update();
 

@@ -438,6 +438,13 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <div class="g2"><button type="button" class="sec" id="crcopy">Kopieren</button><button type="button" class="sec" id="crdel">Protokoll löschen</button></div>
 </section>
 
+<section id="sdlog" hidden>
+<div class="hd"><h2 class="rd">Log auf der SD-Karte</h2><span class="badge" id="lgbadge">…</span></div>
+<p class="hint">Debug-Build: Die Box schreibt ihr ganzes Log (wie am seriellen Anschluss) nach tb_log.txt auf der SD-Karte, ab 4 MB weiter in eine zweite Datei. Kann Namen von WLAN und Tonies enthalten – vor dem Weitergeben ansehen.</p>
+<p class="status" id="lgstatus"></p>
+<div class="g2"><a class="sec" style="text-decoration:none" id="lgdl" href="/api/log" download="teddybox_log.txt">Herunterladen</a><button type="button" class="sec" id="lgdel">Log löschen</button></div>
+</section>
+
 <section>
 <div class="hd"><h2 class="rd">Original-Firmware für teddyCloud</h2><span class="badge" id="opbadge">…</span></div>
 <p class="hint">Wie der ESP32-Patch von teddyCloud: Die CA von teddyCloud kommt in den Flash, und die Original-Firmware bekommt die teddyCloud-Adresse statt der Boxine-Server. Nur nötig, wenn du auch die Original-Firmware mit teddyCloud nutzen willst; TeddyBox selbst braucht das nicht. Die Original-CA von Boxine wird vorher auf die SD-Karte gesichert.</p>
@@ -484,6 +491,9 @@ const $=id=>document.getElementById(id);
 /* language: German if the browser prefers German, else English */
 const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'');
 const EN={
+'Log auf der SD-Karte':'Log on the SD card','Herunterladen':'Download','Log löschen':'Delete log','Log auf der SD-Karte löschen?':'Delete the log on the SD card?',
+'Wird nicht geschrieben (keine SD-Karte?).':'Not being written (no SD card?).',
+'Debug-Build: Die Box schreibt ihr ganzes Log (wie am seriellen Anschluss) nach tb_log.txt auf der SD-Karte, ab 4 MB weiter in eine zweite Datei. Kann Namen von WLAN und Tonies enthalten – vor dem Weitergeben ansehen.':'Debug build: the box writes its whole log (as on the serial port) to tb_log.txt on the SD card, from 4 MB on into a second file. May contain WiFi and tonie names: look at it before passing it on.',
 'Akkutest-Modus':'Battery test mode',
 'Für einen automatischen Akkutest mit schaltbarer Steckdose an der Ladestation (README): verliert die Station den Strom, startet die Box von selbst und spielt den aufgelegten Tonie von vorn.':'For an automatic battery test with a switchable plug on the charging station (README): when the station loses power the box starts by itself and plays the tonie on it from the start.',
 'Letzte Entladung ({w}): {h} h, davon {p} h Abspielen, {i} h an ohne Abspielen, {s} h Schlaf':'Last discharge ({w}): {h} h, {p} h playing, {i} h on without playing, {s} h asleep','bis zur Abschaltung':'down to the shutdown','bis zum Ladegerät':'until the charger',
@@ -1201,6 +1211,18 @@ $('crcopy').onclick=async()=>{
 };
 $('crdel').onclick=async()=>{if(!confirm(T('Absturzprotokoll löschen?')))return;
   try{await fetch('/api/crashlog/delete',{method:'POST'});}catch(e){}crLoad();};
+/* log on the SD card (debug build only: otherwise /api/log/info is not there) */
+async function lgLoad(){
+  try{const r=await fetch('/api/log/info');if(!r.ok)return;const j=await r.json();
+    $('sdlog').hidden=false;
+    $('lgbadge').textContent=j.size>=1048576?(j.size/1048576).toFixed(1)+' MB':Math.ceil(j.size/1024)+' KB';
+    $('lgbadge').className='badge '+(j.writing?'good':'warn');
+    setStatus($('lgstatus'),j.writing?'':T('Wird nicht geschrieben (keine SD-Karte?).'),j.writing?'':'err');}
+  catch(e){}
+}
+$('lgdel').onclick=async()=>{if(!confirm(T('Log auf der SD-Karte löschen?')))return;
+  try{await fetch('/api/log/delete',{method:'POST'});}catch(e){}lgLoad();};
+lgLoad();
 showTab(location.hash.slice(1));
 window.addEventListener("hashchange",()=>showTab(location.hash.slice(1)));
 load();

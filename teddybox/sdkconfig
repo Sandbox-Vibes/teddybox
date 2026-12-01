@@ -1114,6 +1114,8 @@ CONFIG_PARTITION_TABLE_MD5=y
 #
 # default:
 # CONFIG_TEDDYBOX_BATTERY_TEST is not set
+# default:
+# CONFIG_TEDDYBOX_SD_LOG is not set
 # end of TeddyBox
 
 #
