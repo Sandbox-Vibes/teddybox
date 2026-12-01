@@ -1,0 +1,100 @@
+name: Testbericht / Test report
+description: Ergebnis eines Tests nach docs/TESTPLAN.md. / Result of a test following docs/TESTPLAN.md.
+title: "[Test] "
+labels: [testbericht]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Firmware-Version und Build
+      description: z. B. v0.8.0-beta.1, Release-Build / e.g. v0.8.0-beta.1, release build
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build
+      options: [Release-Build, Debug-Build]
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      description: Setup-Seite → System → Hardware (Board-Revision, Beschleunigungssensor, SD-Karte)
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: Teststufe / Test level
+      options: [L1 PR-Test, L2 Release-Kandidat (Beta)]
+    validations:
+      required: true
+  - type: input
+    id: prs
+    attributes:
+      label: PR(s)
+      description: Bei L1 die getesteten PRs, z. B. #68 / for L1 the PRs tested
+  - type: checkboxes
+    id: tests
+    attributes:
+      label: Durchgeführte Tests / Tests done
+      options:
+        - label: S1–S6 Smoke-Test
+        - label: T01 Installation
+        - label: T02 Original-Firmware hin und zurück
+        - label: T03 Update
+        - label: T04 Unterbrochenes Update
+        - label: T05 NFC
+        - label: T06 Wiedergabe
+        - label: T07 Download
+        - label: T08 Schlaf
+        - label: T09 Laden
+        - label: T10 Akku leer
+        - label: T11 WLAN
+        - label: T12 Home Assistant
+        - label: T13 Setup-Seite
+        - label: T14 Absturzprotokoll
+        - label: T15 72-h-Lauf (Release-Build)
+  - type: input
+    id: runtime
+    attributes:
+      label: Laufzeit / Run time
+      description: z. B. 74 h, davon 9 h Wiedergabe
+  - type: input
+    id: restarts
+    attributes:
+      label: Neustarts und Gründe / Restarts and reasons
+      description: Home Assistant „Reset reason“ / Startzeit; „keine“ wenn keine
+  - type: input
+    id: heap
+    attributes:
+      label: Minimaler freier Heap / Minimum free heap
+      description: Home Assistant Diagnose (KB), am Anfang und am Ende
+  - type: input
+    id: wifi
+    attributes:
+      label: WLAN-Abbrüche / WiFi drops
+      description: Lücken in der Verfügbarkeit in Home Assistant
+  - type: input
+    id: nfc
+    attributes:
+      label: NFC-Fehler / NFC errors
+      description: nicht oder falsch erkannte Tonies
+  - type: textarea
+    id: problems
+    attributes:
+      label: Gefundene Probleme / Problems found
+      description: Mit Link auf die Bug-Issues / with links to the bug issues
+  - type: textarea
+    id: limits
+    attributes:
+      label: Bekannte Einschränkungen / Known limitations
+  - type: dropdown
+    id: verdict
+    attributes:
+      label: Ergebnis / Verdict
+      options: [bestanden · passed, teilweise · partly, nicht bestanden · failed]
+    validations:
+      required: true

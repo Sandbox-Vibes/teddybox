@@ -1,0 +1,34 @@
+name: Idee / Idea
+description: Eine Idee parken – sie wird erst in einem späteren Zyklus umgesetzt (docs/RELEASE.md). / Park an idea for a later cycle.
+title: "[Idee] "
+labels: [idee]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideen werden hier gesammelt und zu Beginn eines Zyklus ausgewählt – nicht sofort umgesetzt.
+        Ideas are collected here and picked at the start of a cycle, not built right away.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Anlass
+      description: Was fehlt oder stört heute? / What is missing or annoying today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idee / Idea
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Bereich / Area
+      multiple: true
+      options: [Akku/Laden/Schlaf · power/sleep, NFC, Audio/Wiedergabe · playback, WLAN/teddyCloud · network, Home Assistant, Setup-Seite · setup page, Installation/Update, Sonstiges · other]
+  - type: textarea
+    id: test
+    attributes:
+      label: Wie würde man es testen? / How would it be tested?
+      description: Optional, hilft bei der Auswahl. / Optional, helps picking it.

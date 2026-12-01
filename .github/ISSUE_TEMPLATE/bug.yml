@@ -1,0 +1,41 @@
+name: Fehler / Bug
+description: Etwas funktioniert nicht wie dokumentiert. / Something does not work as documented.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Firmware-Version
+      description: Setup-Seite → System → Firmware (z. B. v0.7.5 oder v0.8.0-beta.1, Release- oder Debug-Build)
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      description: Setup-Seite → System → Hardware (Board, Beschleunigungssensor, SD-Karte)
+  - type: textarea
+    id: what
+    attributes:
+      label: Was ist passiert? / What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Was wurde erwartet? / What was expected?
+  - type: textarea
+    id: steps
+    attributes:
+      label: Schritte zum Nachstellen / Steps to reproduce
+  - type: dropdown
+    id: often
+    attributes:
+      label: Wie oft? / How often?
+      options: [einmal · once, manchmal · sometimes, immer · always]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Absturzprotokoll (System), Debug-Build-Log oder serielles Log. Vorher durchsehen – kann WLAN- und Tonie-Namen enthalten. / Crash log, debug build log or serial log; check for private names first.
+      render: text
