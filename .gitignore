@@ -22,3 +22,4 @@ tests/host/test_*
 __pycache__/
 tests/host/dac_sim/test_dac
 tests/host/nfc_sim/sim
+tests/host/nfc_sim/sim2
