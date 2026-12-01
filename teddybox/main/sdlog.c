@@ -18,9 +18,9 @@
 #define LOG_FILE "/sdcard/tb_log.txt"
 #define LOG_OLD "/sdcard/tb_log.old.txt"
 #define LOG_MAX (4L * 1024 * 1024)
-#define RING_SIZE 6144
+#define RING_SIZE 4608
 #define CHUNK 1024
-#define FLUSH_MS 2000
+#define FLUSH_MS 5000
 #define STAMP_S 60 /* a line with the clock time at most once a minute */
 
 static char ring[RING_SIZE];
@@ -219,7 +219,7 @@ void sdlog_start(void)
     xSemaphoreGive(lock);
     writing = true;
     stopped = false;
-    if (xTaskCreate(writer_task, "sdlog", 3584, NULL, 1, &writer) != pdPASS)
+    if (xTaskCreate(writer_task, "sdlog", 5120, NULL, 1, &writer) != pdPASS)
     {
         writing = false;
         return;

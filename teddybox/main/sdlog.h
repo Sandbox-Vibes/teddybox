@@ -7,7 +7,7 @@
  * Debug build (CONFIG_TEDDYBOX_SD_LOG): the whole log (what the serial port
  * shows) also goes to the SD card, so no serial adapter is needed. The log
  * calls copy their lines into a small RAM ring; a low priority task appends
- * it to /sdcard/tb_log.txt every 2 s (and before power off / restart). At
+ * it to /sdcard/tb_log.txt every 5 s (and before power off / restart). At
  * 4 MB the file becomes tb_log.old.txt. The setup page (System) downloads
  * both and deletes them. Without the option all of this is left out.
  */

@@ -884,11 +884,12 @@ builds a firmware with the options of `sdkconfig.debug` (menu "TeddyBox" in
 
 - `CONFIG_TEDDYBOX_SD_LOG`: the whole log (what the serial port shows) also
   goes to `tb_log.txt` on the SD card, so no serial adapter is needed. Lines
-  are collected in a 6 KB RAM buffer and appended every 2 s by a low
-  priority task, before power off and on a restart too (a crash loses the
-  last 2 s, the crash dump has the rest); a line with the clock time once a
-  minute. At 4 MB the file becomes `tb_log.old.txt`. Setup page, System:
-  size, download (both files), delete. About 11 KB RAM.
+  are collected in a 4.5 KB RAM buffer and appended every 5 s by a low
+  priority task (5 KB stack: FATFS and the SD driver need about 3.5 KB), before
+  power off and on a restart too (a crash loses the last seconds, the crash
+  dump has the rest); a line with the clock time once a minute. At 4 MB the
+  file becomes `tb_log.old.txt`. Setup page, System: size, download (both
+  files), delete. About 11 KB RAM.
 - `CONFIG_TEDDYBOX_BATTERY_TEST`: battery test mode, see "Power".
 
 ## Crash dumps
