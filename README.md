@@ -63,6 +63,11 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
   (self-made tonies; content by UID from teddyCloud or uploaded). NFC
   stickers and cards after ISO 14443 (NTAG, MIFARE) cannot be read by the
   chip.
+- Two tags at once (a second tonie next to the playing one, a tag lying next
+  to the box; their answers collide): the playing tonie keeps playing. A tag
+  that was there together with it starts only after it was taken off once,
+  so a tag lying next to the box never starts by itself; a tonie swapped for
+  another one starts right away as before (`tests/host/nfc_sim`, `sim2`).
 - Ears for volume, headphone detection, LEDs, accelerometer (slap and tilt
   for chapters)
 - **WiFi from the original firmware**: networks stored by the Tonies app
