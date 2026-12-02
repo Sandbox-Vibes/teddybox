@@ -29,6 +29,31 @@ int main(void)
     step(true, 3680, 30);  expect("playing, battery drains 20 mV", 3740);
     charging = true;  step(true, 4600, 5);  expect("charging -> unknown", 0);
     charging = false; filt = 0; step(true, 4040, 30); expect("after the charger, playing: old sag used", 4100);
+
+    /* state with confirmation, readings every 2 s through the same IIR filter */
+    charging = false;
+    const settings_t *st = settings_get();
+    battery_state_t bs = BATTERY_UNKNOWN;
+    uint32_t f = 0;
+#define FEED(mv, secs) for (int i_ = 0; i_ < (secs) / 2; i_++) { f = f ? (f * 3 + (mv)) / 4 : (mv); bs = classify(bs, f, charging, st); }
+#define STATE(what, want) do { int ok_ = bs == (want); fails += !ok_; printf("%s %-50s %s\n", ok_ ? "ok  " : "FAIL", what, battery_state_name(bs)); } while (0)
+    /* the box from the report: 3.75 V idle, 3.65 V for ~25 s when a tonie
+       starts (download, WiFi, amplifier), then 3.72 V for an hour */
+    FEED(3750, 60); STATE("idle at 3.75 V", BATTERY_OK);
+    FEED(3650, 26); STATE("start of a tonie: 26 s at 3.65 V", BATTERY_OK);
+    FEED(3720, 3600); STATE("an hour at 3.72 V", BATTERY_OK);
+    /* a really low battery: below 3.67 V for minutes */
+    FEED(3650, 50); STATE("50 s at 3.65 V: not yet", BATTERY_OK);
+    FEED(3650, 30); STATE("80 s at 3.65 V: low", BATTERY_LOW);
+    FEED(3690, 600); STATE("idle, recovers to 3.69 V: still low (hysteresis)", BATTERY_LOW);
+    FEED(3720, 30); STATE("above 3.70 V: ok again", BATTERY_OK);
+    /* critical: a short dip does not shut down, a lasting one does */
+    FEED(3550, 12); STATE("12 s at 3.55 V: no shutdown", BATTERY_OK);
+    FEED(3650, 20);
+    FEED(3550, 40); STATE("40 s at 3.55 V: critical", BATTERY_CRITICAL);
+    FEED(3650, 20); STATE("stays critical below the upper threshold", BATTERY_CRITICAL);
+    charging = true; FEED(4600, 4); STATE("charger: ok", BATTERY_OK);
+    charging = false; f = 0; FEED(2000, 10); STATE("implausible reading: unknown", BATTERY_UNKNOWN);
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails;
 }
