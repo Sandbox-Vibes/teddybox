@@ -13,6 +13,34 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 > **Unofficial project.** TeddyBox is not affiliated with, endorsed or
 > supported by tonies GmbH (formerly Boxine GmbH). See "Disclaimer" below.
 
+## Which Toniebox do I have?
+
+TeddyBox runs **only on the ESP32 based Toniebox** (the fourth generation,
+ESP32-S3). The older boxes use a Texas Instruments chip and can not run it.
+Check before you buy or open a box:
+
+1. **MAC address.** Newer boxes have it printed on the box; once a box is
+   on your WiFi it also shows in your router (and in teddyCloud). Look up its
+   first half (e.g. on
+   [macvendors.com](https://macvendors.com/)):
+   - **Espressif** → ESP32 box: TeddyBox works.
+   - **Texas Instruments** → CC3200 or CC3235 box: not supported.
+   - **No MAC printed** → most likely an old CC3200 box (the first boxes
+     had none).
+2. **Packaging / place of production:** boxes made in China (from about
+   2024) are likely ESP32 based. Only a hint: tonies still builds boxes with
+   the older chips and reuses older boards, so a new box can have an old chip.
+
+| Chip | Generation | Firmware options |
+|---|---|---|
+| ESP32-S3 | v4 | **TeddyBox**, or the original firmware with teddyCloud |
+| CC3235 (TI) | v3 | original firmware with teddyCloud; no custom firmware |
+| CC3200 (TI) | v1/v2 | [HackieboxNG bootloader](https://tonies-wiki.revvox.de/docs/custom-firmware/cc3200/hackieboxng-bl/) and the [Hackiebox custom firmware](https://tonies-wiki.revvox.de/docs/custom-firmware/cc3200/hackiebox-cfw) (proof of concept), or the original firmware with teddyCloud |
+
+teddyCloud itself works with all three; see the
+[Toniebox hacking wiki](https://tonies-wiki.revvox.de/docs/faq/) for how to
+identify a box and the setup guides for each chip.
+
 > [!WARNING]
 > **Back up the whole flash before the first install** (`esptool.py read_flash
 > 0x0 0x800000 backup.bin`, or step 2 of the browser installer, see "Install").
@@ -63,6 +91,11 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
   (self-made tonies; content by UID from teddyCloud or uploaded). NFC
   stickers and cards after ISO 14443 (NTAG, MIFARE) cannot be read by the
   chip.
+- Two tags at once (a second tonie next to the playing one, a tag lying next
+  to the box; their answers collide): the playing tonie keeps playing. A tag
+  that was there together with it starts only after it was taken off once,
+  so a tag lying next to the box never starts by itself; a tonie swapped for
+  another one starts right away as before (`tests/host/nfc_sim`, `sim2`).
 - Ears for volume, headphone detection, LEDs, accelerometer (slap and tilt
   for chapters)
 - **WiFi from the original firmware**: networks stored by the Tonies app
@@ -75,8 +108,16 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 - **Language and battery thresholds from the original settings**
   (NVS `TB_SETTINGS`: `LANG_ID`/`FAC_LANG_ID`, `BAT_CRITICAL`, `BAT_LOW_LEVEL_D/U`)
 - **Battery monitoring** (GPIO9, 100k/33k divider) and charger detection
-  (GPIO8, 100k/100k): warning sound when low (never interrupts a story),
-  announcement and power off when critical
+  (GPIO8, 100k/100k), on the measured (loaded) voltage, read every 2 s and
+  smoothed:
+  - **low** below `BAT_LOW_LEVEL_D` (3.67 V) for 60 s: warning sound, once
+    per discharge, as soon as no story plays; ok again above
+    `BAT_LOW_LEVEL_U` (3.70 V)
+  - **critical** below `BAT_CRITICAL` (3.60 V) for 30 s: announcement, then
+    the box switches off
+  - never while on the charger. The confirmation times keep the short dip
+    when a tonie starts (amplifier, WiFi, download; ~100 mV for half a
+    minute) from counting as low
 - **Charging light while switched off** (`charge_led`, setup page Box →
   "Ladeanzeige", on by default): on the charging station the LED pulses
   dimmed orange; dimmed green once the learned time for a full charge has

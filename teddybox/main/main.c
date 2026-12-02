@@ -982,8 +982,10 @@ void app_main(void)
             pb_play_default(CONTENT_DEFAULT_LOW_BATTERY_WARN);
             low_battery_warned = true;
         }
-        else if (bat == BATTERY_OK)
+        else if (battery_is_charging())
         {
+            /* warn once per discharge: a reading just above the upper
+               threshold (hysteresis) does not count as recharged */
             low_battery_warned = false;
         }
 

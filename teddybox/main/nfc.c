@@ -103,9 +103,22 @@ void nfc_log_dump(const char *title, uint8_t *data, uint8_t length)
     ESP_LOGD(TAG, "%s: %s", title, dump_buf);
 }
 
+static bool nfc_heard_any; /* an exchange since the flags were cleared got any answer */
+static bool nfc_noise;     /* ... got an unusable answer: two tags at once (or interference) */
+
+/* one exchange; notes whether anything answered */
+static esp_err_t nfc_xmit(trf7962a_t trf, uint8_t *tx, uint8_t txl)
+{
+    esp_err_t err = trf7962a_xmit(trf, tx, txl, received_data, &received_length);
+    bool heard = err == ESP_OK || trf7962a_heard(trf);
+    nfc_heard_any = nfc_heard_any || heard;
+    nfc_noise = nfc_noise || (err != ESP_OK && heard);
+    return err;
+}
+
 esp_err_t nfc_get_rand(trf7962a_t trf, uint8_t *rand)
 {
-    if (trf7962a_xmit(trf, slix_get_rand, sizeof(slix_get_rand), received_data, &received_length) != ESP_OK)
+    if (nfc_xmit(trf, slix_get_rand, sizeof(slix_get_rand)) != ESP_OK)
     {
         return ESP_FAIL;
     }
@@ -197,6 +210,27 @@ static void nfc_stop()
 static int nfc_unlock_pass = -1; /* index into passes[], -1: tag needs no password */
 static int nfc_search_failures = 0;
 
+/* A second tag next to the playing tonie (another tonie, a tag lying beside
+   the box; #82): both answer at once and the answers collide. That keeps the
+   tonie playing, and a tag that was there together with it may only start
+   after the reader saw nothing at all once (taken off and put back), so a
+   tag lying next to the box never starts by itself. A tonie swapped for
+   another one (never there at the same time) starts as before. */
+static bool nfc_together;      /* another tag was there at the same time as the current one */
+static int nfc_odd;            /* checks in a row with collisions / another UID next to the current one */
+static bool nfc_other_pending; /* another UID read since the current one was last seen */
+static uint8_t nfc_other_uid[8]; /* ... which one */
+static bool nfc_gap;           /* silence since the current one was last seen */
+static bool nfc_blocked;       /* no new tag until the reader saw nothing */
+
+typedef enum
+{
+    CHECK_SEEN,  /* the current tag answered */
+    CHECK_OTHER, /* only another tag answered */
+    CHECK_NOISE, /* answers, but unreadable: two tags at once (or interference) */
+    CHECK_NONE,  /* silence */
+} nfc_check_t;
+
 static void nfc_field_on(trf7962a_t trf)
 {
     trf7962a_field(trf, true);
@@ -212,13 +246,14 @@ static void nfc_field_off(trf7962a_t trf)
 /* INVENTORY, true if exactly one tag answered; UID in received_data[2..9] */
 static bool nfc_inventory(trf7962a_t trf)
 {
-    if (trf7962a_xmit(trf, slix_get_inventory, sizeof(slix_get_inventory), received_data, &received_length) != ESP_OK)
+    if (nfc_xmit(trf, slix_get_inventory, sizeof(slix_get_inventory)) != ESP_OK)
     {
         return false;
     }
     nfc_log_dump("INVENTORY", received_data, received_length);
     if (received_length != 12 || received_data[0] != 0)
     {
+        nfc_noise = true;
         return false;
     }
     /* every ISO 15693 UID starts with E0 (sent LSB first, so it is the last
@@ -228,6 +263,7 @@ static bool nfc_inventory(trf7962a_t trf)
     if (received_data[9] != 0xE0)
     {
         ESP_LOGW(TAG, "Inventory answer with an invalid UID ignored");
+        nfc_noise = true;
         return false;
     }
     return true;
@@ -246,7 +282,7 @@ static bool nfc_unlock(trf7962a_t trf, int pass)
     slix_set_pass[6] = (passes[pass] >> 16) ^ rand[0];
     slix_set_pass[7] = (passes[pass] >> 24) ^ rand[1];
     nfc_log_dump("SET PASS", slix_set_pass, sizeof(slix_set_pass));
-    if (trf7962a_xmit(trf, slix_set_pass, sizeof(slix_set_pass), received_data, &received_length) != ESP_OK)
+    if (nfc_xmit(trf, slix_set_pass, sizeof(slix_set_pass)) != ESP_OK)
     {
         return false;
     }
@@ -262,6 +298,8 @@ static void nfc_new_tag(trf7962a_t trf, const char *what)
     memset(nfc_current_token, 0, sizeof(nfc_current_token));
     nfc_valid = true;
     taskEXIT_CRITICAL(&nfc_lock);
+    nfc_together = nfc_other_pending = nfc_gap = false;
+    nfc_odd = 0;
     ESP_LOGI(TAG, "Tag %s: %llX", what, nfc_get_current_uid());
     /* before the playback starts, teddyCloud expects the tag first */
     rtnl_tag(nfc_get_current_uid(), true);
@@ -292,18 +330,120 @@ void nfc_mainthread(void *arg)
         case STATE_TAG:
         {
             nfc_field_on(trf);
-            bool present = nfc_inventory(trf);
-            if (!present && nfc_unlock_pass >= 0)
+            nfc_heard_any = nfc_noise = false;
+            bool read = nfc_inventory(trf);
+            bool seen = read && nfc_valid && !memcmp(nfc_current_uid_rev, &received_data[2], 8);
+            bool other = read && !seen;
+            uint8_t other_uid[8];
+            if (other)
             {
-                /* back in privacy mode after the field was off */
-                present = nfc_unlock(trf, nfc_unlock_pass) && nfc_inventory(trf);
+                memcpy(other_uid, &received_data[2], 8);
+            }
+            if (!seen && nfc_unlock_pass >= 0 && !(other && !nfc_valid))
+            {
+                /* back in privacy mode after the field was off (also when a
+                   tag without privacy mode next to it answered first) */
+                bool again = nfc_unlock(trf, nfc_unlock_pass) && nfc_inventory(trf);
+                if (again && nfc_valid && !memcmp(nfc_current_uid_rev, &received_data[2], 8))
+                {
+                    seen = true;
+                }
+                else if (again && !other)
+                {
+                    other = true;
+                    memcpy(other_uid, &received_data[2], 8);
+                }
             }
 
-            if (!present)
+            if (!nfc_valid)
             {
-                nfc_field_off(trf);
+                /* found by the search */
+                if (!other)
+                {
+                    nfc_field_off(trf);
+                    state = STATE_SEARCHING;
+                    break;
+                }
+                if (nfc_blocked)
+                {
+                    /* was there together with the last tonie: not before it was taken off once */
+                    nfc_field_off(trf);
+                    state = STATE_SEARCHING;
+                    vTaskDelay(pdMS_TO_TICKS(NFC_SEARCH_INTERVAL_MS));
+                    break;
+                }
+                memcpy(&received_data[2], other_uid, 8);
+                nfc_retry = 0;
+                nfc_new_tag(trf, "entered");
+                vTaskDelay(pdMS_TO_TICKS(NFC_TAG_CHECK_INTERVAL_MS));
+                break;
+            }
+
+            nfc_check_t check = seen ? CHECK_SEEN : nfc_noise ? CHECK_NOISE : other ? CHECK_OTHER : CHECK_NONE;
+            bool silent = !nfc_heard_any;
+            nfc_field_off(trf);
+            switch (check)
+            {
+            case CHECK_SEEN:
+                /* another UID in between and the current one again: both are there.
+                   Twice in a row (a single disturbed answer does not count) */
+                nfc_odd = nfc_other_pending ? nfc_odd + 1 : 0;
+                nfc_together = nfc_together || nfc_odd >= 2;
+                nfc_other_pending = nfc_gap = false;
+                nfc_retry = 0;
+                break;
+            case CHECK_NOISE:
+                /* two tags at once: the current one is (most likely) still there */
+                if (++nfc_odd >= 2 && !nfc_together)
+                {
+                    ESP_LOGW(TAG, "Answers collide: another tag next to the tonie, it keeps playing");
+                    nfc_together = true;
+                }
+                nfc_retry = 0;
+                break;
+            case CHECK_OTHER:
+                if (nfc_other_pending && !nfc_together && !memcmp(nfc_other_uid, other_uid, 8))
+                {
+                    /* the same other tag twice and never together with the current
+                       one: swapped, start it right away (a single disturbed
+                       answer does not count) */
+                    nfc_field_on(trf);
+                    bool plain = nfc_inventory(trf) && !memcmp(other_uid, &received_data[2], 8);
+                    if (plain || (nfc_unlock_pass >= 0 && nfc_unlock(trf, nfc_unlock_pass) && nfc_inventory(trf) &&
+                                  !memcmp(other_uid, &received_data[2], 8)))
+                    {
+                        if (plain)
+                        {
+                            nfc_unlock_pass = -1; /* no privacy mode */
+                        }
+                        nfc_retry = 0;
+                        nfc_new_tag(trf, "changed");
+                        vTaskDelay(pdMS_TO_TICKS(NFC_TAG_CHECK_INTERVAL_MS));
+                        continue;
+                    }
+                    nfc_field_off(trf);
+                }
+                else if (!nfc_other_pending)
+                {
+                    ESP_LOGW(TAG, "Another tag read (...%02X%02X), the current one is not seen", other_uid[1], other_uid[0]);
+                }
+                memcpy(nfc_other_uid, other_uid, 8);
+                nfc_other_pending = true;
+                break;
+            case CHECK_NONE:
+                nfc_gap = nfc_gap || silent;
+                break;
+            }
+            if (check == CHECK_OTHER || check == CHECK_NONE)
+            {
                 if (nfc_retry++ > NFC_RETRIES)
                 {
+                    /* gone; a tag that was there together with it waits for a gap */
+                    nfc_blocked = nfc_together && !nfc_gap;
+                    if (nfc_blocked)
+                    {
+                        ESP_LOGI(TAG, "The other tag starts only after it was taken off");
+                    }
                     state = STATE_SEARCHING;
                 }
                 else
@@ -312,32 +452,6 @@ void nfc_mainthread(void *arg)
                     vTaskDelay(pdMS_TO_TICKS(NFC_RETRY_INTERVAL_MS));
                 }
                 break;
-            }
-            nfc_retry = 0;
-
-            if (!nfc_valid)
-            {
-                nfc_new_tag(trf, "entered");
-            }
-            else if (memcmp(nfc_current_uid_rev, &received_data[2], 8))
-            {
-                /* a different UID only counts when a second read agrees, a
-                   single disturbed answer must not stop the tonie */
-                uint8_t first[8];
-                memcpy(first, &received_data[2], 8);
-                if (nfc_inventory(trf) && !memcmp(first, &received_data[2], 8))
-                {
-                    nfc_new_tag(trf, "changed");
-                }
-                else
-                {
-                    ESP_LOGW(TAG, "Other UID read once, not confirmed: ignored");
-                    nfc_field_off(trf);
-                }
-            }
-            else
-            {
-                nfc_field_off(trf);
             }
             vTaskDelay(pdMS_TO_TICKS(NFC_TAG_CHECK_INTERVAL_MS));
             break;
@@ -359,8 +473,15 @@ void nfc_mainthread(void *arg)
             }
 
             nfc_field_on(trf);
+            nfc_heard_any = nfc_noise = false;
             if (nfc_get_rand(trf, rand) != ESP_OK)
             {
+                if (!nfc_heard_any && nfc_blocked)
+                {
+                    /* nothing on the reader: the next tag may start */
+                    ESP_LOGI(TAG, "Reader empty, new tags start again");
+                    nfc_blocked = false;
+                }
                 /* tags without the NXP commands (other makers, no privacy mode,
                    e.g. self-made tonies) answer a plain INVENTORY; a tonie in
                    privacy mode stays silent there. Only every second search,
