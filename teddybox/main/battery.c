@@ -236,6 +236,26 @@ void battery_init(void)
     cal_vbat = battery_cali(VBAT_CHANNEL, ADC_ATTEN_DB_6);
     cal_vchg = battery_cali(VCHG_CHANNEL, ADC_ATTEN_DB_12);
 
+    /* One reading at start, before the startup sound, WiFi and playback load
+       the battery: below the low threshold at rest the battery is low for
+       sure, so it counts at once (LED orange from the start, warning when
+       idle). The 60 s confirmation is for the dip when a tonie starts, there
+       is none yet. Critical still needs its confirmation. */
+    const settings_t *s = settings_get();
+    uint32_t mv = read_mv(VBAT_CHANNEL, cal_vbat, 1750, VBAT_RATIO_X1000);
+    uint32_t chg = read_mv(VCHG_CHANNEL, cal_vchg, 3100, VCHG_RATIO_X1000);
+    if (mv >= IMPLAUSIBLE_MV)
+    {
+        filtered = vbat_mv = mv;
+        charging = chg > CHARGER_PRESENT_MV;
+        if (!charging && mv < s->bat_low_down_mv)
+        {
+            below_low = LOW_CONFIRM;
+            state = BATTERY_LOW;
+            ESP_LOGI(TAG, "Low at start (%lu mV at rest)", (unsigned long)mv);
+        }
+    }
+
 }
 
 uint32_t battery_get_mv(void)
