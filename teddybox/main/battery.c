@@ -32,8 +32,14 @@ static const char *TAG = "Battery";
 
 #define CHARGER_PRESENT_MV 4000
 #define SAMPLES_PER_READ 16
-/* consecutive readings below critical before we report it, filters load peaks */
-#define CRITICAL_CONFIRM 3
+/* Consecutive readings (BATTERY_POLL_MS each) below a threshold before the
+   state changes. Starting a tonie (amplifier, WiFi, download, SD writes)
+   pulls the voltage down by up to ~100 mV for half a minute; a battery that
+   is really low stays low. Seen on a box: 3.75 V idle, 3.65 V for ~20 s at
+   the start of a tonie, then 3.72 V for an hour of playing, and the 6 s of
+   confirmation used before gave a "battery low" warning for it. */
+#define CRITICAL_CONFIRM 15 /* 30 s */
+#define LOW_CONFIRM 30      /* 60 s */
 #define IMPLAUSIBLE_MV 2800
 
 static adc_oneshot_unit_handle_t adc_unit;
@@ -141,7 +147,43 @@ static adc_cali_handle_t battery_cali(adc_channel_t ch, adc_atten_t atten)
 
 /* one sample, every BATTERY_POLL_MS from the I/O task (main.c) */
 static int below_critical;
+static int below_low;
 static uint32_t filtered;
+
+/* next state from one filtered reading; LOW and CRITICAL only after they
+   held for LOW_CONFIRM / CRITICAL_CONFIRM readings, back to OK above the
+   upper threshold (hysteresis) */
+static battery_state_t classify(battery_state_t cur, uint32_t mv, bool chg, const settings_t *s)
+{
+    if (mv < IMPLAUSIBLE_MV)
+    {
+        /* never read this low while the ESP32 still runs: measurement problem
+           or no battery, so never shut down because of it */
+        below_critical = below_low = 0;
+        return BATTERY_UNKNOWN;
+    }
+    if (chg)
+    {
+        /* voltage is lifted while charging, never warn on the station */
+        below_critical = below_low = 0;
+        return BATTERY_OK;
+    }
+    below_critical = mv < s->bat_critical_mv ? below_critical + 1 : 0;
+    below_low = mv < s->bat_low_down_mv ? below_low + 1 : 0;
+    if (below_critical >= CRITICAL_CONFIRM)
+    {
+        return BATTERY_CRITICAL;
+    }
+    if (below_low >= LOW_CONFIRM)
+    {
+        return cur == BATTERY_CRITICAL ? cur : BATTERY_LOW;
+    }
+    if (mv > s->bat_low_up_mv || cur == BATTERY_UNKNOWN)
+    {
+        return BATTERY_OK;
+    }
+    return cur;
+}
 
 void battery_poll(void)
 {
@@ -163,39 +205,7 @@ void battery_poll(void)
         }
 
         battery_state_t prev = state;
-        if (filtered < IMPLAUSIBLE_MV)
-        {
-            /* 3 NiMH cells never read this low while the ESP32 still runs:
-               measurement problem or no battery, so never shut down because of it */
-            state = BATTERY_UNKNOWN;
-            below_critical = 0;
-        }
-        else if (charging)
-        {
-            /* voltage is lifted while charging, never warn on the station */
-            state = BATTERY_OK;
-            below_critical = 0;
-        }
-        else
-        {
-            below_critical = (filtered < s->bat_critical_mv) ? below_critical + 1 : 0;
-
-            if (below_critical >= CRITICAL_CONFIRM)
-            {
-                state = BATTERY_CRITICAL;
-            }
-            else if (filtered < s->bat_low_down_mv)
-            {
-                if (state != BATTERY_CRITICAL)
-                {
-                    state = BATTERY_LOW;
-                }
-            }
-            else if (filtered > s->bat_low_up_mv || state == BATTERY_UNKNOWN)
-            {
-                state = BATTERY_OK;
-            }
-        }
+        state = classify(state, filtered, charging, s);
 
         if (filtered >= IMPLAUSIBLE_MV)
         {
