@@ -13,6 +13,34 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 > **Unofficial project.** TeddyBox is not affiliated with, endorsed or
 > supported by tonies GmbH (formerly Boxine GmbH). See "Disclaimer" below.
 
+## Which Toniebox do I have?
+
+TeddyBox runs **only on the ESP32 based Toniebox** (the fourth generation,
+ESP32-S3). The older boxes use a Texas Instruments chip and can not run it.
+Check before you buy or open a box:
+
+1. **MAC address.** Newer boxes have it printed on the box; once a box is
+   on your WiFi it also shows in your router (and in teddyCloud). Look up its
+   first half (e.g. on
+   [macvendors.com](https://macvendors.com/)):
+   - **Espressif** → ESP32 box: TeddyBox works.
+   - **Texas Instruments** → CC3200 or CC3235 box: not supported.
+   - **No MAC printed** → most likely an old CC3200 box (the first boxes
+     had none).
+2. **Packaging / place of production:** boxes made in China (from about
+   2024) are likely ESP32 based. Only a hint: tonies still builds boxes with
+   the older chips and reuses older boards, so a new box can have an old chip.
+
+| Chip | Generation | Firmware options |
+|---|---|---|
+| ESP32-S3 | v4 | **TeddyBox**, or the original firmware with teddyCloud |
+| CC3235 (TI) | v3 | original firmware with teddyCloud; no custom firmware |
+| CC3200 (TI) | v1/v2 | [HackieboxNG bootloader](https://tonies-wiki.revvox.de/docs/custom-firmware/cc3200/hackieboxng-bl/) and the [Hackiebox custom firmware](https://tonies-wiki.revvox.de/docs/custom-firmware/cc3200/hackiebox-cfw) (proof of concept), or the original firmware with teddyCloud |
+
+teddyCloud itself works with all three; see the
+[Toniebox hacking wiki](https://tonies-wiki.revvox.de/docs/faq/) for how to
+identify a box and the setup guides for each chip.
+
 > [!WARNING]
 > **Back up the whole flash before the first install** (`esptool.py read_flash
 > 0x0 0x800000 backup.bin`, or step 2 of the browser installer, see "Install").
