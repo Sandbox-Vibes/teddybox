@@ -438,9 +438,10 @@ static void led_system_tick(void)
         wifi_lost = now;
     }
     bool offline = wifi_lost && now - wifi_lost > 30000000;
-    ledman_set_system(b == BATTERY_LOW || b == BATTERY_CRITICAL ? LED_SYSTEM_LOWBATT
-                      : offline                                 ? LED_SYSTEM_OFFLINE
-                                                                : LED_SYSTEM_NORMAL);
+    ledman_set_system(b == BATTERY_CRITICAL ? LED_SYSTEM_EMPTY
+                      : b == BATTERY_LOW    ? LED_SYSTEM_LOWBATT
+                      : offline             ? LED_SYSTEM_OFFLINE
+                                            : LED_SYSTEM_NORMAL);
 }
 
 static void apply_board_settings(void)
@@ -691,13 +692,14 @@ void app_main(void)
         goto shutdown;
     }
 
+    /* before the startup sound: its first reading is taken at rest (low battery at once on the LED) */
+    battery_init();
     pb_play_default(CONTENT_DEFAULT_STARTUP);
 
     bool ear_big_prev = false;
     bool ear_small_prev = false;
 
     accel_init(board_handle);
-    battery_init();
     io_start(true);
     wifi_init();
     nfc_init();
@@ -1019,6 +1021,7 @@ void app_main(void)
         {
             ESP_LOGW(TAG, "Battery critical (%lu mV), shutting down", (unsigned long)battery_get_mv());
             discharge_critical();
+            ledman_set_system(LED_SYSTEM_EMPTY); /* red until off */
             pb_play_default(CONTENT_DEFAULT_LOW_BATTERY_SHUTDOWN);
             /* give the announcement time to start and finish */
             vTaskDelay(1000 / portTICK_PERIOD_MS);
