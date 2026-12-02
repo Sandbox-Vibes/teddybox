@@ -664,7 +664,8 @@ battery low or an error, red = WiFi problem); brightness: `led_brightness`.
 | green | ready, or a tonie plays | green: ready, WiFi connected |
 | blue/green, fast | tonie placed, being checked or loaded | blue blinking fast: download |
 | blue/green, slow | plays while the rest still downloads | – |
-| orange | battery low (from 60 s below `BAT_LOW_LEVEL_D`, see "Power") | orange: battery low |
+| orange | battery low: right from the start if the battery is below `BAT_LOW_LEVEL_D` at rest when the box is switched on, otherwise after 60 s below it (see "Power") | orange: battery low |
+| red | battery empty: during the announcement, until the box switches off | red: battery empty |
 | blue/orange | as the two above, battery low | – |
 | orange blinking | the tonie cannot be played (no content, download failed, not enough memory) | orange blinking: error |
 | red pulsing slowly (idle) | no WiFi for more than 30 s; tonies on the SD card still play (green) | red blinking: WiFi problem |

@@ -87,6 +87,16 @@ static const StateMapping *stateMappings[LED_SYSTEM_COUNT] = {
         {"playing", "orange"},
         {"playing download", "fadeblink blue-orange slow"},
         {"failed", "blink orange"},
+        {NULL, NULL}},
+    /* battery empty: red during the announcement, until the box is off */
+    [LED_SYSTEM_EMPTY] = (const StateMapping[]){
+        {"off", "off"},
+        {"poweroff", "fade off"},
+        {"idle", "red"},
+        {"checking", "red"},
+        {"playing", "red"},
+        {"playing download", "red"},
+        {"failed", "red"},
         {NULL, NULL}}};
 
 static volatile led_system_t current_system_state = LED_SYSTEM_NORMAL;
@@ -201,7 +211,11 @@ void ledman_set_system(led_system_t sys)
     {
         return;
     }
-    ESP_LOGI(TAG, "LED: %s", sys == LED_SYSTEM_LOWBATT ? "battery low" : sys == LED_SYSTEM_OFFLINE ? "no WiFi" : "normal");
+    ESP_LOGI(TAG, "LED: %s",
+             sys == LED_SYSTEM_EMPTY     ? "battery empty"
+             : sys == LED_SYSTEM_LOWBATT ? "battery low"
+             : sys == LED_SYSTEM_OFFLINE ? "no WiFi"
+                                         : "normal");
     current_system_state = sys;
     if (last_requested && ledman_queue)
     {

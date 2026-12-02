@@ -84,6 +84,7 @@ typedef enum
     LED_SYSTEM_NORMAL,
     LED_SYSTEM_OFFLINE, /* no WiFi for a while */
     LED_SYSTEM_LOWBATT, /* battery low (wins over offline) */
+    LED_SYSTEM_EMPTY,   /* battery critical: red while the box announces it and switches off */
     LED_SYSTEM_COUNT
 } led_system_t;
 
