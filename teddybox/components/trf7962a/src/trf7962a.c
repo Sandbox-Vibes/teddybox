@@ -309,6 +309,7 @@ esp_err_t trf7962a_read_packet(trf7962a_t ctx, uint8_t *data, uint8_t *length)
     uint32_t timeout = 50000;
     bool started = false;
     *length = 0;
+    ctx->heard = false;
 
     int64_t t_before_us = esp_timer_get_time();
     while (true)
@@ -332,6 +333,8 @@ esp_err_t trf7962a_read_packet(trf7962a_t ctx, uint8_t *data, uint8_t *length)
         if (ctx->irq_status & 0x1F)
         {
             ESP_LOGE(TAG, "Rx failed (reason 0x%02X), %d bytes read", ctx->irq_status & 0x1F, *length);
+            /* bit 0 alone: no response; collision, CRC, parity, framing: a tag (or two) did answer */
+            ctx->heard = ctx->heard || (ctx->irq_status & 0x1E) || *length > 0;
             ret = ESP_FAIL;
             break;
         }
@@ -342,6 +345,7 @@ esp_err_t trf7962a_read_packet(trf7962a_t ctx, uint8_t *data, uint8_t *length)
             if (ctx->irq_status & 0x40)
             {
                 started = true;
+                ctx->heard = true;
             }
         }
 
@@ -377,8 +381,14 @@ esp_err_t trf7962a_read_packet(trf7962a_t ctx, uint8_t *data, uint8_t *length)
     return ret;
 }
 
+bool trf7962a_heard(trf7962a_t ctx)
+{
+    return ctx->heard;
+}
+
 esp_err_t trf7962a_xmit(trf7962a_t ctx, uint8_t *tx_data, uint8_t tx_length, uint8_t *rx_data, uint8_t *rx_length)
 {
+    ctx->heard = false;
     if (!ctx->valid)
     {
         return ESP_FAIL;
