@@ -3,7 +3,8 @@ MAIN := ../../teddybox/main
 DAC := ../../teddybox/components/toniebox/dac3100
 CFLAGS := -Wall -Wextra -O1 -I$(MAIN)
 
-test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min
+test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model
+	./test_charge_model
 	python3 check_mdns.py
 	python3 test_install.py
 	node test_md5.mjs
@@ -36,6 +37,9 @@ test_tonie_names: test_tonie_names.c $(MAIN)/tonie_names.c
 
 test_ear_gestures: test_ear_gestures.c $(MAIN)/ear_gestures.c
 	$(CC) $(CFLAGS) $^ -o $@
+
+test_charge_model: test_charge_model.c $(MAIN)/charge_model.c $(MAIN)/charge_model.h
+	$(CC) $(CFLAGS) test_charge_model.c $(MAIN)/charge_model.c -o $@
 
 test_sleep_timer: test_sleep_timer.c $(MAIN)/sleep_timer.c
 	$(CC) $(CFLAGS) $^ -o $@
@@ -77,4 +81,4 @@ clean:
 	$(MAKE) -C nfc_sim clean
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
-	rm -f test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux
+	rm -f test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux

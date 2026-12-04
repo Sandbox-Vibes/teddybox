@@ -1,0 +1,43 @@
+#include "charge_model.h"
+
+static int clamp(int v)
+{
+    return v < CHARGE_FULL_MIN_MIN ? CHARGE_FULL_MIN_MIN : v > CHARGE_FULL_MIN_MAX ? CHARGE_FULL_MIN_MAX : v;
+}
+
+int charge_needed_min(int start_pct, int full_min)
+{
+    if (start_pct < 0)
+    {
+        start_pct = 0;
+    }
+    if (start_pct > 100)
+    {
+        start_pct = 100;
+    }
+    return clamp(full_min) * (100 - start_pct) / 100;
+}
+
+int charge_learn(int full_min, int start_pct, int end_pct, int dur_min)
+{
+    full_min = clamp(full_min);
+    if (start_pct < 0 || end_pct < 0 || dur_min < 10)
+    {
+        return full_min;
+    }
+    int gained = end_pct - start_pct;
+    if (gained < 15)
+    {
+        return full_min; /* too little to say anything */
+    }
+    /* minutes 100 % would have taken at this rate */
+    int est = dur_min * 100 / gained;
+    if (end_pct < 95)
+    {
+        /* not full: the whole time was charging, a fair estimate; move half way */
+        return clamp((full_min + est) / 2);
+    }
+    /* full at the end: it may have stood full for a while, so the rate was at
+       least this; only ever shortens the estimate */
+    return est < full_min ? clamp((full_min + est) / 2) : full_min;
+}
