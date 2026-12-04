@@ -40,16 +40,16 @@ const State states[] = {
     {.name = "fadeblink blue-red", .seq = (const SequenceCommand[]){FADE(0, 0, 100, 200, 10), FADE(100, 0, 0, 200, 10), LOOP()}},
 
     {.name = "fadeblink blue-red slow", .seq = (const SequenceCommand[]){FADE(0, 0, 100, 800, 10), FADE(100, 0, 0, 800, 10), LOOP()}},
-    {.name = "fadeblink blue-green slow", .seq = (const SequenceCommand[]){FADE(0, 0, 100, 1000, 10), FADE(0, 100, 0, 1000, 10), LOOP()}}
-};
+    {.name = "fadeblink blue-green slow", .seq = (const SequenceCommand[]){FADE(0, 0, 100, 1000, 10), FADE(0, 100, 0, 1000, 10), LOOP()}},
 
-typedef enum
-{
-    SYSTEM_NORMAL,
-    SYSTEM_OFFLINE,
-    SYSTEM_LOWBATT,
-    NUM_SYSTEM_STATES // Keep this last
-} SystemState;
+    /* as the original firmware: orange = battery low (steady) or an error
+       (blinking), red = WiFi problem */
+    {.name = "orange", .seq = (const SequenceCommand[]){FADE(100, 30, 0, 300, 10), END()}},
+    {.name = "blink orange", .seq = (const SequenceCommand[]){SET_COLOR(100, 30, 0), DELAY(250), SET_COLOR(0, 0, 0), DELAY(250), LOOP()}},
+    {.name = "fadeblink blue-orange", .seq = (const SequenceCommand[]){FADE(0, 0, 100, 200, 10), FADE(100, 30, 0, 200, 10), LOOP()}},
+    {.name = "fadeblink blue-orange slow", .seq = (const SequenceCommand[]){FADE(0, 0, 100, 1000, 10), FADE(100, 30, 0, 1000, 10), LOOP()}},
+    {.name = "pulse red", .seq = (const SequenceCommand[]){FADE(100, 0, 0, 1500, 10), FADE(10, 0, 0, 1500, 10), LOOP()}},
+};
 
 typedef struct
 {
@@ -57,36 +57,51 @@ typedef struct
     const char *actualState;
 } StateMapping;
 
-static const StateMapping *stateMappings[NUM_SYSTEM_STATES] = {
-    [SYSTEM_NORMAL] = (const StateMapping[]){
+/* what a requested state looks like depending on the box (ledman.h) */
+static const StateMapping *stateMappings[LED_SYSTEM_COUNT] = {
+    [LED_SYSTEM_NORMAL] = (const StateMapping[]){
         {"off", "off"},
         {"poweroff", "fade off"},
         {"idle", "fade green"},
         {"checking", "fadeblink blue-green"},
         {"playing", "green"},
         {"playing download", "fadeblink blue-green slow"},
-        {"failed", "blink red"},
+        {"failed", "blink orange"},
         {NULL, NULL}},
-    [SYSTEM_OFFLINE] = (const StateMapping[]) {
+    /* no WiFi for a while: idle pulses red; what plays stays green */
+    [LED_SYSTEM_OFFLINE] = (const StateMapping[]){
         {"off", "off"},
         {"poweroff", "fade off"},
-        {"idle", "white"},
+        {"idle", "pulse red"},
         {"checking", "fadeblink blue-green"},
         {"playing", "green"},
         {"playing download", "fadeblink blue-green slow"},
-        {"failed", "blink red"},
+        {"failed", "blink orange"},
         {NULL, NULL}},
-    [SYSTEM_LOWBATT] = (const StateMapping[]){
+    /* battery low: orange instead of green */
+    [LED_SYSTEM_LOWBATT] = (const StateMapping[]){
         {"off", "off"},
         {"poweroff", "fade off"},
-        {"idle", "rose"},
-        {"checking", "fadeblink blue-red"},
-        {"playing", "fadeblink green-red"},
-        {"playing download", "fadeblink blue-red slow"},
-        {"failed", "blink red"},
+        {"idle", "orange"},
+        {"checking", "fadeblink blue-orange"},
+        {"playing", "orange"},
+        {"playing download", "fadeblink blue-orange slow"},
+        {"failed", "blink orange"},
+        {NULL, NULL}},
+    /* battery empty: red during the announcement, until the box is off */
+    [LED_SYSTEM_EMPTY] = (const StateMapping[]){
+        {"off", "off"},
+        {"poweroff", "fade off"},
+        {"idle", "red"},
+        {"checking", "red"},
+        {"playing", "red"},
+        {"playing download", "red"},
+        {"failed", "red"},
         {NULL, NULL}}};
 
-static SystemState current_system_state = SYSTEM_NORMAL;
+static volatile led_system_t current_system_state = LED_SYSTEM_NORMAL;
+/* the last requested state (string literals), shown again when the system state changes */
+static const char *volatile last_requested;
 
 static bool ledman_sleep(uint32_t delay)
 {
@@ -174,6 +189,7 @@ static void ledman_execute(const SequenceCommand *sequence)
 
 void ledman_change(const char *requestedState)
 {
+    last_requested = requestedState;
     const char *actualState = requestedState;
     const StateMapping *currentMappings = stateMappings[current_system_state];
 
@@ -187,6 +203,24 @@ void ledman_change(const char *requestedState)
     }
 
     xQueueSend(ledman_queue, &actualState, portMAX_DELAY);
+}
+
+void ledman_set_system(led_system_t sys)
+{
+    if (sys == current_system_state || sys >= LED_SYSTEM_COUNT)
+    {
+        return;
+    }
+    ESP_LOGI(TAG, "LED: %s",
+             sys == LED_SYSTEM_EMPTY     ? "battery empty"
+             : sys == LED_SYSTEM_LOWBATT ? "battery low"
+             : sys == LED_SYSTEM_OFFLINE ? "no WiFi"
+                                         : "normal");
+    current_system_state = sys;
+    if (last_requested && ledman_queue)
+    {
+        ledman_change(last_requested);
+    }
 }
 
 void ledman_task(void *arg)

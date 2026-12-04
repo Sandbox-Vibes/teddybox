@@ -6,6 +6,7 @@ CFLAGS := -Wall -Wextra -O1 -I$(MAIN)
 test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model
 	./test_charge_model
 	python3 check_mdns.py
+	python3 check_ledman.py
 	python3 test_install.py
 	node test_md5.mjs
 	./test_tonie_names

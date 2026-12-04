@@ -395,6 +395,34 @@ static bool rtc_checksum_valid()
 }
 
 /* settings the board takes directly: EQ, lowest volume step, LED */
+/* LED colours by the state of the box, once a second: battery low (orange)
+   wins over no WiFi (red pulse when idle); WiFi only counts as missing after
+   30 s, so a start or a short drop shows nothing */
+static void led_system_tick(void)
+{
+    static int64_t next, wifi_lost;
+    int64_t now = esp_timer_get_time();
+    if (now < next)
+    {
+        return;
+    }
+    next = now + 1000000;
+    battery_state_t b = battery_get_state();
+    if (wifi_is_connected())
+    {
+        wifi_lost = 0;
+    }
+    else if (!wifi_lost)
+    {
+        wifi_lost = now;
+    }
+    bool offline = wifi_lost && now - wifi_lost > 30000000;
+    ledman_set_system(b == BATTERY_CRITICAL ? LED_SYSTEM_EMPTY
+                      : b == BATTERY_LOW    ? LED_SYSTEM_LOWBATT
+                      : offline             ? LED_SYSTEM_OFFLINE
+                                            : LED_SYSTEM_NORMAL);
+}
+
 static void apply_board_settings(void)
 {
     const settings_t *s = settings_get();
@@ -613,13 +641,14 @@ void app_main(void)
         goto shutdown;
     }
 
+    /* before the startup sound: its first reading is taken at rest (low battery at once on the LED) */
+    battery_init();
     pb_play_default(CONTENT_DEFAULT_STARTUP);
 
     bool ear_big_prev = false;
     bool ear_small_prev = false;
 
     accel_init(board_handle);
-    battery_init();
     io_start(true);
     wifi_init();
     nfc_init();
@@ -652,6 +681,7 @@ void app_main(void)
         vTaskDelay(100 / portTICK_PERIOD_MS);
         taskwatch_feed(tw_main);
         charge_tick();
+        led_system_tick();
         int64_t cur_time = esp_timer_get_time();
 
         if (cur_time >= memdiag_next)
@@ -938,6 +968,7 @@ void app_main(void)
         if (bat == BATTERY_CRITICAL)
         {
             ESP_LOGW(TAG, "Battery critical (%lu mV), shutting down", (unsigned long)battery_get_mv());
+            ledman_set_system(LED_SYSTEM_EMPTY); /* red until off */
             pb_play_default(CONTENT_DEFAULT_LOW_BATTERY_SHUTDOWN);
             /* give the announcement time to start and finish */
             vTaskDelay(1000 / portTICK_PERIOD_MS);
