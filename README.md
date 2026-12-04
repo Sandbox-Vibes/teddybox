@@ -933,6 +933,10 @@ builds a firmware with the options of `sdkconfig.debug` (menu "TeddyBox" in
   file becomes `tb_log.old.txt`. Setup page, System: size, download (both
   files), delete. About 11 KB RAM.
 - `CONFIG_TEDDYBOX_BATTERY_TEST`: battery test mode, see "Power".
+- `CONFIG_TEDDYBOX_DAC_CLIP_LOG`: once a second during playback the DAC3100
+  overflow flags (page 0 reg 39) are read; a clip is logged with volume step,
+  output and tonie, then a summary per minute. Shows whether the loudest
+  volume steps clip loud tonies (#93).
 
 ## Crash dumps
 

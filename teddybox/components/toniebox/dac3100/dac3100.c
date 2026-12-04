@@ -191,6 +191,17 @@ uint8_t dac3100_headset_detected()
     return (val >> 5) & 0x03;
 }
 
+uint8_t dac3100_overflow_flags(void)
+{
+    uint8_t val = 0;
+    dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
+    if (dac3100_read_reg(OVERFLOW_FLAGS, &val) != ESP_OK)
+    {
+        return 0;
+    }
+    return val & (DAC3100_OVF_LEFT | DAC3100_OVF_RIGHT | DAC3100_OVF_SHIFTER);
+}
+
 esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length)
 {
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);

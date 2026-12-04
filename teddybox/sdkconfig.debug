@@ -1,3 +1,4 @@
 # Debug build: on top of sdkconfig.defaults
 CONFIG_TEDDYBOX_BATTERY_TEST=y
 CONFIG_TEDDYBOX_SD_LOG=y
+CONFIG_TEDDYBOX_DAC_CLIP_LOG=y

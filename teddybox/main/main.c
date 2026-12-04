@@ -419,6 +419,51 @@ static bool rtc_checksum_valid()
 /* LED colours by the state of the box, once a second: battery low (orange)
    wins over no WiFi (red pulse when idle); WiFi only counts as missing after
    30 s, so a start or a short drop shows nothing */
+#ifdef CONFIG_TEDDYBOX_DAC_CLIP_LOG
+/* debug build: did the DAC clip? Overflow flags once a second while playing,
+   the first one at once, then a summary per minute */
+static void clip_tick(void)
+{
+    static int64_t next, summary_at;
+    static int seconds, total, last_step = -1;
+    static uint64_t last_uid;
+    int64_t now = esp_timer_get_time();
+    if (now < next)
+    {
+        return;
+    }
+    next = now + 1000000;
+    if (!pb_is_playing())
+    {
+        dac3100_overflow_flags(); /* clear what the startup or a beep left */
+        return;
+    }
+    uint8_t f = dac3100_overflow_flags();
+    int step = dac3100_volume_index(rtc_storage.volume);
+    uint64_t uid = nfc_get_current_uid();
+    if (f)
+    {
+        total++;
+        if (seconds++ == 0 || step != last_step || uid != last_uid)
+        {
+            ESP_LOGW(TAG, "DAC overflow (%s%s%s) at volume step %d/16, %s, tonie %llX", f & DAC3100_OVF_LEFT ? "L" : "",
+                     f & DAC3100_OVF_RIGHT ? "R" : "", f & DAC3100_OVF_SHIFTER ? " shifter" : "", step + 1,
+                     dac3100_get_output() == DAC3100_OUT_HEADPHONE ? "headphones" : "speaker", (unsigned long long)uid);
+            summary_at = now + 60000000;
+        }
+        last_step = step;
+        last_uid = uid;
+    }
+    if (seconds && now >= summary_at)
+    {
+        ESP_LOGW(TAG, "DAC overflow in %d s of the last minute (step %d/16), %d s since start", seconds, last_step + 1, total);
+        seconds = 0;
+    }
+}
+#else
+static inline void clip_tick(void) {}
+#endif
+
 static void led_system_tick(void)
 {
     static int64_t next, wifi_lost;
@@ -734,6 +779,7 @@ void app_main(void)
         charge_tick();
         discharge_tick();
         led_system_tick();
+        clip_tick();
         int64_t cur_time = esp_timer_get_time();
 
         if (cur_time >= memdiag_next)

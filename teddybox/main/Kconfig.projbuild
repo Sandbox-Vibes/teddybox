@@ -18,4 +18,13 @@ config TEDDYBOX_SD_LOG
         the SD card as well; the setup page downloads and deletes it. Costs
         about 11 KB RAM (buffer, writer task).
 
+config TEDDYBOX_DAC_CLIP_LOG
+    bool "Log DAC overflows (debug build)"
+    default n
+    help
+        Reads the DAC3100 overflow flags once a second during playback and
+        logs when the DAC clipped, with volume step, output and tonie: shows
+        whether the loud volume steps (+1.5/+2.5 dB digital gain) clip loud
+        content (#93).
+
 endmenu
