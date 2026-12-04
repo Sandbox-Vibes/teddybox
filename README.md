@@ -856,6 +856,28 @@ often right after a long download.
   names the wake source and the line, ear and charger state right after
   it (`wake from deep sleep: wake line; then line high, ear none, charger yes`).
 - Idle power off after 60 s by default (`idle_timeout`).
+- **Battery percent** (Home Assistant, plugin, charging light) comes from a
+  curve rest voltage → percent. Until the box learned its own, it is a fixed
+  NiMH curve (3.67 V ≈ 10 %, 3.70 V ≈ 20 %, 3.73 V ≈ 30 %). The box learns
+  the curve of its battery (`discharge_rec.c`, `discharge_model.c`, host
+  test `tests/host/test_discharge_model.c`):
+  - a discharge starts when a full charge ends (the charging light's learned
+    time passed);
+  - while awake it adds up running time every 2 s, playing counting more than
+    idle (100 / 60 units per second, rough shares of the current), deep sleep
+    almost nothing (1); every 15 mV the rest voltage drops it notes a point
+    (at most 48, RTC memory);
+  - reaching `BAT_CRITICAL` gives the whole curve: the voltage at 90, 80 …
+    10 % of the running time, and the "capacity" in these units. The first
+    discharge moves the curve half way, later ones a quarter;
+  - back on the charger earlier gives the upper part, once a complete one
+    gave the capacity (an eighth of the way);
+  - stored in NVS (`TB_DIS`), the setup page shows it (System, Hardware,
+    "Battery curve"), the log names the points.
+
+  Cost: about 300 bytes RTC memory, a few additions every 2 s, one NVS write
+  per learned discharge. It learns only from discharges that start full;
+  a box that mostly stands on the station learns slowly.
 
 ## Crash dumps
 

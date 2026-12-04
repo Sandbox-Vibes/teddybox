@@ -480,6 +480,8 @@ const $=id=>document.getElementById(id);
 /* language: German if the browser prefers German, else English */
 const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'');
 const EN={
+'Akkukurve':'Battery curve','gelernt aus {c} vollen und {p} Teil-Entladungen':'learned from {c} complete and {p} partial discharges',
+'Standard (lernt aus der ersten Entladung von voll bis zur Abschaltung)':'default (learns from the first discharge from full down to the shutdown)',
 'Ladeanzeige im ausgeschalteten Zustand':'Charging light while switched off',
 'Auf der Ladestation pulsiert die LED gedimmt orange, nach der gelernten Ladezeit leuchtet sie gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen.':'On the charging station the LED pulses dimmed orange, after the learned charging time it lights dimmed green. An estimate: the battery cannot be measured on the station.',
 'Fernsteuerung über das TeddyBox-Plugin':'Remote control through the TeddyBox plugin',
@@ -798,7 +800,8 @@ function renderHw(){
   const rows=[[T('SD-Karte'),h.sd?(gb(h.sd_mb)+' GB'+(h.sd_fs?' · '+h.sd_fs:'')+(h.sd_cluster_kb?' · '+T('Cluster {n} KB',{n:h.sd_cluster_kb}):'')+' · '+T('{n} GB frei',{n:gb(h.sd_free_mb)})):no],
     [T('Audio (DAC3100)'),h.dac?yes:no],
     [T('Lagesensor'),h.accel?'LIS3DH':(h.accel_part&&h.accel_part!=='none'?T('{p} – nicht unterstützt',{p:h.accel_part}):no)],
-    [T('NFC-Leser (TRF7962A)'),h.nfc?yes:no]];
+    [T('NFC-Leser (TRF7962A)'),h.nfc?yes:no],
+    [T('Akkukurve'),h.bat_learned||h.bat_partial?T('gelernt aus {c} vollen und {p} Teil-Entladungen',{c:h.bat_learned||0,p:h.bat_partial||0}):T('Standard (lernt aus der ersten Entladung von voll bis zur Abschaltung)')]];
   const dl=$('hwlist');dl.innerHTML='';
   for(const [k,v] of rows){const dt=document.createElement('dt');dt.textContent=k;const dd=document.createElement('dd');dd.textContent=v;dl.append(dt,dd);}
   const ok=h.sd&&h.dac&&h.accel&&h.nfc;

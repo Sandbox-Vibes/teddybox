@@ -109,3 +109,6 @@ ha_cmd_t ha_parse_command(const ha_ctx_t *ctx, const char *topic, int topic_len,
 
 /* rough charge estimate for the 3 cell NiMH pack, linear between critical and full */
 int ha_battery_percent(unsigned mv, unsigned critical_mv);
+/* use a learned discharge curve (discharge_model.h) once it learned something */
+#include "discharge_model.h"
+void ha_battery_set_curve(const dis_curve_t *c);

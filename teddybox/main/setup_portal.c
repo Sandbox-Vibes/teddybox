@@ -37,6 +37,7 @@
 #include "esp_vfs_fat.h"
 #include "ff.h"
 #include "cloud_check.h"
+#include "discharge_rec.h"
 #include "board.h"
 
 static const char *TAG = "Setup";
@@ -225,6 +226,10 @@ static cJSON *hw_info(void)
     cJSON_AddBoolToObject(o, "accel", accel);
     cJSON_AddStringToObject(o, "accel_part", audio_board_accel_part());
     cJSON_AddBoolToObject(o, "nfc", nfc);
+    int complete, partial;
+    discharge_learned(&complete, &partial);
+    cJSON_AddNumberToObject(o, "bat_learned", complete);
+    cJSON_AddNumberToObject(o, "bat_partial", partial);
     return o;
 }
 

@@ -4,6 +4,7 @@
 #include <inttypes.h>
 
 #include "mqtt_ha_payload.h"
+#include "discharge_model.h"
 
 
 typedef struct
@@ -422,6 +423,14 @@ static const struct
     {0, 0}, {70, 10}, {100, 20}, {130, 30}, {160, 45}, {200, 60}, {250, 75}, {300, 85}, {400, 95}, {550, 100},
 };
 
+/* a curve learned on this box (discharge_rec.c), NULL = the fixed one */
+static const dis_curve_t *learned_curve;
+
+void ha_battery_set_curve(const dis_curve_t *c)
+{
+    learned_curve = c;
+}
+
 int ha_battery_percent(unsigned mv, unsigned critical_mv)
 {
     const int n = sizeof(nimh_curve) / sizeof(nimh_curve[0]);
@@ -432,6 +441,10 @@ int ha_battery_percent(unsigned mv, unsigned critical_mv)
     if (mv <= critical_mv)
     {
         return 0;
+    }
+    if (learned_curve && (learned_curve->learned || learned_curve->partial))
+    {
+        return dis_percent(learned_curve, mv - critical_mv);
     }
     unsigned d = mv - critical_mv;
     for (int i = 1; i < n; i++)
