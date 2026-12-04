@@ -11,7 +11,15 @@
 
 static const char *TAG = "ReadAhead";
 
+#include "sdkconfig.h"
+#ifdef CONFIG_TEDDYBOX_SD_LOG
+/* debug build: the SD log copies every line with vsnprintf on the logging
+   task's stack, and SD read errors are logged from here: down to 32 bytes
+   free with 3 KB */
+#define RA_TASK_STACK 4608
+#else
 #define RA_TASK_STACK 3072 /* 1.9 KB used */
+#endif
 /* a block that was not there (yet): try again after */
 #define RA_RETRY_US 500000
 

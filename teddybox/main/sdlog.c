@@ -14,6 +14,7 @@
 #include "esp_app_desc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_cpu.h"
 
 #define LOG_FILE "/sdcard/tb_log.txt"
 #define LOG_OLD "/sdcard/tb_log.old.txt"
@@ -22,6 +23,10 @@
 #define CHUNK 1024
 #define FLUSH_MS 5000
 #define STAMP_S 60 /* a line with the clock time at most once a minute */
+/* copying a line needs vsnprintf on the logging task's stack (about 1 KB):
+   with less left than this the line only goes to the serial port. The
+   readahead task (3 KB) got down to 32 bytes free with SD errors logged. */
+#define STACK_RESERVE 1536
 
 static char ring[RING_SIZE];
 static size_t head, used; /* write position, bytes in the ring */
@@ -79,6 +84,13 @@ static int hook(const char *fmt, va_list ap)
     /* not from interrupts, not from the writer itself (FATFS logs) */
     if (xPortInIsrContext() || xTaskGetCurrentTaskHandle() == writer || xTaskGetSchedulerState() != taskSCHEDULER_RUNNING)
     {
+        va_end(copy);
+        return r;
+    }
+    /* little stack left in this task: no vsnprintf here (would overflow it) */
+    if ((uint8_t *)esp_cpu_get_sp() - (uint8_t *)pxTaskGetStackStart(NULL) < STACK_RESERVE)
+    {
+        dropped += 80;
         va_end(copy);
         return r;
     }
@@ -150,7 +162,7 @@ static void flush_wait(TickType_t wait)
             xSemaphoreGive(lock);
             if (lost)
             {
-                fprintf(f, "--- about %u bytes of log lost (RAM buffer full)\n", lost);
+                fprintf(f, "--- about %u bytes of log lost (RAM buffer full or little stack in the logging task)\n", lost);
             }
             if (!n)
             {
