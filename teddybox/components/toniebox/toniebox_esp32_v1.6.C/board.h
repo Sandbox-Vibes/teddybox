@@ -170,6 +170,10 @@ bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start);
 /* charging light (main/charge_led.c): true from audio_board_sleep_check means
    "on the station, show it" instead of sleeping */
 void audio_board_set_charge_display(bool on);
+/* battery test: start instead of sleeping once the station loses power */
+void audio_board_set_battery_test(bool on);
+/* this start came from the battery test (the station lost power) */
+bool audio_board_battery_test_started(void);
 bool audio_board_charger_present(void);
 bool audio_board_ears_pressed(void);
 /* back to deep sleep with the peripherals off (after the charging light) */

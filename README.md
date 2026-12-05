@@ -678,7 +678,7 @@ battery low or an error, red = WiFi problem); brightness: `led_brightness`.
 | red pulsing slowly (idle) | no WiFi for more than 30 s; tonies on the SD card still play (green) | red blinking: WiFi problem |
 | blue/green, slow (setup) | setup page / setup mode | blue pulsing: connection mode; green blinking: not set up |
 | blue blinking | ears held for power off / original firmware, backup | – |
-| dim orange pulsing (switched off, on the station) | charging, see "Charging light while switched off" under "What works" | – |
+| dim orange (switched off, on the station) | charging, see "Charging light while switched off" under "What works" | – |
 | dim green (switched off, on the station) | learned charging time passed | – |
 | fading out | power off | – |
 
@@ -895,6 +895,24 @@ often right after a long download.
   out.taf [hours]` makes a 12 h TAF (72 chapters of 10 min, speech-like
   story and music at the loudness of tonies, about -18 dBFS RMS) with the
   box's own encoder; upload it to a spare tag on the setup page.
+
+  **Battery test with a switchable plug** (the station on a smart plug,
+  Home Assistant), **debug build only**:
+  `idf.py -D SDKCONFIG=build-debug/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build`
+  (`CONFIG_TEDDYBOX_BATTERY_TEST`; the normal build has none of it: no
+  option, no switch, a switch left in Home Assistant by a debug build is
+  removed). `battery_test` (setup page System, Diagnose
+  "Akkutest-Modus", or the Home Assistant switch "Akkutest-Modus") makes the
+  box check the station every 60 s while it sleeps on it; when the station
+  has lost its power the box starts by itself and plays the tonie on it from
+  the start. `tests/battery/home_assistant_battery_test.yaml` is a Home
+  Assistant package that runs the cycles: plug on for 5 h, plug off, the box
+  plays until it switches off at critical, plug on again. Every second charge
+  runs with the charging light on, so the learned discharges show whether it
+  changes how full the battery gets. Results: the sensor "Akkukurve" (its
+  attributes hold the curve and the last discharge), the plug's power history
+  for the charging. Switch battery_test off afterwards: a box that loses the
+  station power would otherwise start by itself.
 
   Cost: about 300 bytes RTC memory, a few additions every 2 s, one NVS write
   per learned discharge. It learns only from discharges that start full;

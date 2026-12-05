@@ -1,0 +1,2 @@
+# Debug build: on top of sdkconfig.defaults
+CONFIG_TEDDYBOX_BATTERY_TEST=y

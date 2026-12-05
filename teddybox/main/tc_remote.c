@@ -191,6 +191,7 @@ typedef struct
 {
     char json[2560];
     char state[768];
+    char diag_json[640]; /* here, not on the task stack */
     box_diag_t diag;
     ha_state_t now, last;
     box_name_cache_t names;
@@ -216,15 +217,15 @@ static int status_json(tcr_mem_t *m, bool online)
     size_t size = sizeof(m->json);
     const ha_state_t *st = &m->now;
     char *state = m->state;
-    char diag_json[320];
+    char *diag_json = m->diag_json;
     if (ha_state_json(st, state, sizeof(m->state)) < 0)
     {
         snprintf(state, sizeof(m->state), "{}");
     }
     box_diag_collect(&m->diag);
-    if (ha_diag_json(&m->diag.d, diag_json, sizeof(diag_json)) < 0)
+    if (ha_diag_json(&m->diag.d, diag_json, sizeof(m->diag_json)) < 0)
     {
-        snprintf(diag_json, sizeof(diag_json), "{}");
+        snprintf(diag_json, sizeof(m->diag_json), "{}");
     }
     char ip[16] = "";
     esp_netif_ip_info_t info;

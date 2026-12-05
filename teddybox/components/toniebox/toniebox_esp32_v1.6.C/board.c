@@ -22,6 +22,7 @@
  *
  */
 
+#include "sdkconfig.h"
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -384,6 +385,22 @@ void audio_board_set_charge_display(bool on)
     charge_display = on;
 }
 
+/* battery test (README): on the station check every minute; once it has no
+   power, start (and play the tonie on it) instead of sleeping on */
+static bool battery_test = false;
+static bool battery_test_started = false;
+
+bool audio_board_battery_test_started(void)
+{
+    return battery_test_started;
+}
+#define BATTERY_TEST_WAKE_US (60ULL * 1000 * 1000)
+
+void audio_board_set_battery_test(bool on)
+{
+    battery_test = on;
+}
+
 void audio_board_set_timer_wakeup(uint64_t us)
 {
     extra_wake_us = us;
@@ -454,7 +471,7 @@ void audio_board_deep_sleep(void)
         rtc_gpio_pulldown_dis(EAR_BIG_GPIO);
         rtc_gpio_pullup_en(EAR_SMALL_GPIO);
         rtc_gpio_pulldown_dis(EAR_SMALL_GPIO);
-        uint64_t check = charge_display ? CHARGE_DISPLAY_WAKE_US : CHARGER_CHECK_US;
+        uint64_t check = charge_display ? CHARGE_DISPLAY_WAKE_US : battery_test ? BATTERY_TEST_WAKE_US : CHARGER_CHECK_US;
         esp_sleep_enable_timer_wakeup(extra_wake_us && extra_wake_us < check ? extra_wake_us : check);
     }
     esp_deep_sleep_start();
@@ -551,6 +568,15 @@ bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
        while charging). Do not start, sleep on (waking on the ears). */
     bool put_on_charger = cause == ESP_SLEEP_WAKEUP_EXT0 && sleep_mode == SLEEP_MODE_LINE && (line || station) && !big && !small;
     bool charger_timer = cause == ESP_SLEEP_WAKEUP_TIMER && !stay_awake_on_timer;
+#ifdef CONFIG_TEDDYBOX_BATTERY_TEST
+    if (charger_timer && battery_test && sleep_mode == SLEEP_MODE_EARS && !audio_board_charger_present())
+    {
+        /* slept on the station, which has no power now: start */
+        ESP_LOGW(TAG, "Battery test: the station has no power, starting");
+        battery_test_started = true;
+        return false;
+    }
+#endif
     if ((charger_timer || put_on_charger) && !must_start && charge_display &&
         (put_on_charger || audio_board_charger_present()))
     {
