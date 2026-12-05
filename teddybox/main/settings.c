@@ -48,7 +48,7 @@ static settings_t settings = {
     .claim = false,
     .readahead = true,
     .ears_poweroff = true,
-    .charge_led = true,
+    .charge_led = false, /* off until shown not to hinder charging */
     .text_de = false,
     .rtnl = true,
     .tc_remote = true,
@@ -141,7 +141,7 @@ int settings_save_ini(const char *path)
                      "led_brightness = %u\n"
                      "# both ears pressed and let go within 2 s: power off (as Hackiebox CFW), 1 on, 0 off\n"
                      "ears_poweroff = %u\n"
-                     "# switched off on the charging station: LED pulses dimmed orange, dimmed green when the\n"
+                     "# switched off on the charging station: LED dimmed orange, dimmed green when the\n"
                      "# learned charging time has passed (estimate, the battery cannot be measured there), 1 on, 0 off\n"
                      "charge_led = %u\n"
                      "# slap on the side for the next/previous chapter: 0 (off), 1 (firm) to 5 (light), 3 like the original\n"

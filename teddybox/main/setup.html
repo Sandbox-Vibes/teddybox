@@ -322,7 +322,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <label><input class="chk" id="slaprev" type="checkbox">Klaps-Richtung umkehren</label>
 <label><input class="chk" id="earsoff" type="checkbox">Beide Ohren kurz drücken schaltet aus</label>
 <label class="opt"><input class="chk" id="chgled" type="checkbox">
-<span><b>Ladeanzeige im ausgeschalteten Zustand</b><span class="hint">Auf der Ladestation pulsiert die LED gedimmt orange, nach der gelernten Ladezeit leuchtet sie gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen.</span></span></label>
+<span><b>Ladeanzeige im ausgeschalteten Zustand</b><span class="hint">Auf der Ladestation leuchtet die LED gedimmt orange, nach der gelernten Ladezeit gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen. Noch im Test: die Box bleibt dabei wach, ob sie dann genauso voll lädt, ist nicht geklärt.</span></span></label>
 </div>
 </section>
 
@@ -425,6 +425,8 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <section>
 <div class="hd"><h2 class="rd">Hardware</h2><span class="badge" id="hwbadge">…</span></div>
 <dl class="hw" id="hwlist"></dl>
+<div class="row" style="margin-top:10px"><button class="sec" id="bcexp" type="button">Akkukurve exportieren</button><button class="sec" id="bcreset" type="button">Akkukurve zurücksetzen</button></div>
+<pre class="mono" id="bcout" hidden style="white-space:pre-wrap;font-size:12px;margin:10px 0 0;padding:10px;border-radius:10px;background:var(--soft)"></pre>
 <p class="hint" id="hwhint" hidden></p>
 </section>
 
@@ -480,10 +482,15 @@ const $=id=>document.getElementById(id);
 /* language: German if the browser prefers German, else English */
 const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'');
 const EN={
+'Letzte Entladung ({w}): {h} h, davon {p} h Abspielen, {i} h an ohne Abspielen, {s} h Schlaf':'Last discharge ({w}): {h} h, {p} h playing, {i} h on without playing, {s} h asleep','bis zur Abschaltung':'down to the shutdown','bis zum Ladegerät':'until the charger',
+'Akkukurve exportieren':'Export battery curve','Akkukurve zurücksetzen':'Reset battery curve','Basis':'base',
+'Gelernt aus {c} vollen und {p} Teil-Entladungen':'Learned from {c} complete and {p} partial discharges',
+'Für die Firmware (discharge_model.c):':'For the firmware (discharge_model.c):','Kopiert und als Datei gespeichert.':'Copied and saved as a file.','Als Datei gespeichert.':'Saved as a file.','Zurückgesetzt.':'Reset.',
+'Gelernte Akkukurve vergessen und wieder mit der Basiskurve anfangen (z. B. nach einem Akkutausch)?':'Forget the learned battery curve and start again from the base curve (e.g. after a new battery)?',
 'Akkukurve':'Battery curve','gelernt aus {c} vollen und {p} Teil-Entladungen':'learned from {c} complete and {p} partial discharges',
 'Standard (lernt aus der ersten Entladung von voll bis zur Abschaltung)':'default (learns from the first discharge from full down to the shutdown)',
 'Ladeanzeige im ausgeschalteten Zustand':'Charging light while switched off',
-'Auf der Ladestation pulsiert die LED gedimmt orange, nach der gelernten Ladezeit leuchtet sie gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen.':'On the charging station the LED pulses dimmed orange, after the learned charging time it lights dimmed green. An estimate: the battery cannot be measured on the station.',
+'Auf der Ladestation leuchtet die LED gedimmt orange, nach der gelernten Ladezeit gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen. Noch im Test: die Box bleibt dabei wach, ob sie dann genauso voll lädt, ist nicht geklärt.':'On the charging station the LED lights dimmed orange, after the learned charging time dimmed green. An estimate: the battery cannot be measured on the station. Still being tested: the box stays awake for it, whether it charges as fully is not clear yet.',
 'Fernsteuerung über das TeddyBox-Plugin':'Remote control through the TeddyBox plugin',
 'Status, Befehle und Absturzprotokoll über die Bibliothek von teddyCloud (braucht den Web-Port).':'Status, commands and crash log through teddyCloud\'s library (needs the web port).',
 'Aufgelegte Tonies an teddyCloud melden':'Report placed tonies to teddyCloud',
@@ -721,7 +728,7 @@ async function load(){
     {const z=cfg.timezone||'CET-1CEST,M3.5.0,M10.5.0/3',o=$('tz');if(![...o.options].some(x=>x.value===z))o.add(new Option(T('eigene: {z}',{z}),z));o.value=z;}
     $('fcint').value=String(cfg.freshness_interval||60);
     $('fwinfo').textContent='TeddyBox '+(cfg.fw_version||'?')+' · '+(cfg.fw_slot||'?');
-    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=cfg.charge_led!==false;
+    $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=!!cfg.charge_led;
     certs();renderHw();
     $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;
     if(cfg.box_id){$('bkcname').textContent='toniebox-'+cfg.box_id+'-certs.zip';$('bksize').textContent='toniebox-'+cfg.box_id+'-flash.bin';}
@@ -792,6 +799,29 @@ async function ccRun(){
   $('ccbtn').disabled=false;
 }
 $('ccbtn').onclick=ccRun;
+/* battery curve: export (to build a learned curve into the firmware as the base), reset for a new battery */
+$('bcexp').onclick=async()=>{
+  try{
+    const c=await (await fetch('/api/battery_curve')).json(),pct=[...Array(11).keys()].map(i=>i*10);
+    const rows=pct.map((p,i)=>p+' %: '+(c.critical_mv+c.mv[i])+' mV'+(c.mv[i]!==c.base[i]?' ('+T('Basis')+' '+(c.critical_mv+c.base[i])+')':'')).join('\n');
+    const L=c.last,last=L?'\n'+T('Letzte Entladung ({w}): {h} h, davon {p} h Abspielen, {i} h an ohne Abspielen, {s} h Schlaf',{w:T(L.critical?'bis zur Abschaltung':'bis zum Ladegerät'),h:L.hours,p:L.playing_h,i:L.idle_h,s:L.asleep_h}):'';
+    const txt=T('Gelernt aus {c} vollen und {p} Teil-Entladungen',{c:c.learned,p:c.partial})+last+'\n\n'+rows+'\n\n'+T('Für die Firmware (discharge_model.c):')+'\n'+c.c_line+'\n\n'+JSON.stringify(c);
+    $('bcout').textContent=txt;$('bcout').hidden=false;
+    /* the page is http: navigator.clipboard is not there, copy via a selected textarea */
+    let copied=false;
+    try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(txt);copied=true;}}catch(e){}
+    if(!copied){const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.append(ta);ta.select();
+      try{copied=document.execCommand('copy');}catch(e){}ta.remove();}
+    /* and as a file */
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));
+    a.download='teddybox-akkukurve-'+(cfg.box_id||'box')+'.txt';document.body.append(a);a.click();a.remove();
+    $('bcout').textContent=(copied?T('Kopiert und als Datei gespeichert.'):T('Als Datei gespeichert.'))+'\n\n'+txt;
+  }catch(e){$('bcout').textContent=T('Keine Antwort der Box.');$('bcout').hidden=false;}
+};
+$('bcreset').onclick=async()=>{
+  if(!confirm(T('Gelernte Akkukurve vergessen und wieder mit der Basiskurve anfangen (z. B. nach einem Akkutausch)?')))return;
+  try{await fetch('/api/battery_curve/reset',{method:'POST'});cfg=await (await fetch('/api/config')).json();renderHw();$('bcout').textContent=T('Zurückgesetzt.');$('bcout').hidden=false;}catch(e){}
+};
 /* what the board has; another accelerometer or a missing part is said plainly */
 function renderHw(){
   const h=cfg.hw;if(!h)return;

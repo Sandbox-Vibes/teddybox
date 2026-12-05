@@ -119,18 +119,25 @@ identify a box and the setup guides for each chip.
     when a tonie starts (amplifier, WiFi, download; ~100 mV for half a
     minute) from counting as low
 - **Charging light while switched off** (`charge_led`, setup page Box →
-  "Ladeanzeige", on by default): on the charging station the LED pulses
-  dimmed orange; dimmed green once the learned time for a full charge has
-  passed. It is an estimate: on the station the battery reading is lifted by
-  the charger and flat for hours, so the box counts time from the level it
-  had before (last reading off the station). The time of a full charge
-  starts at 8 h and is learned (NVS `TB_CHG`): 30 min after a charge the
-  level reached and the time on the station correct it (a charge that ended
-  full can only shorten it). Instead of deep sleep the box stays awake with
-  WiFi, audio and SD card off (an estimated 20 mA, not measured, from the
-  charger); an ear starts
-  it, taking it off the station puts it to sleep. Off: deep sleep on the
-  station as before, checking every 5 minutes. Host test
+  "Ladeanzeige", **off by default, still being tested**): on the charging
+  station the LED lights dimmed orange (steady); dimmed green once the
+  learned time for a full charge has passed. It is an estimate: on the
+  station the battery reading is lifted by the charger and flat for hours,
+  so the box counts time from the level it had before (last reading off the
+  station). The time of a full charge starts at 4 h (tonies: about 3 h from
+  empty) and is learned (NVS `TB_CHG`): 30 min after a charge the level
+  reached and the time on the station correct it (a charge that ended full
+  can only shorten it); "Akkukurve zurücksetzen" forgets it too. The charge
+  itself is noted with the light off too: the box wakes every 5 minutes on
+  the station in deep sleep and notes start and end there. Instead of
+  deep sleep the box stays awake with WiFi, audio and SD card off. Open
+  question: after one night with the (then pulsing) light the battery was
+  only half full (3.86 V instead of 4.05 V after a night in deep sleep).
+  Possibly the changing load looked like the end of charge to the NiMH
+  charger (-dV), so the light is steady now; until a comparison shows it
+  charges as fully, it stays off by default. An ear starts the box, taking
+  it off the station puts it to sleep. Off: deep sleep on the station as
+  before, checking every 5 minutes. Host test
   `tests/host/test_charge_model.c`.
 - Content download from teddyCloud (`/v2/content`, resume via `Range`),
   tag password read from the tag and sent as `Authorization: BD <hex>`;
@@ -873,7 +880,21 @@ often right after a long download.
   - back on the charger earlier gives the upper part, once a complete one
     gave the capacity (an eighth of the way);
   - stored in NVS (`TB_DIS`), the setup page shows it (System, Hardware,
-    "Battery curve"), the log names the points.
+    "Battery curve"), the log names the points;
+  - **export** (System, Hardware, "Akkukurve exportieren", also
+    `GET /api/battery_curve`): the voltage at each 10 % next to the base
+    curve, and the line `static const uint16_t default_mv[DIS_POINTS] = {…};`
+    that replaces the base curve in `discharge_model.c` (the only place it is
+    defined; a host test checks the line is there once and rising). A curve
+    learned on real boxes can so become the base for every box, which then
+    keeps learning on top of it;
+  - **reset** ("Akkukurve zurücksetzen", `POST /api/battery_curve/reset`),
+    e.g. after a new battery: back to the base curve.
+
+  Test file for a full discharge: `node tests/battery/make_discharge_taf.mjs
+  out.taf [hours]` makes a 12 h TAF (72 chapters of 10 min, speech-like
+  story and music at the loudness of tonies, about -18 dBFS RMS) with the
+  box's own encoder; upload it to a spare tag on the setup page.
 
   Cost: about 300 bytes RTC memory, a few additions every 2 s, one NVS write
   per learned discharge. It learns only from discharges that start full;

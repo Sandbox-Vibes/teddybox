@@ -16,7 +16,7 @@ int main(void)
 
     settings_t *s = settings_get_mutable();
     /* compiled-in defaults */
-    CHECK(s->decoder_celt && s->cpu_mhz == 160 && !s->claim && s->dl_playing_kib_s == 0 && s->readahead && s->volume_max_hdp == 100 && s->tc_box_settings && s->ears_poweroff && s->charge_led && !s->text_de);
+    CHECK(s->decoder_celt && s->cpu_mhz == 160 && !s->claim && s->dl_playing_kib_s == 0 && s->readahead && s->volume_max_hdp == 100 && s->tc_box_settings && s->ears_poweroff && !s->charge_led && !s->text_de);
     strcpy(s->cloud_host, "192.168.178.20");
     s->cloud_port = 8443;
     s->freshness_min = 30;
@@ -35,7 +35,7 @@ int main(void)
     s->slap_level = 5;
     s->slap_reverse = true;
     s->tilt_level = 0;
-    s->charge_led = false;
+    s->charge_led = true;
     s->boxine_fallback = true;
     s->user_agent_original = true;
     CHECK(!strcmp(s->boxine_ca, "/spiflash/cert/ca.der"));
@@ -63,7 +63,7 @@ int main(void)
     CHECK(s->speaker_eq == SPEAKER_EQ_LOWCUT);
     CHECK(s->led_brightness == 1);
     CHECK(s->slap_level == 5 && s->slap_reverse && s->tilt_level == 0);
-    CHECK(!s->charge_led);
+    CHECK(s->charge_led);
     CHECK(!strcmp(s->boxine_host, "prod.de.tbs.toys"));
     CHECK(!strcmp(s->boxine_ca, "/sdcard/teddybox/boxine-ca.der"));
 
@@ -107,9 +107,9 @@ int main(void)
     f = fopen(SETTINGS_INI_PATH, "w"); fputs("charge_led = 2\n", f); fclose(f);
     settings_load_ini();
     CHECK(s->slap_level == 0); /* untouched by the bad line */
-    f = fopen(SETTINGS_INI_PATH, "w"); fputs("charge_led = 1\n", f); fclose(f);
+    f = fopen(SETTINGS_INI_PATH, "w"); fputs("charge_led = 0\n", f); fclose(f);
     settings_load_ini();
-    CHECK(s->charge_led);
+    CHECK(!s->charge_led);
 
     /* nightly update: hour and timezone, invalid values keep the previous one */
     s->update_hour = 3; snprintf(s->timezone, sizeof(s->timezone), "CET-1CEST,M3.5.0,M10.5.0/3");

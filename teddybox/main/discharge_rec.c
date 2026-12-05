@@ -38,6 +38,10 @@ static RTC_NOINIT_ATTR struct
     uint32_t units;
     int64_t last_s;
     dis_sample_t s[DIS_MAX_SAMPLES];
+    /* seconds of the running discharge, and of the last one that ended */
+    int64_t start_s;
+    uint32_t play_s, idle_s, sleep_s;
+    discharge_stats_t last;
 } dr;
 
 static dis_curve_t curve;
@@ -91,6 +95,26 @@ void discharge_init(void)
     ha_battery_set_curve(&curve);
 }
 
+const dis_curve_t *discharge_curve(void)
+{
+    return &curve;
+}
+
+void discharge_reset(void)
+{
+    dis_curve_default(&curve);
+    dr.active = 0;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK)
+    {
+        nvs_erase_key(h, "curve");
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    charge_reset_learned();
+    ESP_LOGI(TAG, "Battery curve and charging time reset");
+}
+
 void discharge_learned(int *complete, int *partial)
 {
     *complete = curve.learned;
@@ -121,8 +145,22 @@ static void add_sample(uint16_t above)
 
 static void stop(const char *why)
 {
-    ESP_LOGI(TAG, "Discharge ended (%s): %u samples, %lu units", why, dr.n, (unsigned long)dr.units);
+    dr.last.wall_s = (uint32_t)(now_s() - dr.start_s);
+    dr.last.play_s = dr.play_s;
+    dr.last.idle_s = dr.idle_s;
+    dr.last.sleep_s = dr.sleep_s;
+    dr.last.units = dr.units;
+    dr.last.samples = dr.n;
+    dr.last.critical = !strcmp(why, "critical");
+    ESP_LOGI(TAG, "Discharge ended (%s): %u samples, %lu units; %lu min in all: %lu playing, %lu idle, %lu asleep", why,
+             dr.n, (unsigned long)dr.units, (unsigned long)dr.last.wall_s / 60, (unsigned long)dr.play_s / 60,
+             (unsigned long)dr.idle_s / 60, (unsigned long)dr.sleep_s / 60);
     dr.active = 0;
+}
+
+const discharge_stats_t *discharge_last(void)
+{
+    return dr.last.wall_s ? &dr.last : NULL;
 }
 
 void discharge_tick(void)
@@ -152,6 +190,8 @@ void discharge_tick(void)
         dr.units = 0;
         dr.step = STEP_MV;
         dr.last_s = now;
+        dr.start_s = now;
+        dr.play_s = dr.idle_s = dr.sleep_s = 0;
         if (full)
         {
             ESP_LOGI(TAG, "Discharge from full started");
@@ -177,10 +217,13 @@ void discharge_tick(void)
     if (dt > 10)
     {
         dr.units += (uint32_t)dt * DIS_UNITS_SLEEP; /* was asleep */
+        dr.sleep_s += (uint32_t)dt;
     }
     else if (dt > 0)
     {
-        dr.units += (uint32_t)dt * (pb_is_playing() ? DIS_UNITS_PLAY : DIS_UNITS_IDLE);
+        bool play = pb_is_playing();
+        dr.units += (uint32_t)dt * (play ? DIS_UNITS_PLAY : DIS_UNITS_IDLE);
+        *(play ? &dr.play_s : &dr.idle_s) += (uint32_t)dt;
     }
     uint32_t rest = battery_get_rest_mv(), crit = settings_get()->bat_critical_mv;
     if (rest > crit)
@@ -199,6 +242,10 @@ void discharge_critical(void)
     {
         save();
         log_curve("Learned from a complete discharge");
+    }
+    else
+    {
+        ESP_LOGW(TAG, "Discharge not used: %s", dr.n && dr.s[0].above < DIS_FULL_MIN_MV ? "did not start full" : "too short or too few points");
     }
     stop("critical");
 }

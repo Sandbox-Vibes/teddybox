@@ -3,7 +3,8 @@
    (pure functions, host test tests/host/test_charge_model.c) */
 
 /* minutes a full charge takes until one was learned: rather late than early */
-#define CHARGE_FULL_MIN_DEFAULT 480
+/* tonies: an empty battery is full after about 3 h; with some margin */
+#define CHARGE_FULL_MIN_DEFAULT 240
 #define CHARGE_FULL_MIN_MIN 120
 #define CHARGE_FULL_MIN_MAX 1200
 

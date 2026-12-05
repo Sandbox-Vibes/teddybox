@@ -441,6 +441,15 @@ void app_main(void)
        else than a due update goes straight back to sleep */
     maint_clock_wake();
     charge_init();
+    {
+        /* woken from deep sleep: on the station or not, for the charge session
+           (needed for the battery curve, also with the charging light off) */
+        esp_sleep_wakeup_cause_t wc = esp_sleep_get_wakeup_cause();
+        if (wc == ESP_SLEEP_WAKEUP_TIMER || wc == ESP_SLEEP_WAKEUP_EXT0 || wc == ESP_SLEEP_WAKEUP_EXT1)
+        {
+            charge_station(audio_board_charger_present());
+        }
+    }
     const bool charge_light = charge_led_enabled();
     audio_board_set_charge_display(charge_light);
     const bool maint_mode = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();

@@ -6,6 +6,7 @@ CFLAGS := -Wall -Wextra -O1 -I$(MAIN)
 test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model
 	./test_charge_model
 	./test_discharge_model
+	python3 -c "import re; s=open('$(MAIN)/discharge_model.c').read(); m=re.findall(r'^static const uint16_t default_mv\[DIS_POINTS\] = \{([0-9, ]+)\};$$', s, re.M); v=[int(x) for x in m[0].split(',')]; assert len(m)==1 and len(v)==11 and v[0]==0 and all(a<b for a,b in zip(v,v[1:])), m; print('base curve line: one line as the export writes it, rising:', v)"
 	python3 check_mdns.py
 	python3 check_ledman.py
 	python3 test_install.py

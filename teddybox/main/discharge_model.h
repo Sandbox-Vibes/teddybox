@@ -14,6 +14,11 @@
 
 #define DIS_POINTS 11 /* 0, 10, ... 100 % */
 #define DIS_MAX_SAMPLES 48
+/* a discharge only counts as "from full" if the first rest voltage after the
+   charge is at least this far above critical (3.90 V with 3.60 V): a charge
+   the time estimate thought full but was not (seen: 3.86 V after a night,
+   empty after 74 minutes) would teach a much too steep curve */
+#define DIS_FULL_MIN_MV 300
 
 /* time units per second (rough share of the current) */
 #define DIS_UNITS_PLAY 100

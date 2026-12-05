@@ -88,6 +88,16 @@ int main(void)
     CHECK("partial leaves 10-40 % alone", d.mv[1] == before_partial.mv[1] && d.mv[2] == before_partial.mv[2] &&
                                              d.mv[3] == before_partial.mv[3] && d.mv[4] == before_partial.mv[4] && d.partial == 1);
 
+    /* the report: thought full after a night, 3.86 V at the start, empty after 74 min of playing */
+    {
+        dis_curve_t r;
+        dis_curve_default(&r);
+        dis_sample_t h[12];
+        for (int i = 0; i < 12; i++)
+            h[i] = (dis_sample_t){.t = (uint32_t)i * 37000, .above = (uint16_t)(260 - i * 22)};
+        CHECK("discharge from 3.86 V (not full) is refused", !dis_learn_complete(&r, h, 12, 444000) && r.learned == 0);
+    }
+
     /* not usable */
     dis_curve_t e;
     dis_curve_default(&e);
