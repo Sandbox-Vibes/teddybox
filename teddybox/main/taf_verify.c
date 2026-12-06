@@ -202,13 +202,13 @@ static void spawn(verify_job_t *src)
         return;
     }
     *job = *src;
+    /* logged before: the task may already have freed the job afterwards */
+    ESP_LOGI(TAG, "Checking '%s' in the background", job->filename);
     if (xTaskCreatePinnedToCore(verify_task, "[TB] verify", VERIFY_STACK, job, VERIFY_PRIO, NULL, tskNO_AFFINITY) != pdPASS)
     {
         free(job);
         running = false;
-        return;
     }
-    ESP_LOGI(TAG, "Checking '%s' in the background", job->filename);
 }
 
 void taf_verify_start(const char *filename, const uint8_t *sha1, size_t sha1_len, uint64_t num_bytes,
