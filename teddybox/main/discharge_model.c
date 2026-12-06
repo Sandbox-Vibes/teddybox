@@ -4,11 +4,15 @@
    where the box switches off = 0 %) at 0, 10, ... 100 %, used until the box
    learned its own. 3 cell NiMH pack (50AA5S, 3.6 V): nearly flat around
    1.23-1.27 V per cell for most of its capacity, steep when full and when
-   empty; 70 mV (3670 mV, "battery low" in the original firmware) = 10 %.
-   An estimate from typical NiMH curves so far. To replace it with a curve
-   learned on real boxes: setup page, System > Hardware > battery curve,
-   "Export" gives this line (tests/host/test_discharge_model.c checks it). */
-static const uint16_t default_mv[DIS_POINTS] = {0, 70, 100, 130, 150, 173, 200, 233, 275, 350, 550};
+   empty. Measured: learned from three full discharges of one box (Dec
+   2026: 9.4 h at volume 40 %, 8.8 h at 70 %, 8.8 h at 100 %, LED 3/3); the
+   three runs lay within 10 mV of each other from 80 % down, so the volume
+   hardly moves it (#78). It was an estimate from typical NiMH curves before
+   ({0, 70, 100, 130, 150, 173, 200, 233, 275, 350, 550}), 15-30 mV higher in
+   the middle. Each box still learns its own. To export a learned curve:
+   setup page, System > Hardware > battery curve, "Export" gives this line
+   (tests/host/test_discharge_model.c checks it). */
+static const uint16_t default_mv[DIS_POINTS] = {0, 55, 85, 109, 128, 151, 173, 203, 238, 324, 550};
 
 void dis_curve_default(dis_curve_t *c)
 {
