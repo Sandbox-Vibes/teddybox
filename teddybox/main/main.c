@@ -29,6 +29,7 @@
 #include "periph_sdcard.h"
 #include "board.h"
 #include "playback.h"
+#include "taf_verify.h"
 #include "wifi.h"
 #include "accel.h"
 #include "ear_gestures.h"
@@ -962,6 +963,7 @@ shutdown:
     audio_board_set_timer_wakeup(maint_sleep_us());
     maint_clock_sleep();
     ledman_change("poweroff");
+    taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
     audio_board_sdcard_unmount();
     rtc_checksum_update();
