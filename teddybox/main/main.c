@@ -1114,6 +1114,11 @@ shutdown:
     ledman_change("poweroff");
     taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
+    /* a download still writing finishes its block first (at most 1.5 s) */
+    for (int i = 0; i < 30 && cloud_download_busy(); i++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
     sdlog_stop();
     audio_board_sdcard_unmount();
     rtc_checksum_update();

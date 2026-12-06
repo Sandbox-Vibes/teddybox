@@ -237,14 +237,35 @@ audio_hal_handle_t audio_board_codec_init(void)
     return codec_hal;
 }
 
+/* esp_peripherals lib/sdcard: unmounts the FAT volume and frees the card and
+   the SDMMC host (esp_vfs_fat_sdcard_unmount) */
+extern esp_err_t sdcard_unmount(const char *base_path, periph_sdcard_mode_t mode);
+
 esp_err_t audio_board_sdcard_unmount()
 {
-    if(esp_periph_stop(sdcard_handle) != ESP_OK)
+    if (!sdcard_handle)
     {
-        ESP_LOGE(TAG, "Stopping SD failed");
-        return ESP_FAIL;
+        return ESP_OK;
     }
-    
+    /* no more card detect events (esp_periph_stop only sets a flag: it does
+       not unmount anything, #97) */
+    esp_periph_stop(sdcard_handle);
+    if (!periph_sdcard_is_mounted(sdcard_handle))
+    {
+        return ESP_OK;
+    }
+    /* unregisters the volume (waits for an access in progress: the volume
+       lock), frees the card and stops the SDMMC host, so no transfer runs
+       when the card loses its power. Files still open lose what they did not
+       sync: settings are saved and closed before, a download resumes from its
+       .tmp next time. */
+    esp_err_t err = sdcard_unmount("/sdcard", SD_MODE_4_LINE);
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "SD card unmount failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    ESP_LOGI(TAG, "SD card unmounted");
     return ESP_OK;
 }
 
