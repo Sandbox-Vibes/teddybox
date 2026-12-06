@@ -47,15 +47,19 @@ void app_main(void)
     wait_idle();
     check("damaged file renamed", !exists("/sdcard/bad.taf") && exists("/sdcard/bad.taf.bad"));
 
-    /* playing: rename only when closed (the assets FAT is small: one copy less) */
+    /* playing: not checked next to the playback (#89), the check starts when
+       the file is closed (the assets FAT is small: one copy less) */
     unlink("/sdcard/bad.taf.bad");
     write_file("/sdcard/bad2.taf", true);
     taf_verify_set_playing("/sdcard/bad2.taf");
     taf_verify_start("/sdcard/bad2.taf", taf_sha1, 20, taf_num_bytes, 3);
+    check("no check while playing", !taf_verify_running());
     wait_idle();
-    check("playing damaged file kept until closed", exists("/sdcard/bad2.taf"));
+    check("playing damaged file kept until closed", exists("/sdcard/bad2.taf") && !exists("/sdcard/bad2.taf.bad"));
     taf_verify_file_closed("/sdcard/bad2.taf");
-    check("renamed when closed", !exists("/sdcard/bad2.taf") && exists("/sdcard/bad2.taf.bad"));
+    check("check starts when closed", taf_verify_running());
+    wait_idle();
+    check("renamed after the check", !exists("/sdcard/bad2.taf") && exists("/sdcard/bad2.taf.bad"));
 
     /* audio id 1 already good: no second check */
     taf_verify_start("/sdcard/good.taf", taf_sha1, 20, taf_num_bytes, 1);

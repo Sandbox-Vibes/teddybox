@@ -6,6 +6,7 @@ int main(int argc, char **argv)
     ha_ctx_t ctx = {"teddybox_aabbccddeeff", "teddybox/aabbccddeeff", "homeassistant", "testver", 80};
     char topic[128], payload[1024];
     if (argc > 1 && !strcmp(argv[1], "discovery")) {
+        ctx.battery_test = 1; /* all entities, as in the debug build */
         for (int i = 0; i < ha_discovery_count(); i++) {
             int n = ha_discovery(&ctx, i, topic, sizeof topic, payload, sizeof payload);
             if (n < 0) { fprintf(stderr, "FAIL discovery %d\n", i); return 1; }
@@ -58,6 +59,17 @@ int main(int argc, char **argv)
         ha_discovery(&ctx, 0, topic, sizeof topic, payload, sizeof payload);
         ok = strstr(payload, "\"sw_version\":\"testver\",\"configuration_url\":\"http://192.168.10.42/\"}") != NULL;
         printf("%s configuration_url in the device\n", ok ? "ok  " : "FAIL"); fails += !ok;
+        /* battery test switch: only in the debug build, otherwise an empty config removes it */
+        for (int i = 0; i < ha_discovery_count(); i++) {
+            ctx.battery_test = 0;
+            int n = ha_discovery(&ctx, i, topic, sizeof topic, payload, sizeof payload);
+            if (!strstr(topic, "/battery_test/")) continue;
+            ok = n == 0 && payload[0] == 0;
+            ctx.battery_test = 1;
+            ok = ok && ha_discovery(&ctx, i, topic, sizeof topic, payload, sizeof payload) > 0 && strstr(payload, "cmd/battery_test");
+            printf("%s battery test switch only in the debug build\n", ok ? "ok  " : "FAIL"); fails += !ok;
+        }
+        ctx.battery_test = 0;
         ctx.config_url = NULL;
         return fails != 0;
     }
@@ -106,11 +118,11 @@ int main(int argc, char **argv)
         fails += !ok;
         printf("%s %-40s %-6s -> %d %d\n", ok ? "ok  " : "FAIL", c[i].t, c[i].d, got, v);
     }
-    /* NiMH curve: thresholds, monotonic, interpolation, shift with a different critical value */
+    /* base curve (discharge_model.c): thresholds, monotonic, interpolation, shift with a different critical value */
     struct { unsigned mv, crit; int want; } b[] = {
-        {0, 3600, -1}, {3500, 3600, 0}, {3600, 3600, 0}, {3670, 3600, 10}, {3700, 3600, 20},
-        {3747, 3600, 39}, {3800, 3600, 60}, {3850, 3600, 75}, {4000, 3600, 95}, {4150, 3600, 100},
-        {4634, 3600, 100}, {3720, 3650, 10},
+        {0, 3600, -1}, {3500, 3600, 0}, {3600, 3600, 0}, {3655, 3600, 10}, {3670, 3600, 15},
+        {3700, 3600, 26}, {3747, 3600, 48}, {3800, 3600, 69}, {3850, 3600, 81}, {4000, 3600, 93},
+        {4150, 3600, 100}, {4634, 3600, 100}, {3720, 3650, 15},
     };
     for (unsigned i = 0; i < sizeof b / sizeof b[0]; i++) {
         int got = ha_battery_percent(b[i].mv, b[i].crit);
@@ -123,12 +135,39 @@ int main(int argc, char **argv)
         if (p < (int)last) { fails++; printf("FAIL battery curve not monotonic at %u\n", mv); }
         last = p;
     }
+    /* a learned curve is used once it learned something, the fixed one before */
+    {
+        dis_curve_t c;
+        dis_curve_default(&c);
+        c.mv[3] = 110; c.mv[4] = 120; c.mv[5] = 130;
+        ha_battery_set_curve(&c);
+        int fixed = ha_battery_percent(3730, 3600);
+        c.learned = 1;
+        int learned = ha_battery_percent(3730, 3600);
+        ha_battery_set_curve(NULL);
+        int ok = fixed == 41 && learned == 50 && ha_battery_percent(3730, 3600) == 41;
+        fails += !ok;
+        printf("%s learned battery curve: 130 mV above critical %d %% fixed, %d %% learned\n", ok ? "ok  " : "FAIL", fixed, learned);
+    }
     /* diagnostics */
     {
-        char d[192];
-        ha_diag_t dg = {.free_kb = 251, .min_free_kb = 138, .boot_iso = "2026-11-20T11:05:00+00:00", .reset = "task watchdog", .slot = "ota_1", .update = "21.11. 03:12: 2 Tonie(s) aktualisiert"};
+        char d[640];
+        ha_diag_t dg = {.free_kb = 251, .min_free_kb = 138, .boot_iso = "2026-11-20T11:05:00+00:00", .reset = "task watchdog", .slot = "ota_1", .update = "21.11. 03:12: 2 Tonie(s) aktualisiert",
+                        .bat_mv = "3600,3670,3700,3730,3750,3773,3800,3833,3875,3950,4150", .last_critical = -1};
         int n = ha_diag_json(&dg, d, sizeof(d));
-        int ok = n > 0 && !strcmp(d, "{\"free_kb\":251,\"min_free_kb\":138,\"boot\":\"2026-11-20T11:05:00+00:00\",\"reset\":\"task watchdog\",\"slot\":\"ota_1\",\"update\":\"21.11. 03:12: 2 Tonie(s) aktualisiert\"}");
+        int ok = n > 0 && !strcmp(d, "{\"free_kb\":251,\"min_free_kb\":138,\"boot\":\"2026-11-20T11:05:00+00:00\",\"reset\":\"task watchdog\",\"slot\":\"ota_1\",\"update\":\"21.11. 03:12: 2 Tonie(s) aktualisiert\","
+                                    "\"bat\":{\"learned\":0,\"partial\":0,\"mv\":[3600,3670,3700,3730,3750,3773,3800,3833,3875,3950,4150],\"last_h\":null}}");
+        fails += !ok;
+        printf("%s diag %s\n", ok ? "ok  " : "FAIL", d);
+        /* with a last discharge */
+        dg.bat_learned = 1;
+        dg.last_critical = 1;
+        dg.last_h10 = 74;
+        dg.last_play_h10 = 71;
+        dg.last_idle_h10 = 2;
+        dg.last_sleep_h10 = 1;
+        n = ha_diag_json(&dg, d, sizeof(d));
+        ok = n > 0 && strstr(d, "\"last_h\":7.4,\"last_playing_h\":7.1,\"last_idle_h\":0.2,\"last_asleep_h\":0.1,\"last_to\":\"critical\"}}") && strstr(d, "\"learned\":1");
         fails += !ok;
         printf("%s diag %s\n", ok ? "ok  " : "FAIL", d);
         dg.boot_iso = "";

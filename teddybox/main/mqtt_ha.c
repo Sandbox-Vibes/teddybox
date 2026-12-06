@@ -19,6 +19,7 @@
 #include "mqtt_client.h"
 
 #include "mqtt_ha.h"
+#include "wifi.h"
 #include "box_state.h"
 #include "board.h"
 #include "mqtt_ha_payload.h"
@@ -36,6 +37,7 @@ static const char *TAG = "MQTT";
 #define POLL_INTERVAL_MS 1000
 
 static esp_mqtt_client_handle_t client = NULL;
+static volatile bool client_started;
 static volatile bool connected = false;
 static volatile bool announce = false;
 
@@ -182,7 +184,7 @@ static void mqtt_publish_diag(void)
 {
     static box_diag_t b;
     box_diag_collect(&b);
-    char json[320];
+    static char json[640]; /* static: the MQTT task stack is small */
     int len = ha_diag_json(&b.d, json, sizeof(json));
     if (len > 0)
     {
@@ -204,6 +206,19 @@ static void mqtt_ha_task(void *arg)
     UBaseType_t stack_warned = 0;
     TickType_t last_sent = 0;
     TickType_t last_diag = 0;
+
+    /* start the client once the box has an address: started before, the
+       first connect fails at once and the client waits its reconnect time
+       (10 s) before the next try */
+    while (!client_started && !wifi_is_connected())
+    {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    if (!client_started)
+    {
+        client_started = true;
+        esp_mqtt_client_start(client);
+    }
 
     while (true)
     {
@@ -293,6 +308,7 @@ void mqtt_ha_init(void)
         .prefix = s->ha_discovery_prefix,
         .sw_version = sw_version,
         .volume_max = s->volume_max,
+        .battery_test = BATTERY_TEST_BUILT,
     };
 
     esp_mqtt_client_config_t cfg = {
@@ -319,7 +335,7 @@ void mqtt_ha_init(void)
         return;
     }
     esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
-    esp_mqtt_client_start(client);
+    /* started by mqtt_ha_task when WiFi is up */
 
     xTaskCreate(&mqtt_ha_task, "[TB] mqtt_ha", 5120 /* 2.5 KB used incl. discovery */, NULL, 4, NULL);
     ESP_LOGI(TAG, "Home Assistant integration started, topic %s", base_topic);
@@ -340,5 +356,8 @@ void mqtt_ha_shutdown(void)
         esp_mqtt_client_publish(client, avail_topic, "offline", 0, 1, 1);
         vTaskDelay(pdMS_TO_TICKS(300));
     }
-    esp_mqtt_client_stop(client);
+    if (client_started)
+    {
+        esp_mqtt_client_stop(client);
+    }
 }

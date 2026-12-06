@@ -3,8 +3,12 @@ MAIN := ../../teddybox/main
 DAC := ../../teddybox/components/toniebox/dac3100
 CFLAGS := -Wall -Wextra -O1 -I$(MAIN)
 
-test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min
+test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model
+	./test_charge_model
+	./test_discharge_model
+	python3 -c "import re; s=open('$(MAIN)/discharge_model.c').read(); m=re.findall(r'^static const uint16_t default_mv\[DIS_POINTS\] = \{([0-9, ]+)\};$$', s, re.M); v=[int(x) for x in m[0].split(',')]; assert len(m)==1 and len(v)==11 and v[0]==0 and all(a<b for a,b in zip(v,v[1:])), m; print('base curve line: one line as the export writes it, rising:', v)"
 	python3 check_mdns.py
+	python3 check_ledman.py
 	python3 test_install.py
 	node test_md5.mjs
 	./test_tonie_names
@@ -37,13 +41,19 @@ test_tonie_names: test_tonie_names.c $(MAIN)/tonie_names.c
 test_ear_gestures: test_ear_gestures.c $(MAIN)/ear_gestures.c
 	$(CC) $(CFLAGS) $^ -o $@
 
+test_discharge_model: test_discharge_model.c $(MAIN)/discharge_model.c $(MAIN)/discharge_model.h
+	$(CC) $(CFLAGS) test_discharge_model.c $(MAIN)/discharge_model.c -o $@
+
+test_charge_model: test_charge_model.c $(MAIN)/charge_model.c $(MAIN)/charge_model.h
+	$(CC) $(CFLAGS) test_charge_model.c $(MAIN)/charge_model.c -o $@
+
 test_sleep_timer: test_sleep_timer.c $(MAIN)/sleep_timer.c
 	$(CC) $(CFLAGS) $^ -o $@
 
 test_rtnl: test_rtnl.c $(MAIN)/rtnl_encode.c
 	$(CC) $(CFLAGS) $^ -o $@
 
-test_mqtt_ha_payload: test_mqtt_ha_payload.c $(MAIN)/mqtt_ha_payload.c
+test_mqtt_ha_payload: test_mqtt_ha_payload.c $(MAIN)/mqtt_ha_payload.c $(MAIN)/discharge_model.c
 	$(CC) $(CFLAGS) $^ -o $@
 
 # freshness.c with ESP-IDF headers replaced by small stubs
@@ -77,4 +87,4 @@ clean:
 	$(MAKE) -C nfc_sim clean
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
-	rm -f test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux
+	rm -f test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux

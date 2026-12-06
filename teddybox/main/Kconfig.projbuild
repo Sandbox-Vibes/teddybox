@@ -1,0 +1,30 @@
+menu "TeddyBox"
+
+config TEDDYBOX_BATTERY_TEST
+    bool "Battery test mode (debug build)"
+    default n
+    help
+        Builds in the battery test mode: a box asleep on the charging
+        station starts by itself when the station loses its power and plays
+        the tonie from the start (automatic charge/discharge test with a
+        switchable plug). Not for everyday use. Build it with
+        idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build
+
+config TEDDYBOX_SD_LOG
+    bool "Log to the SD card (debug build)"
+    default n
+    help
+        Writes the whole log (what the serial port shows) to tb_log.txt on
+        the SD card as well; the setup page downloads and deletes it. Costs
+        about 11 KB RAM (buffer, writer task).
+
+config TEDDYBOX_DAC_CLIP_LOG
+    bool "Log DAC overflows (debug build)"
+    default n
+    help
+        Reads the DAC3100 overflow flags once a second during playback and
+        logs when the DAC clipped, with volume step, output and tonie: shows
+        whether the loud volume steps (+1.5/+2.5 dB digital gain) clip loud
+        content (#93).
+
+endmenu

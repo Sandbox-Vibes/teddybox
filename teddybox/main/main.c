@@ -29,6 +29,7 @@
 #include "periph_sdcard.h"
 #include "board.h"
 #include "playback.h"
+#include "taf_verify.h"
 #include "wifi.h"
 #include "accel.h"
 #include "ear_gestures.h"
@@ -36,6 +37,8 @@
 #include "dac3100.h"
 #include "ota.h"
 #include "maint.h"
+#include "charge_led.h"
+#include "discharge_rec.h"
 #include "esp_pm.h"
 #include "nfc.h"
 #include "cloud.h"
@@ -49,6 +52,7 @@
 #include "control.h"
 #include "rtnl.h"
 #include "crashlog.h"
+#include "sdlog.h"
 #include "sleep_timer.h"
 #include "mqtt_ha.h"
 #include "tc_remote.h"
@@ -178,6 +182,25 @@ void ctrl_request_volume_min(int db)
 
 void ctrl_request_save(void)
 {
+    ctrl_save_request = true;
+}
+
+void ctrl_request_charge(int light, int test)
+{
+    settings_t *s = settings_get_mutable();
+    if (light >= 0)
+    {
+        s->charge_led = light;
+    }
+    if (test >= 0)
+    {
+        s->battery_test = test && BATTERY_TEST_BUILT;
+    }
+    /* NVS copies (known before the SD card at the next wake), board flags */
+    charge_led_set_enabled(s->charge_led);
+    charge_set_battery_test(s->battery_test);
+    audio_board_set_charge_display(s->charge_led);
+    audio_board_set_battery_test(s->battery_test);
     ctrl_save_request = true;
 }
 
@@ -394,25 +417,136 @@ static bool rtc_checksum_valid()
 }
 
 /* settings the board takes directly: EQ, lowest volume step, LED */
+/* LED colours by the state of the box, once a second: battery low (orange)
+   wins over no WiFi (red pulse when idle); WiFi only counts as missing after
+   30 s, so a start or a short drop shows nothing */
+#ifdef CONFIG_TEDDYBOX_DAC_CLIP_LOG
+/* debug build: did the DAC clip? Overflow flags once a second while playing,
+   the first one at once, then a summary per minute */
+static void clip_tick(void)
+{
+    static int64_t next, summary_at;
+    static int seconds, total, last_step = -1;
+    static uint64_t last_uid;
+    int64_t now = esp_timer_get_time();
+    if (now < next)
+    {
+        return;
+    }
+    next = now + 1000000;
+    if (!pb_is_playing())
+    {
+        dac3100_overflow_flags(); /* clear what the startup or a beep left */
+        return;
+    }
+    uint8_t f = dac3100_overflow_flags();
+    int step = dac3100_volume_index(rtc_storage.volume);
+    uint64_t uid = nfc_get_current_uid();
+    if (f)
+    {
+        total++;
+        if (seconds++ == 0 || step != last_step || uid != last_uid)
+        {
+            ESP_LOGW(TAG, "DAC overflow (%s%s%s) at volume step %d/16, %s, tonie %llX", f & DAC3100_OVF_LEFT ? "L" : "",
+                     f & DAC3100_OVF_RIGHT ? "R" : "", f & DAC3100_OVF_SHIFTER ? " shifter" : "", step + 1,
+                     dac3100_get_output() == DAC3100_OUT_HEADPHONE ? "headphones" : "speaker", (unsigned long long)uid);
+            summary_at = now + 60000000;
+        }
+        last_step = step;
+        last_uid = uid;
+    }
+    if (seconds && now >= summary_at)
+    {
+        ESP_LOGW(TAG, "DAC overflow in %d s of the last minute (step %d/16), %d s since start", seconds, last_step + 1, total);
+        seconds = 0;
+    }
+}
+#else
+static inline void clip_tick(void) {}
+#endif
+
+static void led_system_tick(void)
+{
+    static int64_t next, wifi_lost;
+    int64_t now = esp_timer_get_time();
+    if (now < next)
+    {
+        return;
+    }
+    next = now + 1000000;
+    battery_state_t b = battery_get_state();
+    if (wifi_is_connected())
+    {
+        wifi_lost = 0;
+    }
+    else if (!wifi_lost)
+    {
+        wifi_lost = now;
+    }
+    bool offline = wifi_lost && now - wifi_lost > 30000000;
+    ledman_set_system(b == BATTERY_CRITICAL ? LED_SYSTEM_EMPTY
+                      : b == BATTERY_LOW    ? LED_SYSTEM_LOWBATT
+                      : offline             ? LED_SYSTEM_OFFLINE
+                                            : LED_SYSTEM_NORMAL);
+}
+
 static void apply_board_settings(void)
 {
     const settings_t *s = settings_get();
     dac3100_set_speaker_eq(s->speaker_eq);
     dac3100_set_volume_min(s->volume_min_db <= -64 ? DAC3100_VOL_MIN_MUTE : s->volume_min_db * 2);
     led_set_brightness(s->led_brightness);
+    /* kept in NVS: known at the next wake before the SD card is up */
+    charge_led_set_enabled(s->charge_led);
+    audio_board_set_charge_display(s->charge_led);
+    charge_set_battery_test(s->battery_test);
+    audio_board_set_battery_test(s->battery_test);
 }
 
 void app_main(void)
 {
+    sdlog_init(); /* debug build: the log also to the SD card */
     /* a timer wake is the charger check or the nightly update; everything
        else than a due update goes straight back to sleep */
     maint_clock_wake();
+    charge_init();
+    {
+        /* woken from deep sleep: on the station or not, for the charge session
+           (needed for the battery curve, also with the charging light off) */
+        esp_sleep_wakeup_cause_t wc = esp_sleep_get_wakeup_cause();
+        if (wc == ESP_SLEEP_WAKEUP_TIMER || wc == ESP_SLEEP_WAKEUP_EXT0 || wc == ESP_SLEEP_WAKEUP_EXT1)
+        {
+            charge_station(audio_board_charger_present());
+        }
+    }
+    const bool charge_light = charge_led_enabled();
+    audio_board_set_charge_display(charge_light);
+    const bool battery_test = charge_battery_test_enabled();
+    audio_board_set_battery_test(battery_test);
+    bool battery_test_start = false;
     const bool maint_mode = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
     audio_board_set_timer_wakeup(maint_sleep_us());
     /* 28 Nov: a test firmware, installed and then put on the charger, went
        straight back to sleep before it had confirmed itself; the next start
        rolled it back to the previous one. On probation: always start. */
-    audio_board_sleep_check(maint_mode, ota_on_probation());
+    if (audio_board_sleep_check(maint_mode, ota_on_probation()))
+    {
+        /* switched off on the station: charging light until an ear is
+           pressed (then start normally), the box is taken off or the nightly
+           update is due (both: sleep) */
+        charge_display_result_t r = charge_display(maint_sleep_us());
+        /* battery test: taken off (the station lost power), start and play */
+        if (r == CHARGE_DISPLAY_REMOVED && battery_test)
+        {
+            battery_test_start = true;
+        }
+        if (r != CHARGE_DISPLAY_START && !(r == CHARGE_DISPLAY_REMOVED && battery_test))
+        {
+            audio_board_set_timer_wakeup(r == CHARGE_DISPLAY_TIMER ? 1000000ULL : maint_sleep_us());
+            audio_board_sleep_again();
+        }
+    }
+    battery_test_start = battery_test_start || audio_board_battery_test_started();
 
     esp_log_level_set("*", ESP_LOG_WARN);
     esp_log_level_set(TAG, ESP_LOG_INFO);
@@ -439,6 +573,7 @@ void app_main(void)
     }
     settings_init();
     bootsel_init();
+    discharge_init();
 
     esp_periph_config_t periph_cfg = DEFAULT_ESP_PERIPH_SET_CONFIG();
     esp_periph_set_handle_t set = esp_periph_set_init(&periph_cfg);
@@ -497,6 +632,7 @@ void app_main(void)
     /* first boot: no settings file yet */
     bool setup_mode = setup_requested || !settings_ini_exists();
     settings_load_ini();
+    sdlog_start();
     /* 28 Nov: LED brightness, EQ and lowest step were set before the SD
        card was mounted and stayed at their defaults after every restart */
     apply_board_settings();
@@ -539,6 +675,13 @@ void app_main(void)
     }
     else if (rtc_storage.nfc_uid)
     {
+        if (battery_test_start)
+        {
+            /* every discharge of the battery test plays the tonie from the start
+               (a 12 h test file would otherwise run out in the second one) */
+            rtc_storage.play_position = 0;
+            rtc_checksum_update();
+        }
         ESP_LOGI(TAG, "Inform playback handler UID %16llX / %d", rtc_storage.nfc_uid, rtc_storage.play_position);
         pb_set_last(rtc_storage.nfc_uid, rtc_storage.play_position, rtc_storage.audio_id);
     }
@@ -595,13 +738,14 @@ void app_main(void)
         goto shutdown;
     }
 
+    /* before the startup sound: its first reading is taken at rest (low battery at once on the LED) */
+    battery_init();
     pb_play_default(CONTENT_DEFAULT_STARTUP);
 
     bool ear_big_prev = false;
     bool ear_small_prev = false;
 
     accel_init(board_handle);
-    battery_init();
     io_start(true);
     wifi_init();
     nfc_init();
@@ -633,6 +777,10 @@ void app_main(void)
     {
         vTaskDelay(100 / portTICK_PERIOD_MS);
         taskwatch_feed(tw_main);
+        charge_tick();
+        discharge_tick();
+        led_system_tick();
+        clip_tick();
         int64_t cur_time = esp_timer_get_time();
 
         if (cur_time >= memdiag_next)
@@ -919,6 +1067,8 @@ void app_main(void)
         if (bat == BATTERY_CRITICAL)
         {
             ESP_LOGW(TAG, "Battery critical (%lu mV), shutting down", (unsigned long)battery_get_mv());
+            discharge_critical();
+            ledman_set_system(LED_SYSTEM_EMPTY); /* red until off */
             pb_play_default(CONTENT_DEFAULT_LOW_BATTERY_SHUTDOWN);
             /* give the announcement time to start and finish */
             vTaskDelay(1000 / portTICK_PERIOD_MS);
@@ -962,7 +1112,14 @@ shutdown:
     audio_board_set_timer_wakeup(maint_sleep_us());
     maint_clock_sleep();
     ledman_change("poweroff");
+    taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
+    /* a download still writing finishes its block first (at most 1.5 s) */
+    for (int i = 0; i < 30 && cloud_download_busy(); i++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    sdlog_stop();
     audio_board_sdcard_unmount();
     rtc_checksum_update();
 

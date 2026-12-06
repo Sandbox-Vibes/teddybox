@@ -165,7 +165,19 @@ void audio_board_deep_sleep(void);
 /* stay_awake_on_timer: a timer wake is a due nightly update; must_start:
    never go straight back to sleep (a new firmware on probation has to run
    until it confirms itself, a sleep before that rolls it back) */
-void audio_board_sleep_check(bool stay_awake_on_timer, bool must_start);
+bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start);
+
+/* charging light (main/charge_led.c): true from audio_board_sleep_check means
+   "on the station, show it" instead of sleeping */
+void audio_board_set_charge_display(bool on);
+/* battery test: start instead of sleeping once the station loses power */
+void audio_board_set_battery_test(bool on);
+/* this start came from the battery test (the station lost power) */
+bool audio_board_battery_test_started(void);
+bool audio_board_charger_present(void);
+bool audio_board_ears_pressed(void);
+/* back to deep sleep with the peripherals off (after the charging light) */
+void audio_board_sleep_again(void);
 /* additional timer wake for the next deep sleep (0 = none) */
 void audio_board_set_timer_wakeup(uint64_t us);
 esp_err_t audio_board_sdcard_unmount(void);

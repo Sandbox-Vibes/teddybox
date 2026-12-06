@@ -64,6 +64,7 @@ enum ADDR_P0_SERIAL {
     CODEC_IF_CTRL1 = 0x1B,
     DAC_FLAG_REG1 = 0x25,
     DAC_FLAG_REG2 = 0x26,
+    OVERFLOW_FLAGS = 0x27,
     DAC_INTR_FLAGS = 0x2C,
     INTR_FLAGS = 0x2E,
     INT1_CTRL_REG = 0x30,
@@ -225,6 +226,12 @@ esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length);
 esp_err_t dac3100_beep(uint16_t index, uint32_t length);
 esp_err_t dac3100_dump_reg(enum PAGE page, uint8_t reg);
 uint8_t dac3100_headset_detected(void);
+/* page 0 reg 39, sticky, cleared by reading: bit 7 left DAC overflow, bit 6
+   right, bit 5 barrel shifter output overflow (datasheet SLAS671C) */
+#define DAC3100_OVF_LEFT 0x80
+#define DAC3100_OVF_RIGHT 0x40
+#define DAC3100_OVF_SHIFTER 0x20
+uint8_t dac3100_overflow_flags(void);
 
 #ifdef __cplusplus
 }

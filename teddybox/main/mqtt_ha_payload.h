@@ -27,6 +27,7 @@ typedef struct
     const char *sw_version;
     int volume_max;
     const char *config_url;  /* setup page in the home network ("http://<ip>/"), NULL or "" = none */
+    bool battery_test;       /* debug build: battery test switch; otherwise its config is removed */
 } ha_ctx_t;
 
 typedef struct
@@ -56,6 +57,8 @@ typedef struct
     int duration_ds;         /* total, 1/10 s */
     int download;            /* % of a running download */
     int sleep_timer;         /* minutes left, 0 = off */
+    bool charge_led;         /* charging light while switched off */
+    bool battery_test;       /* battery test mode (start when the station loses power) */
 } ha_state_t;
 
 typedef enum
@@ -71,6 +74,8 @@ typedef enum
     HA_CMD_SLAP,
     HA_CMD_TILT,
     HA_CMD_SLAP_REVERSE,
+    HA_CMD_CHARGE_LED,
+    HA_CMD_BATTERY_TEST,
     HA_CMD_SLEEP_TIMER,
     HA_CMD_BOOT_ORIGINAL,
     HA_CMD_SETUP,
@@ -101,6 +106,11 @@ typedef struct
     const char *reset;    /* reason of the last start, e.g. "power on", "task watchdog" */
     const char *slot;     /* running app partition, e.g. "ota_0" */
     const char *update;   /* last nightly update, "" = none yet */
+    /* learned battery curve: discharges learned from, mV at 0..100 % ("3600,3642,..."),
+       the last discharge (tenths of hours, last_critical -1 = none since power-on) */
+    int bat_learned, bat_partial;
+    const char *bat_mv;
+    int last_h10, last_play_h10, last_idle_h10, last_sleep_h10, last_critical;
 } ha_diag_t;
 int ha_diag_json(const ha_diag_t *d, char *buf, size_t size);
 
@@ -109,3 +119,6 @@ ha_cmd_t ha_parse_command(const ha_ctx_t *ctx, const char *topic, int topic_len,
 
 /* rough charge estimate for the 3 cell NiMH pack, linear between critical and full */
 int ha_battery_percent(unsigned mv, unsigned critical_mv);
+/* use a learned discharge curve (discharge_model.h) once it learned something */
+#include "discharge_model.h"
+void ha_battery_set_curve(const dis_curve_t *c);

@@ -28,6 +28,7 @@ typedef struct
     char boot[32];
     char update[96];
     char reset[112];
+    char bat_mv[80];
 } box_diag_t;
 void box_diag_collect(box_diag_t *b);
 
