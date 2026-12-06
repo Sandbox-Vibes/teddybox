@@ -519,9 +519,12 @@ QEMU test `tests/qemu/mkqrtnl.sh run` (checks teddyCloud's `/api/sse`).
 - **Hash check** (`main/taf_verify.c`): after each download and once per start
   for every tonie played, a background task compares the SHA-1 of the audio
   data with the one in the TAF header (`Verify: Audio hash OK` / `MISMATCH`,
-  about 30 s for 30 MB). A damaged file is renamed to `<file>.bad` (when its
-  playback ends) and downloaded again next time
-  (`tests/qemu/qemu_verify_test.c`).
+  about 30 s for 30 MB). It does not read the card next to the playback:
+  a check asked for while a tonie plays (the latest one) starts when the
+  playback ends, and a tonie placed during a check pauses it the same way
+  (every burst of SD timeouts in #89 began with a check next to the
+  playback); power off stops it. A damaged file is renamed to `<file>.bad`
+  and downloaded again next time (`tests/qemu/qemu_verify_test.c`).
 - A failed download (teddyCloud unreachable or without the content) plays
   the original's network error sound. A tonie that needs a download first
   waits up to 30 s for WiFi and teddyCloud (right after power on they need
