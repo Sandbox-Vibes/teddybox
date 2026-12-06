@@ -864,8 +864,10 @@ often right after a long download.
   it (`wake from deep sleep: wake line; then line high, ear none, charger yes`).
 - Idle power off after 60 s by default (`idle_timeout`).
 - **Battery percent** (Home Assistant, plugin, charging light) comes from a
-  curve rest voltage → percent. Until the box learned its own, it is a fixed
-  NiMH curve (3.67 V ≈ 10 %, 3.70 V ≈ 20 %, 3.73 V ≈ 30 %). The box learns
+  curve rest voltage → percent. Until the box learned its own, it is a base
+  curve measured on a box (three full discharges at volume 40, 70 and 100 %,
+  8.8–9.4 h, within 10 mV of each other: the volume hardly moves it):
+  3.655 V = 10 %, 3.685 V = 20 %, 3.75 V = 50 %, 3.84 V = 80 %. The box learns
   the curve of its battery (`discharge_rec.c`, `discharge_model.c`, host
   test `tests/host/test_discharge_model.c`):
   - a discharge starts when a full charge ends (the charging light's learned
