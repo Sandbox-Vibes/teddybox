@@ -963,6 +963,11 @@ shutdown:
     maint_clock_sleep();
     ledman_change("poweroff");
     settings_save_now();
+    /* a download still writing finishes its block first (at most 1.5 s) */
+    for (int i = 0; i < 30 && cloud_download_busy(); i++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
     audio_board_sdcard_unmount();
     rtc_checksum_update();
 
