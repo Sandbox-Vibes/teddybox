@@ -16,6 +16,7 @@ media), builds it, patches out the ADC calibration QEMU does not have
 | `mkqofw.sh` | teddyCloud patch of the original firmware: names, checksum, SHA-256, CA; undo byte for byte, also after an interrupted run (`run` builds and runs) | the original firmware in a slot of the base image, CA and client certificate under `CERT/` |
 | `mkqtcr.sh` | remote control through teddyCloud: status.json, crash.txt, commands from cmd.json once and in id order, old commands skipped, last status before power off (`run` builds and runs) | as `mkqdl.sh`, teddyCloud web API on 127.0.0.1:80 |
 | `mkqra.sh` | read-ahead: SD hangs, seek, growing file, ending during a hang | |
+| `mkqstartfail.sh` | playback start after a failed pipeline start (no RAM for the decoder task): the old reset left the pipeline dead, `pipeline_reset.c` makes the next run decode again (`run` builds and runs) | |
 | `mkqtcset.sh` | box settings from teddyCloud: baseline, change taken over, box change stays (`run` drives teddyCloud's web API) | as `mkqdl.sh`, teddyCloud web API on 127.0.0.1:80 |
 | `mkqtonies.sh` | Tonies tab: list, upload (good, damaged, too short, made in the browser), protection, delete; TAF encoder files served gzip; crash log view/delete (`run` drives it with curl through a port forward) | |
 | `mkqmaint.sh` | nightly update report: a run that did not end normally is reported with its step, a normal end keeps its result, a changed hour is planned again, German texts with `text_language = de` (`run` starts QEMU) | — |
