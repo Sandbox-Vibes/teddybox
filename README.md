@@ -118,6 +118,27 @@ identify a box and the setup guides for each chip.
   - never while on the charger. The confirmation times keep the short dip
     when a tonie starts (amplifier, WiFi, download; ~100 mV for half a
     minute) from counting as low
+- **Charging light while switched off** (`charge_led`, setup page Box →
+  "Ladeanzeige", **off by default, still being tested**): on the charging
+  station the LED lights dimmed orange (steady); dimmed green once the
+  learned time for a full charge has passed. It is an estimate: on the
+  station the battery reading is lifted by the charger and flat for hours,
+  so the box counts time from the level it had before (last reading off the
+  station). The time of a full charge starts at 4 h (tonies: about 3 h from
+  empty) and is learned (NVS `TB_CHG`): 30 min after a charge the level
+  reached and the time on the station correct it (a charge that ended full
+  can only shorten it); "Akkukurve zurücksetzen" forgets it too. The charge
+  itself is noted with the light off too: the box wakes every 5 minutes on
+  the station in deep sleep and notes start and end there. Instead of
+  deep sleep the box stays awake with WiFi, audio and SD card off. Open
+  question: after one night with the (then pulsing) light the battery was
+  only half full (3.86 V instead of 4.05 V after a night in deep sleep).
+  Possibly the changing load looked like the end of charge to the NiMH
+  charger (-dV), so the light is steady now; until a comparison shows it
+  charges as fully, it stays off by default. An ear starts the box, taking
+  it off the station puts it to sleep. Off: deep sleep on the station as
+  before, checking every 5 minutes. Host test
+  `tests/host/test_charge_model.c`.
 - Content download from teddyCloud (`/v2/content`, resume via `Range`),
   tag password read from the tag and sent as `Authorization: BD <hex>`;
   playback starts after a few blocks while the rest downloads
@@ -498,9 +519,12 @@ QEMU test `tests/qemu/mkqrtnl.sh run` (checks teddyCloud's `/api/sse`).
 - **Hash check** (`main/taf_verify.c`): after each download and once per start
   for every tonie played, a background task compares the SHA-1 of the audio
   data with the one in the TAF header (`Verify: Audio hash OK` / `MISMATCH`,
-  about 30 s for 30 MB). A damaged file is renamed to `<file>.bad` (when its
-  playback ends) and downloaded again next time
-  (`tests/qemu/qemu_verify_test.c`).
+  about 30 s for 30 MB). It does not read the card next to the playback:
+  a check asked for while a tonie plays (the latest one) starts when the
+  playback ends, and a tonie placed during a check pauses it the same way
+  (every burst of SD timeouts in #89 began with a check next to the
+  playback); power off stops it. A damaged file is renamed to `<file>.bad`
+  and downloaded again next time (`tests/qemu/qemu_verify_test.c`).
 - A failed download (teddyCloud unreachable or without the content) plays
   the original's network error sound. A tonie that needs a download first
   waits up to 30 s for WiFi and teddyCloud (right after power on they need
@@ -638,6 +662,31 @@ the long gestures also work upright. The original firmware's "both ears
 ears run outside the main loop (in the I/O task with the accelerometer and
 the battery), so restart and the switch to the original firmware also work
 when the main loop hangs.
+
+## LED
+
+Colours as on the original firmware where it has the same state (orange =
+battery low or an error, red = WiFi problem); brightness: `led_brightness`.
+
+| LED | Meaning | Original firmware |
+|---|---|---|
+| white → blue → violet → green | starting | similar |
+| green | ready, or a tonie plays | green: ready, WiFi connected |
+| blue/green, fast | tonie placed, being checked or loaded | blue blinking fast: download |
+| blue/green, slow | plays while the rest still downloads | – |
+| orange | battery low: right from the start if the battery is below `BAT_LOW_LEVEL_D` at rest when the box is switched on, otherwise after 60 s below it (see "Power") | orange: battery low |
+| red | battery empty: during the announcement, until the box switches off | red: battery empty |
+| blue/orange | as the two above, battery low | – |
+| orange blinking | the tonie cannot be played (no content, download failed, not enough memory) | orange blinking: error |
+| red pulsing slowly (idle) | no WiFi for more than 30 s; tonies on the SD card still play (green) | red blinking: WiFi problem |
+| blue/green, slow (setup) | setup page / setup mode | blue pulsing: connection mode; green blinking: not set up |
+| blue blinking | ears held for power off / original firmware, backup | – |
+| dim orange (switched off, on the station) | charging, see "Charging light while switched off" under "What works" | – |
+| dim green (switched off, on the station) | learned charging time passed | – |
+| fading out | power off | – |
+
+`tests/host/check_ledman.py` checks that every LED state the firmware asks
+for exists (a missing one shows nothing at all).
 
 ## Sleep timer
 
@@ -817,6 +866,82 @@ often right after a long download.
   names the wake source and the line, ear and charger state right after
   it (`wake from deep sleep: wake line; then line high, ear none, charger yes`).
 - Idle power off after 60 s by default (`idle_timeout`).
+- **Battery percent** (Home Assistant, plugin, charging light) comes from a
+  curve rest voltage → percent. Until the box learned its own, it is a base
+  curve measured on a box (three full discharges at volume 40, 70 and 100 %,
+  8.8–9.4 h, within 10 mV of each other: the volume hardly moves it):
+  3.655 V = 10 %, 3.685 V = 20 %, 3.75 V = 50 %, 3.84 V = 80 %. The box learns
+  the curve of its battery (`discharge_rec.c`, `discharge_model.c`, host
+  test `tests/host/test_discharge_model.c`):
+  - a discharge starts when a full charge ends (the charging light's learned
+    time passed);
+  - while awake it adds up running time every 2 s, playing counting more than
+    idle (100 / 60 units per second, rough shares of the current), deep sleep
+    almost nothing (1); every 15 mV the rest voltage drops it notes a point
+    (at most 48, RTC memory);
+  - reaching `BAT_CRITICAL` gives the whole curve: the voltage at 90, 80 …
+    10 % of the running time, and the "capacity" in these units. The first
+    discharge moves the curve half way, later ones a quarter;
+  - back on the charger earlier gives the upper part, once a complete one
+    gave the capacity (an eighth of the way);
+  - stored in NVS (`TB_DIS`), the setup page shows it (System, Hardware,
+    "Battery curve"), the log names the points;
+  - **export** (System, Hardware, "Akkukurve exportieren", also
+    `GET /api/battery_curve`): the voltage at each 10 % next to the base
+    curve, and the line `static const uint16_t default_mv[DIS_POINTS] = {…};`
+    that replaces the base curve in `discharge_model.c` (the only place it is
+    defined; a host test checks the line is there once and rising). A curve
+    learned on real boxes can so become the base for every box, which then
+    keeps learning on top of it;
+  - **reset** ("Akkukurve zurücksetzen", `POST /api/battery_curve/reset`),
+    e.g. after a new battery: back to the base curve.
+
+  Test file for a full discharge: `node tests/battery/make_discharge_taf.mjs
+  out.taf [hours]` makes a 12 h TAF (72 chapters of 10 min, speech-like
+  story and music at the loudness of tonies, about -18 dBFS RMS) with the
+  box's own encoder; upload it to a spare tag on the setup page.
+
+  **Battery test with a switchable plug** (the station on a smart plug,
+  Home Assistant), **debug build only**:
+  `idf.py -D SDKCONFIG=build-debug/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build`
+  (`CONFIG_TEDDYBOX_BATTERY_TEST`; the normal build has none of it: no
+  option, no switch, a switch left in Home Assistant by a debug build is
+  removed). `battery_test` (setup page System, Diagnose
+  "Akkutest-Modus", or the Home Assistant switch "Akkutest-Modus") makes the
+  box check the station every 60 s while it sleeps on it; when the station
+  has lost its power the box starts by itself and plays the tonie on it from
+  the start. `tests/battery/home_assistant_battery_test.yaml` is a Home
+  Assistant package that runs the cycles: plug on for 5 h, plug off, the box
+  plays until it switches off at critical, plug on again. Every second charge
+  runs with the charging light on, so the learned discharges show whether it
+  changes how full the battery gets. Results: the sensor "Akkukurve" (its
+  attributes hold the curve and the last discharge), the plug's power history
+  for the charging. Switch battery_test off afterwards: a box that loses the
+  station power would otherwise start by itself.
+
+  Cost: about 300 bytes RTC memory, a few additions every 2 s, one NVS write
+  per learned discharge. It learns only from discharges that start full;
+  a box that mostly stands on the station learns slowly.
+
+## Debug build
+
+`idf.py -D SDKCONFIG=build-debug/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build`
+builds a firmware with the options of `sdkconfig.debug` (menu "TeddyBox" in
+`idf.py menuconfig`); the release build has none of them:
+
+- `CONFIG_TEDDYBOX_SD_LOG`: the whole log (what the serial port shows) also
+  goes to `tb_log.txt` on the SD card, so no serial adapter is needed. Lines
+  are collected in a 4.5 KB RAM buffer and appended every 5 s by a low
+  priority task (5 KB stack: FATFS and the SD driver need about 3.5 KB), before
+  power off and on a restart too (a crash loses the last seconds, the crash
+  dump has the rest); a line with the clock time once a minute. At 4 MB the
+  file becomes `tb_log.old.txt`. Setup page, System: size, download (both
+  files), delete. About 11 KB RAM.
+- `CONFIG_TEDDYBOX_BATTERY_TEST`: battery test mode, see "Power".
+- `CONFIG_TEDDYBOX_DAC_CLIP_LOG`: once a second during playback the DAC3100
+  overflow flags (page 0 reg 39) are read; a clip is logged with volume step,
+  output and tonie, then a summary per minute. Shows whether the loudest
+  volume steps clip loud tonies (#93).
 
 ## Crash dumps
 

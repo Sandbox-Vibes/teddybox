@@ -1,4 +1,5 @@
 #include "box_state.h"
+#include "discharge_rec.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -54,6 +55,8 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
     st->slap = settings_get()->slap_level;
     st->tilt = settings_get()->tilt_level;
     st->slap_reverse = settings_get()->slap_reverse;
+    st->charge_led = settings_get()->charge_led;
+    st->battery_test = settings_get()->battery_test;
     st->sleep_timer = ctrl_get_sleep_timer();
 
     pb_progress_t p;
@@ -72,7 +75,7 @@ bool box_state_differs(const ha_state_t *a, const ha_state_t *b)
 {
     return a->playing != b->playing || a->uid != b->uid || a->audio_id != b->audio_id || a->chapter != b->chapter || a->chapters != b->chapters ||
            a->volume != b->volume || a->charging != b->charging || a->headphones != b->headphones || a->speaker_eq != b->speaker_eq || a->led != b->led ||
-           a->slap != b->slap || a->tilt != b->tilt || a->slap_reverse != b->slap_reverse || a->sleep_timer != b->sleep_timer ||
+           a->slap != b->slap || a->tilt != b->tilt || a->slap_reverse != b->slap_reverse || a->charge_led != b->charge_led || a->battery_test != b->battery_test || a->sleep_timer != b->sleep_timer ||
            strcmp(a->tonie_name, b->tonie_name) ||
            /* a value appearing or disappearing (download starts/ends, duration known) goes out at once */
            (a->download < 0) != (b->download < 0) || (a->duration_ds < 0) != (b->duration_ds < 0) ||
@@ -147,6 +150,25 @@ void box_diag_collect(box_diag_t *b)
         char tmp[112];
         snprintf(b->reset, sizeof(b->reset), "%s", reset_reason_text(esp_reset_reason(), tmp, sizeof(tmp)));
     }
+    /* learned battery curve (discharge_rec.c) */
+    {
+        const dis_curve_t *c = discharge_curve();
+        unsigned crit = settings_get()->bat_critical_mv;
+        int n = 0;
+        for (int i = 0; i < DIS_POINTS; i++)
+        {
+            n += snprintf(b->bat_mv + n, sizeof(b->bat_mv) - n, "%s%u", i ? "," : "", crit + c->mv[i]);
+        }
+        b->d.bat_learned = c->learned;
+        b->d.bat_partial = c->partial;
+        b->d.bat_mv = b->bat_mv;
+        const discharge_stats_t *l = discharge_last();
+        b->d.last_critical = l ? l->critical : -1;
+        b->d.last_h10 = l ? (int)(l->wall_s / 360) : 0;
+        b->d.last_play_h10 = l ? (int)(l->play_s / 360) : 0;
+        b->d.last_idle_h10 = l ? (int)(l->idle_s / 360) : 0;
+        b->d.last_sleep_h10 = l ? (int)(l->sleep_s / 360) : 0;
+    }
     const esp_partition_t *running = esp_ota_get_running_partition();
     b->d = (ha_diag_t){
         .free_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -197,6 +219,14 @@ void box_cmd_exec(ha_cmd_t cmd, int value, const char *who)
     case HA_CMD_SLAP_REVERSE:
         ESP_LOGI(TAG, "%s: slap reverse %d", who, value);
         ctrl_request_motion(-1, -1, value);
+        break;
+    case HA_CMD_CHARGE_LED:
+        ESP_LOGI(TAG, "%s: charging light %d", who, value);
+        ctrl_request_charge(value, -1);
+        break;
+    case HA_CMD_BATTERY_TEST:
+        ESP_LOGI(TAG, "%s: battery test mode %d", who, value);
+        ctrl_request_charge(-1, value);
         break;
     case HA_CMD_SLEEP_TIMER:
         ESP_LOGI(TAG, "%s: sleep timer %d min", who, value);

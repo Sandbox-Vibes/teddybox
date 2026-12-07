@@ -22,6 +22,7 @@
  *
  */
 
+#include "sdkconfig.h"
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -395,6 +396,31 @@ void audio_board_poweroff()
 static RTC_NOINIT_ATTR uint32_t sleep_mode;
 /* additional timer wake (nightly update), 0 = none */
 static uint64_t extra_wake_us = 0;
+/* charging light on (charge_led.c): on the station wake again after a moment
+   instead of 5 minutes, to show it */
+static bool charge_display = false;
+#define CHARGE_DISPLAY_WAKE_US (2ULL * 1000 * 1000)
+
+void audio_board_set_charge_display(bool on)
+{
+    charge_display = on;
+}
+
+/* battery test (README): on the station check every minute; once it has no
+   power, start (and play the tonie on it) instead of sleeping on */
+static bool battery_test = false;
+static bool battery_test_started = false;
+
+bool audio_board_battery_test_started(void)
+{
+    return battery_test_started;
+}
+#define BATTERY_TEST_WAKE_US (60ULL * 1000 * 1000)
+
+void audio_board_set_battery_test(bool on)
+{
+    battery_test = on;
+}
 
 void audio_board_set_timer_wakeup(uint64_t us)
 {
@@ -466,7 +492,8 @@ void audio_board_deep_sleep(void)
         rtc_gpio_pulldown_dis(EAR_BIG_GPIO);
         rtc_gpio_pullup_en(EAR_SMALL_GPIO);
         rtc_gpio_pulldown_dis(EAR_SMALL_GPIO);
-        esp_sleep_enable_timer_wakeup(extra_wake_us && extra_wake_us < CHARGER_CHECK_US ? extra_wake_us : CHARGER_CHECK_US);
+        uint64_t check = charge_display ? CHARGE_DISPLAY_WAKE_US : battery_test ? BATTERY_TEST_WAKE_US : CHARGER_CHECK_US;
+        esp_sleep_enable_timer_wakeup(extra_wake_us && extra_wake_us < check ? extra_wake_us : check);
     }
     esp_deep_sleep_start();
 }
@@ -494,7 +521,26 @@ const char *audio_board_wake_info(void)
     return wake_info;
 }
 
-void audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
+bool audio_board_charger_present(void)
+{
+    charger_hint = -1; /* read the pin, not the battery monitor's last state */
+    return charger_present();
+}
+
+bool audio_board_ears_pressed(void)
+{
+    return sleep_pin_low(EAR_BIG_GPIO) || sleep_pin_low(EAR_SMALL_GPIO);
+}
+
+void audio_board_sleep_again(void)
+{
+    gpio_hold_en(POWER_GPIO);
+    gpio_hold_en(SD_POWER_GPIO);
+    gpio_deep_sleep_hold_en();
+    audio_board_deep_sleep();
+}
+
+bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
 {
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
     bool line = false, big = false, small = false, station = false;
@@ -542,7 +588,23 @@ void audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
        station is there: the box was put on the charger (or the line moved
        while charging). Do not start, sleep on (waking on the ears). */
     bool put_on_charger = cause == ESP_SLEEP_WAKEUP_EXT0 && sleep_mode == SLEEP_MODE_LINE && (line || station) && !big && !small;
-    if (((cause == ESP_SLEEP_WAKEUP_TIMER && !stay_awake_on_timer) || put_on_charger) && !must_start)
+    bool charger_timer = cause == ESP_SLEEP_WAKEUP_TIMER && !stay_awake_on_timer;
+#ifdef CONFIG_TEDDYBOX_BATTERY_TEST
+    if (charger_timer && battery_test && sleep_mode == SLEEP_MODE_EARS && !audio_board_charger_present())
+    {
+        /* slept on the station, which has no power now: start */
+        ESP_LOGW(TAG, "Battery test: the station has no power, starting");
+        battery_test_started = true;
+        return false;
+    }
+#endif
+    if ((charger_timer || put_on_charger) && !must_start && charge_display &&
+        (put_on_charger || audio_board_charger_present()))
+    {
+        /* on the station with the charging light on: the caller shows it */
+        return true;
+    }
+    if ((charger_timer || put_on_charger) && !must_start)
     {
         /* only the charger check: straight back to sleep, peripherals stay off
            (their pins are still held from the last sleep) */
@@ -551,4 +613,5 @@ void audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
         gpio_deep_sleep_hold_en();
         audio_board_deep_sleep();
     }
+    return false;
 }

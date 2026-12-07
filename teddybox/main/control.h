@@ -29,6 +29,8 @@ uint32_t ctrl_get_volume(void);
 void ctrl_request_volume_min(int db);
 /* plain settings were changed (another task): the main loop saves the INI */
 void ctrl_request_save(void);
+/* charging light / battery test mode on (1) or off (0), -1 = unchanged; saved */
+void ctrl_request_charge(int light, int test);
 
 void ctrl_request_poweroff(void);
 /* reboot into the original firmware (main loop) */

@@ -23,6 +23,7 @@
 #include "tonies_portal.h"
 #include "backup.h"
 #include "crashlog.h"
+#include "sdlog.h"
 #include "speaker_eq.h"
 #include "settings.h"
 #include "cloud.h"
@@ -37,6 +38,7 @@
 #include "esp_vfs_fat.h"
 #include "ff.h"
 #include "cloud_check.h"
+#include "discharge_rec.h"
 #include "board.h"
 
 static const char *TAG = "Setup";
@@ -225,7 +227,58 @@ static cJSON *hw_info(void)
     cJSON_AddBoolToObject(o, "accel", accel);
     cJSON_AddStringToObject(o, "accel_part", audio_board_accel_part());
     cJSON_AddBoolToObject(o, "nfc", nfc);
+    int complete, partial;
+    discharge_learned(&complete, &partial);
+    cJSON_AddNumberToObject(o, "bat_learned", complete);
+    cJSON_AddNumberToObject(o, "bat_partial", partial);
     return o;
+}
+
+/* the battery curve: learned values, the base curve, and the line to build
+   the learned one into the firmware as the new base (discharge_model.c) */
+static esp_err_t battery_curve_get(httpd_req_t *req)
+{
+    touch();
+    const dis_curve_t *c = discharge_curve();
+    dis_curve_t base;
+    dis_curve_default(&base);
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddNumberToObject(j, "critical_mv", settings_get()->bat_critical_mv);
+    cJSON_AddNumberToObject(j, "learned", c->learned);
+    cJSON_AddNumberToObject(j, "partial", c->partial);
+    cJSON_AddNumberToObject(j, "full_units", c->full_units);
+    cJSON *mv = cJSON_AddArrayToObject(j, "mv"), *bm = cJSON_AddArrayToObject(j, "base");
+    char line[160];
+    int n = snprintf(line, sizeof(line), "static const uint16_t default_mv[DIS_POINTS] = {");
+    for (int i = 0; i < DIS_POINTS; i++)
+    {
+        cJSON_AddItemToArray(mv, cJSON_CreateNumber(c->mv[i]));
+        cJSON_AddItemToArray(bm, cJSON_CreateNumber(base.mv[i]));
+        n += snprintf(line + n, sizeof(line) - n, "%s%u", i ? ", " : "", c->mv[i]);
+    }
+    snprintf(line + n, sizeof(line) - n, "};");
+    cJSON_AddStringToObject(j, "c_line", line);
+    const discharge_stats_t *l = discharge_last();
+    if (l)
+    {
+        cJSON *o = cJSON_AddObjectToObject(j, "last");
+        cJSON_AddBoolToObject(o, "critical", l->critical);
+        cJSON_AddNumberToObject(o, "hours", l->wall_s / 360 / 10.0);
+        cJSON_AddNumberToObject(o, "playing_h", l->play_s / 360 / 10.0);
+        cJSON_AddNumberToObject(o, "idle_h", l->idle_s / 360 / 10.0);
+        cJSON_AddNumberToObject(o, "asleep_h", l->sleep_s / 360 / 10.0);
+        cJSON_AddNumberToObject(o, "units", l->units);
+        cJSON_AddNumberToObject(o, "samples", l->samples);
+    }
+    return send_json(req, j);
+}
+
+static esp_err_t battery_curve_reset(httpd_req_t *req)
+{
+    touch();
+    discharge_reset();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
 static esp_err_t cloudcheck_post(httpd_req_t *req)
@@ -311,6 +364,11 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(j, "slap", s->slap_level);
     cJSON_AddBoolToObject(j, "slap_reverse", s->slap_reverse);
     cJSON_AddBoolToObject(j, "ears_poweroff", s->ears_poweroff);
+    cJSON_AddBoolToObject(j, "charge_led", s->charge_led);
+    if (BATTERY_TEST_BUILT)
+    {
+        cJSON_AddBoolToObject(j, "battery_test", s->battery_test);
+    }
     cJSON_AddStringToObject(j, "text_lang", s->text_de ? "de" : "en");
     cJSON_AddNumberToObject(j, "tilt", s->tilt_level);
     cJSON_AddNumberToObject(j, "update_hour", s->update_hour);
@@ -746,6 +804,16 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         s->text_de = tl->valuestring[0] == 'd';
     }
+    cJSON *bt = cJSON_GetObjectItemCaseSensitive(o, "battery_test");
+    if (cJSON_IsBool(bt))
+    {
+        s->battery_test = BATTERY_TEST_BUILT && cJSON_IsTrue(bt);
+    }
+    cJSON *cl = cJSON_GetObjectItemCaseSensitive(o, "charge_led");
+    if (cJSON_IsBool(cl))
+    {
+        s->charge_led = cJSON_IsTrue(cl);
+    }
     cJSON *ep = cJSON_GetObjectItemCaseSensitive(o, "ears_poweroff");
     if (cJSON_IsBool(ep))
     {
@@ -1020,6 +1088,8 @@ esp_err_t setup_portal_register(httpd_handle_t server)
         {.uri = "/api/ofwpatch", .method = HTTP_POST, .handler = ofwpatch_post},
         {.uri = "/api/cloudcheck", .method = HTTP_GET, .handler = cloudcheck_get},
         {.uri = "/api/cloudcheck", .method = HTTP_POST, .handler = cloudcheck_post},
+        {.uri = "/api/battery_curve", .method = HTTP_GET, .handler = battery_curve_get},
+        {.uri = "/api/battery_curve/reset", .method = HTTP_POST, .handler = battery_curve_reset},
     };
     for (int i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {
@@ -1037,6 +1107,10 @@ esp_err_t setup_portal_register(httpd_handle_t server)
     if (err == ESP_OK)
     {
         err = crashlog_register(server, touch);
+    }
+    if (err == ESP_OK)
+    {
+        err = sdlog_register(server, touch);
     }
     if (err == ESP_OK)
     {
@@ -1249,7 +1323,7 @@ void setup_portal_run(void)
     hc.stack_size = 8192;          /* cJSON and certificate parsing */
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 36;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
+    hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {

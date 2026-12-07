@@ -4,6 +4,7 @@
 #include <inttypes.h>
 
 #include "mqtt_ha_payload.h"
+#include "discharge_model.h"
 
 
 typedef struct
@@ -70,6 +71,12 @@ static const ha_entity_t entities[] = {
     {"switch", "slap_reverse", "Slap reversed", "Klapsen umgekehrt",
      "\"value_template\":\"{{ 'ON' if value_json.slap_reverse else 'OFF' }}\",\"command_topic\":\"%s/cmd/slap_reverse\","
      "\"icon\":\"mdi:swap-horizontal\",\"entity_category\":\"config\""},
+    {"switch", "charge_led", "Charging light (switched off)", "Ladeanzeige (ausgeschaltet)",
+     "\"value_template\":\"{{ 'ON' if value_json.charge_led else 'OFF' }}\",\"command_topic\":\"%s/cmd/charge_led\","
+     "\"icon\":\"mdi:battery-charging-outline\",\"entity_category\":\"config\""},
+    {"switch", "battery_test", "Battery test mode", "Akkutest-Modus",
+     "\"value_template\":\"{{ 'ON' if value_json.battery_test else 'OFF' }}\",\"command_topic\":\"%s/cmd/battery_test\","
+     "\"icon\":\"mdi:battery-clock\",\"entity_category\":\"config\""},
     {"number", "tilt", "Tilt (sensitivity)", "Kippen (Empfindlichkeit)",
      "\"value_template\":\"{{ value_json.tilt }}\",\"command_topic\":\"%s/cmd/tilt\",\"min\":0,\"max\":5,\"step\":1,"
      "\"mode\":\"slider\",\"icon\":\"mdi:phone-rotate-landscape\",\"entity_category\":\"config\""},
@@ -86,6 +93,13 @@ static const ha_entity_t entities[] = {
      "\"value_template\":\"{{ value_json.reset }}\",\"icon\":\"mdi:restart-alert\",\"entity_category\":\"diagnostic\""},
     {"sensor", "diag_update", "Last nightly update", "Letzte nächtliche Aktualisierung",
      "\"value_template\":\"{{ value_json['update'] if value_json['update'] else None }}\",\"icon\":\"mdi:cloud-download\",\"entity_category\":\"diagnostic\""},
+    {"sensor", "diag_battery_curve", "Battery curve (discharges learned)", "Akkukurve (gelernte Entladungen)",
+     "\"value_template\":\"{{ value_json.bat.learned if value_json.bat is defined else None }}\","
+     "\"json_attributes_topic\":\"%s/diag\",\"json_attributes_template\":\"{{ value_json.bat | tojson if value_json.bat is defined else '{}' }}\","
+     "\"icon\":\"mdi:chart-bell-curve-cumulative\",\"entity_category\":\"diagnostic\""},
+    {"sensor", "diag_last_discharge", "Last discharge", "Letzte Entladung",
+     "\"value_template\":\"{{ value_json.bat.last_h if value_json.bat is defined and value_json.bat.last_h is not none else None }}\","
+     "\"unit_of_measurement\":\"h\",\"device_class\":\"duration\",\"icon\":\"mdi:battery-arrow-down\",\"entity_category\":\"diagnostic\""},
     {"sensor", "diag_slot", "Firmware slot", "Firmware-Slot",
      "\"value_template\":\"{{ value_json.slot }}\",\"icon\":\"mdi:chip\",\"entity_category\":\"diagnostic\""},
     {"select", "speaker_eq", "Speaker sound", "Lautsprecher-Klang",
@@ -182,6 +196,16 @@ int ha_discovery(const ha_ctx_t *ctx, int idx, char *topic, size_t topic_size, c
     if (n < 0 || (size_t)n >= topic_size)
     {
         return -1;
+    }
+    if (!ctx->battery_test && !strcmp(e->object, "battery_test"))
+    {
+        /* not built in: an empty retained config removes the switch (left by a debug build) */
+        if (payload_size < 1)
+        {
+            return -1;
+        }
+        payload[0] = '\0';
+        return 0;
     }
 
     char extra[400];
@@ -293,14 +317,15 @@ int ha_state_json(const ha_state_t *st, char *buf, size_t size)
                      "\"battery_mv\":%u,\"battery\":%d,\"battery_state\":\"%s\",\"charging\":%s,"
                      "\"headphones\":%s,\"rssi\":%d,\"speaker_eq\":\"%s\",\"led\":%d,\"slap\":%d,\"tilt\":%d,\"slap_reverse\":%s,"
                      "\"progress\":%s,\"chapter_progress\":%s,\"position\":%s,\"duration\":%s,\"download\":%s,"
-                     "\"sleep_timer\":%d}",
+                     "\"sleep_timer\":%d,\"charge_led\":%s,\"battery_test\":%s}",
                      st->playing ? "playing" : "idle", tonie, audio, name, st->chapter, st->chapters, st->volume,
                      st->battery_mv, st->battery_percent, st->battery_state ? st->battery_state : "unknown",
                      st->charging ? "true" : "false", st->headphones ? "true" : "false", st->rssi,
                      ha_speaker_eq_label(st->speaker_eq), st->led, st->slap, st->tilt, st->slap_reverse ? "true" : "false",
                      ha_int_or_null(prog, sizeof(prog), st->progress), ha_int_or_null(chprog, sizeof(chprog), st->chapter_progress),
                      ha_minutes_or_null(pos, sizeof(pos), st->position_ds), ha_minutes_or_null(dur, sizeof(dur), st->duration_ds),
-                     ha_int_or_null(dl, sizeof(dl), st->download), st->sleep_timer);
+                     ha_int_or_null(dl, sizeof(dl), st->download), st->sleep_timer, st->charge_led ? "true" : "false",
+                     st->battery_test ? "true" : "false");
     return (n < 0 || (size_t)n >= size) ? -1 : n;
 }
 
@@ -374,6 +399,21 @@ ha_cmd_t ha_parse_command(const ha_ctx_t *ctx, const char *topic, int topic_len,
     {
         return HA_CMD_SETUP;
     }
+    if (IS("charge_led") || IS("battery_test"))
+    {
+        ha_cmd_t c = IS("charge_led") ? HA_CMD_CHARGE_LED : HA_CMD_BATTERY_TEST;
+        if (data_len == 2 && !strncmp(data, "ON", 2))
+        {
+            *value = 1;
+            return c;
+        }
+        if (data_len == 3 && !strncmp(data, "OFF", 3))
+        {
+            *value = 0;
+            return c;
+        }
+        return HA_CMD_NONE;
+    }
     if (IS("slap_reverse"))
     {
         if (data_len == 2 && !strncmp(data, "ON", 2))
@@ -406,25 +446,24 @@ ha_cmd_t ha_parse_command(const ha_ctx_t *ctx, const char *topic, int topic_len,
     return HA_CMD_NONE;
 }
 
-/* State of charge of the 3 cell NiMH pack (50AA5S, 3.6 V) from the voltage
-   at light load. NiMH stays nearly flat around 1.23-1.27 V per cell for most
-   of its capacity, rises steeply when full and falls steeply when empty, so a
-   straight line shows "almost empty" far too early. The points are mV above
-   the critical threshold from the original firmware's NVS (default 3600 mV,
-   where the box switches off = 0 %); 3670 mV ("battery low" in the original
-   firmware) gives 10 %. An estimate from typical NiMH curves, not measured
-   on this box. */
-static const struct
-{
-    uint16_t above_critical_mv;
-    uint8_t percent;
-} nimh_curve[] = {
-    {0, 0}, {70, 10}, {100, 20}, {130, 30}, {160, 45}, {200, 60}, {250, 75}, {300, 85}, {400, 95}, {550, 100},
-};
+/* a curve learned on this box (discharge_rec.c), NULL = the base curve */
+static const dis_curve_t *learned_curve;
 
+void ha_battery_set_curve(const dis_curve_t *c)
+{
+    learned_curve = c;
+}
+
+/* percent from the rest voltage: the learned curve once it learned
+   something, otherwise the base curve built into the firmware
+   (discharge_model.c, default_mv) */
 int ha_battery_percent(unsigned mv, unsigned critical_mv)
 {
-    const int n = sizeof(nimh_curve) / sizeof(nimh_curve[0]);
+    static dis_curve_t base;
+    if (!base.mv[DIS_POINTS - 1])
+    {
+        dis_curve_default(&base);
+    }
     if (mv == 0)
     {
         return -1;
@@ -433,17 +472,8 @@ int ha_battery_percent(unsigned mv, unsigned critical_mv)
     {
         return 0;
     }
-    unsigned d = mv - critical_mv;
-    for (int i = 1; i < n; i++)
-    {
-        if (d < nimh_curve[i].above_critical_mv)
-        {
-            unsigned d0 = nimh_curve[i - 1].above_critical_mv, d1 = nimh_curve[i].above_critical_mv;
-            unsigned p0 = nimh_curve[i - 1].percent, p1 = nimh_curve[i].percent;
-            return (int)(p0 + ((d - d0) * (p1 - p0) + (d1 - d0) / 2) / (d1 - d0));
-        }
-    }
-    return 100;
+    const dis_curve_t *c = learned_curve && (learned_curve->learned || learned_curve->partial) ? learned_curve : &base;
+    return dis_percent(c, mv - critical_mv);
 }
 
 int ha_diag_json(const ha_diag_t *d, char *buf, size_t size)
@@ -453,8 +483,17 @@ int ha_diag_json(const ha_diag_t *d, char *buf, size_t size)
     {
         snprintf(boot, sizeof(boot), "\"%s\"", d->boot_iso);
     }
-    int n = snprintf(buf, size, "{\"free_kb\":%d,\"min_free_kb\":%d,\"boot\":%s,\"reset\":\"%s\",\"slot\":\"%s\",\"update\":\"%s\"}",
+    char last[160] = "\"last_h\":null";
+    if (d->last_critical >= 0)
+    {
+        snprintf(last, sizeof(last), "\"last_h\":%d.%d,\"last_playing_h\":%d.%d,\"last_idle_h\":%d.%d,\"last_asleep_h\":%d.%d,\"last_to\":\"%s\"",
+                 d->last_h10 / 10, d->last_h10 % 10, d->last_play_h10 / 10, d->last_play_h10 % 10, d->last_idle_h10 / 10,
+                 d->last_idle_h10 % 10, d->last_sleep_h10 / 10, d->last_sleep_h10 % 10, d->last_critical ? "critical" : "charger");
+    }
+    int n = snprintf(buf, size,
+                     "{\"free_kb\":%d,\"min_free_kb\":%d,\"boot\":%s,\"reset\":\"%s\",\"slot\":\"%s\",\"update\":\"%s\","
+                     "\"bat\":{\"learned\":%d,\"partial\":%d,\"mv\":[%s],%s}}",
                      d->free_kb, d->min_free_kb, boot, d->reset ? d->reset : "", d->slot ? d->slot : "",
-                     d->update ? d->update : "");
+                     d->update ? d->update : "", d->bat_learned, d->bat_partial, d->bat_mv ? d->bat_mv : "", last);
     return (n < 0 || (size_t)n >= size) ? -1 : n;
 }

@@ -31,6 +31,13 @@ typedef struct
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool running;
+/* Not next to the playback: every burst of SD timeouts in three logs began
+   with this check reading the card while a tonie played (#89). A check asked
+   for during playback waits here (one, the latest) and starts when the file
+   is closed; playback that starts during a check pauses it the same way. */
+static verify_job_t pending_job;
+static bool has_pending;
+static volatile bool stop_req; /* power off */
 
 bool taf_verify_running(void)
 {
@@ -56,9 +63,12 @@ static void rename_bad(const char *filename)
     }
 }
 
+static void spawn(verify_job_t *job);
+
 static void verify_task(void *arg)
 {
     verify_job_t *job = arg;
+    bool paused = false;
     /* a download next to the playback needs the RAM (27 Nov: buffers, stack
        and FILE of the check plus RTNL left 1.6 KB, TLS could not take its
        4 KB records); the file is checked the next time it is played */
@@ -98,6 +108,12 @@ static void verify_task(void *arg)
                 io_ok = false;
                 break;
             }
+            if (playing[0] || stop_req)
+            {
+                paused = true;
+                io_ok = false;
+                break;
+            }
             /* background work: give playback and download the SD card */
             vTaskDelay(1);
         }
@@ -108,7 +124,7 @@ static void verify_task(void *arg)
         {
             result = memcmp(digest, job->sha1, 20) == 0;
         }
-        else if (!postponed)
+        else if (!postponed && !paused)
         {
             ESP_LOGW(TAG, "'%s': read error or file too short, not checked", job->filename);
         }
@@ -141,9 +157,18 @@ static void verify_task(void *arg)
             strlcpy(pending_bad, job->filename, sizeof(pending_bad));
         }
     }
+    if (paused && !stop_req && !has_pending)
+    {
+        pending_job = *job;
+        has_pending = true;
+    }
     running = false;
     portEXIT_CRITICAL(&lock);
 
+    if (paused)
+    {
+        ESP_LOGI(TAG, "'%s': check paused, %s", job->filename, stop_req ? "powering off" : "continues when the playback ends");
+    }
     if (postponed)
     {
         ESP_LOGI(TAG, "'%s': check postponed, a download needs the RAM", job->filename);
@@ -168,6 +193,24 @@ static void verify_task(void *arg)
     vTaskDelete(NULL);
 }
 
+static void spawn(verify_job_t *src)
+{
+    verify_job_t *job = malloc(sizeof(*job));
+    if (!job)
+    {
+        running = false;
+        return;
+    }
+    *job = *src;
+    /* logged before: the task may already have freed the job afterwards */
+    ESP_LOGI(TAG, "Checking '%s' in the background", job->filename);
+    if (xTaskCreatePinnedToCore(verify_task, "[TB] verify", VERIFY_STACK, job, VERIFY_PRIO, NULL, tskNO_AFFINITY) != pdPASS)
+    {
+        free(job);
+        running = false;
+    }
+}
+
 void taf_verify_start(const char *filename, const uint8_t *sha1, size_t sha1_len, uint64_t num_bytes,
                       uint32_t audio_id)
 {
@@ -176,39 +219,47 @@ void taf_verify_start(const char *filename, const uint8_t *sha1, size_t sha1_len
     {
         return;
     }
+    verify_job_t job = {0};
+    strlcpy(job.filename, filename, sizeof(job.filename));
+    memcpy(job.sha1, sha1, 20);
+    job.num_bytes = num_bytes;
+    job.audio_id = audio_id;
+
     portENTER_CRITICAL(&lock);
-    bool skip = running;
+    bool skip = running || stop_req;
     for (int i = 0; !skip && i < good_n; i++)
     {
         skip = good[i] == audio_id;
     }
-    if (!skip)
+    bool later = !skip && playing[0];
+    if (later)
+    {
+        /* the latest one waits for the end of the playback */
+        pending_job = job;
+        has_pending = true;
+    }
+    else if (!skip)
     {
         running = true;
     }
     portEXIT_CRITICAL(&lock);
-    if (skip)
+    if (later)
     {
-        return;
+        ESP_LOGI(TAG, "'%s': checked when the playback ends", filename);
     }
+    else if (!skip)
+    {
+        spawn(&job);
+    }
+}
 
-    verify_job_t *job = calloc(1, sizeof(*job));
-    if (!job)
+void taf_verify_stop(void)
+{
+    stop_req = true;
+    for (int i = 0; i < 30 && running; i++)
     {
-        running = false;
-        return;
+        vTaskDelay(pdMS_TO_TICKS(50));
     }
-    strlcpy(job->filename, filename, sizeof(job->filename));
-    memcpy(job->sha1, sha1, 20);
-    job->num_bytes = num_bytes;
-    job->audio_id = audio_id;
-    if (xTaskCreatePinnedToCore(verify_task, "[TB] verify", VERIFY_STACK, job, VERIFY_PRIO, NULL, tskNO_AFFINITY) != pdPASS)
-    {
-        free(job);
-        running = false;
-        return;
-    }
-    ESP_LOGI(TAG, "Checking '%s' in the background", filename);
 }
 
 void taf_verify_set_playing(const char *filename)
@@ -231,9 +282,21 @@ void taf_verify_file_closed(const char *filename)
         bad = true;
         pending_bad[0] = 0;
     }
+    verify_job_t job;
+    bool start = !playing[0] && has_pending && !running && !stop_req;
+    if (start)
+    {
+        job = pending_job;
+        has_pending = false;
+        running = true;
+    }
     portEXIT_CRITICAL(&lock);
     if (bad)
     {
         rename_bad(filename);
+    }
+    if (start)
+    {
+        spawn(&job);
     }
 }

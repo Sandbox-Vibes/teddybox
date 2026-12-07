@@ -18,6 +18,18 @@
 #define SETTINGS_INI_PATH "/sdcard/teddybox.ini"
 #endif
 
+/* battery test mode: only in the debug build (sdkconfig.debug) */
+#if defined(__has_include)
+#if __has_include("sdkconfig.h")
+#include "sdkconfig.h"
+#endif
+#endif
+#ifdef CONFIG_TEDDYBOX_BATTERY_TEST
+#define BATTERY_TEST_BUILT 1
+#else
+#define BATTERY_TEST_BUILT 0
+#endif
+
 typedef struct
 {
     /* language folder for system sounds (0=EN-GB, 1=DE, 2=EN-US, 3=FR) */
@@ -68,6 +80,8 @@ typedef struct
     bool slap_reverse;
     /* both ears pressed and let go within 2 s: power off (as Hackiebox CFW) */
     bool ears_poweroff;
+    bool charge_led; /* charging light while switched off (charge_led.c) */
+    bool battery_test; /* battery test: start and play when the station loses power */
     /* language of texts from the box (Home Assistant, results, error messages): false English, true German */
     bool text_de;
     /* tilt = chapter / seek: 0 off, 1 (tilt furthest) .. 5, 3 = 30 degrees as before */
