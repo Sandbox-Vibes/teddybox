@@ -12,6 +12,7 @@
 #include "sdkconfig.h"
 #include "audio_element.h"
 #include "ringbuf.h"
+#include "pipeline_reset.h"
 #include "readahead.h"
 #include "taf_verify.h"
 #include "audio_pipeline.h"
@@ -1507,13 +1508,10 @@ static void pb_int_stop()
     pb_int_abort_dl();
 }
 
-/* after a failed start: audio_pipeline_run() left the pipeline in the error
-   state (a second run would only say "already started"); back to init */
+/* after a failed start (see pipeline_reset.h) */
 static void pb_pipeline_reset(void)
 {
-    audio_pipeline_stop(pipeline);
-    audio_pipeline_wait_for_stop(pipeline);
-    audio_pipeline_terminate(pipeline);
+    pipeline_reset_after_fail(pipeline);
     audio_event_iface_discard(evt);
 }
 
@@ -1584,13 +1582,18 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
            played (silent, no auto power off) */
         ESP_LOGW(TAG, "Pipeline did not start (largest free block %u), trying again",
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-        pb_pipeline_reset();
-        vTaskDelay(pdMS_TO_TICKS(500));
-        run = audio_pipeline_run(pipeline);
+        /* the peak at a start (TLS, MQTT discovery) is over within seconds */
+        for (int i = 0; i < 3 && run != ESP_OK; i++)
+        {
+            pb_pipeline_reset();
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            run = audio_pipeline_run(pipeline);
+        }
     }
     if (run != ESP_OK)
     {
-        ESP_LOGE(TAG, "Pipeline did not start: not enough memory");
+        ESP_LOGE(TAG, "Pipeline did not start: not enough memory (largest free block %u)",
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         pb_pipeline_reset();
         pb_mempeak_release();
         pb_progress_reset();

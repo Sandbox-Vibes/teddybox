@@ -769,6 +769,7 @@ void app_main(void)
     const int64_t confirm_time = esp_timer_get_time() + OTA_CONFIRM_AFTER_US;
     bool confirmed = false;
     bool low_battery_warned = false;
+    int64_t playing_until = 0;
     const int64_t poweroff_timeout = (int64_t)settings_get()->idle_timeout_s * 1000000LL;
     int64_t memdiag_next = esp_timer_get_time() + MEMDIAG_INTERVAL_US;
 
@@ -1078,7 +1079,14 @@ void app_main(void)
             }
             break;
         }
-        if (bat == BATTERY_LOW && !low_battery_warned && !pb_is_playing())
+        /* idle for 3 s: right after the startup sound the tonie on the box
+           is about to start (~0.2 s later); a warning queued in that gap
+           stopped it again (seen with "low at start") */
+        if (pb_is_playing())
+        {
+            playing_until = cur_time;
+        }
+        if (bat == BATTERY_LOW && !low_battery_warned && !pb_is_playing() && cur_time - playing_until >= 3000000)
         {
             /* do not interrupt a story, warn as soon as the box is idle */
             ESP_LOGW(TAG, "Battery low (%lu mV)", (unsigned long)battery_get_mv());
