@@ -877,6 +877,8 @@ often right after a long download.
   2 minutes that only falls while discharging, rising only when the average
   stays 3 points higher for 5 minutes; the raw value jumped by 8–9 points
   within 10 minutes (30 mV of jitter under load, flat middle of the curve).
+  The first 90 s after power on follow the raw value both ways: the start
+  load (startup sound, WiFi, tonie) reads up to 30 points low for ~30 s.
   The learning:
   - a discharge starts when a full charge ends (the charging light's learned
     time passed);
