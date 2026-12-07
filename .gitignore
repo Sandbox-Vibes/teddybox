@@ -27,3 +27,4 @@ tests/host/nfc_sim/sim2
 tests/host/accel_sim/sim
 tests/host/accel_sim/accel_copy.c
 tests/host/accel_sim/stub/accel.h
+tests/host/test_battery_pct
