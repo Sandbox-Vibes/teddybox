@@ -22,6 +22,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	./test_ogg_pos
 	./test_speaker_eq
 	$(MAKE) -C nfc_sim
+	$(MAKE) -C accel_sim
 	$(MAKE) -C battery_sim
 	$(MAKE) -C dac_sim
 	./test_settings
@@ -85,6 +86,7 @@ test_speaker_eq: test_speaker_eq.c $(DAC)/speaker_eq.c
 
 clean:
 	$(MAKE) -C nfc_sim clean
+	$(MAKE) -C accel_sim clean
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
 	rm -f test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux

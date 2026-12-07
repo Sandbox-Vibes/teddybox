@@ -24,3 +24,6 @@ __pycache__/
 tests/host/dac_sim/test_dac
 tests/host/nfc_sim/sim
 tests/host/nfc_sim/sim2
+tests/host/accel_sim/sim
+tests/host/accel_sim/accel_copy.c
+tests/host/accel_sim/stub/accel.h

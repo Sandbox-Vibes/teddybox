@@ -72,6 +72,15 @@ void accel_handle_angle(float roll, float pitch, float tilt)
     static float target_pitch = 0;
     static float target_limit = 0;
     static bool was_stable = false;
+    /* seeking needs a tilt out of the upright position, like the chapter
+       gestures: a box that rests at an angle (bed, cushion, slanted shelf)
+       sought forward every 0.55 s for hours and ran through the whole tonie */
+    static bool tilt_gesture = false;
+    /* samples since the box was last upright: a tilt gesture comes straight
+       out of the upright position, carrying the box and putting it down at an
+       angle takes longer */
+    static int since_stable = 1000;
+    since_stable = current_state == STATE_STABLE ? 0 : since_stable < 1000 ? since_stable + 1 : 1000;
 
     if (!accel_within(roll, target_roll, target_limit) || !accel_within(pitch, target_pitch, target_limit))
     {
@@ -116,6 +125,14 @@ void accel_handle_angle(float roll, float pitch, float tilt)
         if (state_counter++ >= ACCEL_STABLE_DELAY)
         {
             ESP_LOGI(TAG, "Considering angle stable");
+            if (current_state == STATE_TILTED_MAYBE)
+            {
+                tilt_gesture = was_stable && since_stable <= ACCEL_GESTURE_SAMPLES;
+                if (!tilt_gesture)
+                {
+                    ESP_LOGI(TAG, "Tilted without being upright before: no gesture");
+                }
+            }
             current_state++;
             state_counter = 0;
         }
@@ -146,7 +163,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
                 pb_seek_chapter(1);
             }
         }
-        if (roll < 0 && pitch > 0)
+        if (roll < 0 && pitch > 0 && tilt_gesture)
         {
             if (state_counter++ == 0)
             {
@@ -160,7 +177,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
                 state_counter = 0;
             }
         }
-        if (roll > 0 && pitch < 0)
+        if (roll > 0 && pitch < 0 && tilt_gesture)
         {
             if (state_counter++ == 0)
             {

@@ -645,7 +645,7 @@ several boxes use the same gestures:
 |---|---|---|
 | ear briefly | volume up / down | original |
 | slap on the side | next / previous chapter | original |
-| tilt | wind forward / back | original |
+| tilt (out of the upright position) | wind forward / back while tilted; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
 | both ears pressed, let go within 2 s | power off (tonie position kept); `ears_poweroff = 0` or setup page switches it off | Hackiebox CFW |
 | slap upside down, either side | start the tonie over | Hackiebox CFW (original: one chapter) |
 | upside down, both ears 10 s, let go | restart (beep at 10 s) | original |
