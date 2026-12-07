@@ -229,6 +229,11 @@ static void rtc_checksum_update(void);
    software reset, cleared when read */
 #define SETUP_REQUEST_MAGIC 0x53455455u /* "SETU" */
 static RTC_NOINIT_ATTR uint32_t setup_request_magic;
+/* how the last power off left the SD card, logged at the next start (the SD
+   log of the debug build is already closed when the card is unmounted) */
+static RTC_NOINIT_ATTR uint32_t sd_unmount_result;
+#define SD_UNMOUNT_OK 0x5DC00001u
+#define SD_UNMOUNT_FAILED 0x5DC00002u
 static volatile bool ctrl_setup_request = false;
 
 void ctrl_request_setup(void)
@@ -428,6 +433,11 @@ void app_main(void)
         {
             ESP_LOGI(TAG, "Wake: %s", audio_board_wake_info());
         }
+        if (sd_unmount_result == SD_UNMOUNT_OK || sd_unmount_result == SD_UNMOUNT_FAILED)
+        {
+            ESP_LOGI(TAG, "Last power off: SD card %s", sd_unmount_result == SD_UNMOUNT_OK ? "unmounted" : "unmount FAILED");
+        }
+        sd_unmount_result = 0;
     }
 
     /* The NVS partition belongs to the original firmware (WiFi, OTA slot table,
@@ -968,7 +978,7 @@ shutdown:
     {
         vTaskDelay(pdMS_TO_TICKS(50));
     }
-    audio_board_sdcard_unmount();
+    sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
     rtc_checksum_update();
 
     ESP_LOGI(TAG, "Poweroff");
