@@ -1,4 +1,7 @@
 #include "box_state.h"
+#include "battery_pct.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 #include "discharge_rec.h"
 
 #include <stdio.h>
@@ -44,10 +47,22 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
     st->volume = ctrl_get_volume();
     st->battery_mv = battery_get_mv();
     st->battery_state = battery_state_name(battery_get_state());
-    /* unknown while charging: the charger lifts the voltage */
-    st->battery_percent = battery_get_state() == BATTERY_UNKNOWN || battery_is_charging()
-                              ? -1
-                              : ha_battery_percent(battery_get_rest_mv(), settings_get()->bat_critical_mv);
+    /* unknown while charging: the charger lifts the voltage. Smoothed
+       (battery_pct.h); called from several tasks, hence the lock */
+    int raw = battery_get_state() == BATTERY_UNKNOWN || battery_is_charging()
+                  ? -1
+                  : ha_battery_percent(battery_get_rest_mv(), settings_get()->bat_critical_mv);
+    {
+        static battery_pct_t smooth;
+        static int64_t last_us;
+        static portMUX_TYPE pct_lock = portMUX_INITIALIZER_UNLOCKED;
+        int64_t now = esp_timer_get_time();
+        portENTER_CRITICAL(&pct_lock);
+        float dt = last_us ? (now - last_us) / 1e6f : 0;
+        last_us = now;
+        st->battery_percent = battery_pct_update(&smooth, raw, dt);
+        portEXIT_CRITICAL(&pct_lock);
+    }
     st->charging = battery_is_charging();
     st->headphones = pb_headphones_connected();
     st->speaker_eq = ctrl_get_speaker_eq();
