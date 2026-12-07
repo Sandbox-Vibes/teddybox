@@ -645,7 +645,7 @@ several boxes use the same gestures:
 |---|---|---|
 | ear briefly | volume up / down | original |
 | slap on the side | next / previous chapter | original |
-| tilt | wind forward / back | original |
+| tilt (out of the upright position) | wind forward / back while tilted; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
 | both ears pressed, let go within 2 s | power off (tonie position kept); `ears_poweroff = 0` or setup page switches it off | Hackiebox CFW |
 | slap upside down, either side | start the tonie over | Hackiebox CFW (original: one chapter) |
 | upside down, both ears 10 s, let go | restart (beep at 10 s) | original |
@@ -872,7 +872,14 @@ often right after a long download.
   8.8–9.4 h, within 10 mV of each other: the volume hardly moves it):
   3.655 V = 10 %, 3.685 V = 20 %, 3.75 V = 50 %, 3.84 V = 80 %. The box learns
   the curve of its battery (`discharge_rec.c`, `discharge_model.c`, host
-  test `tests/host/test_discharge_model.c`):
+  test `tests/host/test_discharge_model.c`). The percent shown is smoothed
+  (`battery_pct.c`, `tests/host/test_battery_pct.c`): an average over about
+  2 minutes that only falls while discharging, rising only when the average
+  stays 3 points higher for 5 minutes; the raw value jumped by 8–9 points
+  within 10 minutes (30 mV of jitter under load, flat middle of the curve).
+  The first 90 s after power on follow the raw value both ways: the start
+  load (startup sound, WiFi, tonie) reads up to 30 points low for ~30 s.
+  The learning:
   - a discharge starts when a full charge ends (the charging light's learned
     time passed);
   - while awake it adds up running time every 2 s, playing counting more than

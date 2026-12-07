@@ -9,6 +9,7 @@
 #define ACCEL_LOOP_MS 50 /* loop cycle time in ms */
 
 #define ACCEL_STABLE_DELAY 5 /* number of ACCEL_LOOP_MS until angle is considered stable */
+#define ACCEL_GESTURE_SAMPLES 30 /* a tilt gesture: tilted within this many ACCEL_LOOP_MS after upright (1.5 s) */
 
 /* angle definitions for stable, tilted and flipped */
 #define ACCEL_ANGLE_STABLE 0

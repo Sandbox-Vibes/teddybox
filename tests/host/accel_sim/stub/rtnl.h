@@ -1,0 +1,3 @@
+#pragma once
+enum { RTNL3_TILT_FORWARD, RTNL3_TILT_BACKWARD, RTNL3_KNOCK_FORWARD, RTNL3_KNOCK_BACKWARD };
+void rtnl_event(int e);

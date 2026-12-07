@@ -1,0 +1,36 @@
+#pragma once
+#include <stdbool.h>
+
+/*
+ * The battery percent shown (Home Assistant, teddyCloud plugin) from the raw
+ * one. The raw percent follows the load-compensated voltage, which jitters by
+ * about 30 mV under load; in the flat middle of the curve (3.5 mV per point)
+ * that made the display jump by 8-9 points within 10 minutes in every test
+ * run. Shown instead: an average over about 2 minutes that only falls while
+ * the box discharges; it rises only when the average stays at least 3 points
+ * higher for 5 minutes (e.g. after a long load ended). Unknown (-1, e.g.
+ * while charging) starts over. The first 90 s after a start it follows the
+ * raw value both ways: right after power on the startup sound, WiFi and the
+ * tonie start load the battery and the raw value read up to 30 points low for
+ * about 30 s; that first value must not stick. Raw for 45 s, then a short
+ * average of the settled readings becomes the start of the average. The
+ * learning of the curve uses the raw values.
+ */
+typedef struct
+{
+    bool valid;
+    float avg;
+    int shown;
+    float up_for_s;
+    float age_s;
+} battery_pct_t;
+
+#define BATTERY_PCT_TAU_S 120.0f
+#define BATTERY_PCT_UP_MIN 3
+#define BATTERY_PCT_UP_HOLD_S 300.0f
+#define BATTERY_PCT_WARMUP_S 90.0f
+#define BATTERY_PCT_WARMUP_RAW_S 45.0f
+#define BATTERY_PCT_WARMUP_TAU_S 20.0f
+
+/* raw: 0-100 or -1 (unknown); dt_s: seconds since the last call */
+int battery_pct_update(battery_pct_t *s, int raw, float dt_s);
