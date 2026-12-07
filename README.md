@@ -49,6 +49,14 @@ identify a box and the setup guides for each chip.
 > cloud accept the box. Keep it safe and never share it, it contains the
 > private key.
 
+## Releases, tests and ideas
+
+Stable releases have gone through a full test cycle on real hardware
+([docs/TESTPLAN.md](docs/TESTPLAN.md)); betas are marked as pre-releases and
+are for testers. How ideas, PRs, betas and releases follow each other:
+[docs/RELEASE.md](docs/RELEASE.md). Ideas and test reports are welcome as
+issues (templates "Idea", "Test report").
+
 ## TeddyBox compared with the original firmware
 
 | | Original firmware (`toniebox-esp32-eu` v5.235) | TeddyBox |

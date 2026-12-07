@@ -1,0 +1,100 @@
+name: Test report
+description: Result of a test following docs/TESTPLAN.md.
+title: "[Test] "
+labels: [test-report]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: e.g. v0.8.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build
+      options: [Release build, Debug build]
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      description: Setup page → System → Hardware (board revision, accelerometer, SD card)
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: Test level
+      options: [L1 PR test, L2 release candidate (beta)]
+    validations:
+      required: true
+  - type: input
+    id: prs
+    attributes:
+      label: PR(s)
+      description: For L1 the PRs tested, e.g. #68
+  - type: checkboxes
+    id: tests
+    attributes:
+      label: Tests done
+      options:
+        - label: S1–S6 smoke test
+        - label: T01 Install
+        - label: T02 Original firmware and back
+        - label: T03 Update
+        - label: T04 Interrupted update
+        - label: T05 NFC
+        - label: T06 Playback
+        - label: T07 Download
+        - label: T08 Sleep
+        - label: T09 Charging
+        - label: T10 Battery empty
+        - label: T11 WiFi
+        - label: T12 Home Assistant
+        - label: T13 Setup page
+        - label: T14 Crash log
+        - label: T15 72 h run (release build)
+  - type: input
+    id: runtime
+    attributes:
+      label: Run time
+      description: e.g. 74 h, 9 h of it playing
+  - type: input
+    id: restarts
+    attributes:
+      label: Restarts and reasons
+      description: Home Assistant "Reset reason" / start time; "none" if none
+  - type: input
+    id: heap
+    attributes:
+      label: Minimum free heap
+      description: Home Assistant diagnostics (KB), at the start and at the end
+  - type: input
+    id: wifi
+    attributes:
+      label: WiFi drops
+      description: Gaps in the availability in Home Assistant
+  - type: input
+    id: nfc
+    attributes:
+      label: NFC errors
+      description: Tonies not or wrongly recognised
+  - type: textarea
+    id: problems
+    attributes:
+      label: Problems found
+      description: With links to the bug issues
+  - type: textarea
+    id: limits
+    attributes:
+      label: Known limitations
+  - type: dropdown
+    id: verdict
+    attributes:
+      label: Verdict
+      options: [passed, partly, failed]
+    validations:
+      required: true
