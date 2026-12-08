@@ -555,6 +555,10 @@ void app_main(void)
 
     esp_log_level_set("*", ESP_LOG_WARN);
     esp_log_level_set(TAG, ESP_LOG_INFO);
+    /* battery learning: one line per charge / discharge; without these the
+       learned curve and charge time never showed in the log (#110) */
+    esp_log_level_set("Discharge", ESP_LOG_INFO);
+    esp_log_level_set("Charge", ESP_LOG_INFO);
     memdiag_init();
     {
         esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
