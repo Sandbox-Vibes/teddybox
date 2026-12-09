@@ -17,12 +17,12 @@ test: sim sim2
 sim: sim.c $(MAIN)/nfc.c $(MAIN)/nfc.h
 	cp $(MAIN)/nfc.c nfc_copy.c
 	cp $(MAIN)/nfc.h stub/nfc.h
-	$(CC) -O1 -w -Istub -include stdbool.h sim.c nfc_copy.c -o $@
+	$(CC) $(XFLAGS) -O1 -w -Istub -include stdbool.h sim.c nfc_copy.c -o $@
 
 sim2: sim2.c $(MAIN)/nfc.c $(MAIN)/nfc.h
 	cp $(MAIN)/nfc.c nfc_copy.c
 	cp $(MAIN)/nfc.h stub/nfc.h
-	$(CC) -O1 -w -Istub -include stdbool.h sim2.c nfc_copy.c -o $@
+	$(CC) $(XFLAGS) -O1 -w -Istub -include stdbool.h sim2.c nfc_copy.c -o $@
 
 clean:
 	rm -f sim sim2 nfc_copy.c stub/nfc.h

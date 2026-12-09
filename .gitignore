@@ -28,3 +28,9 @@ tests/host/accel_sim/sim
 tests/host/accel_sim/accel_copy.c
 tests/host/accel_sim/stub/accel.h
 tests/host/test_battery_pct
+tests/host/fuzz/fuzz_*
+!tests/host/fuzz/fuzz_*.c
+tests/host/fuzz/crash-*
+tests/host/fuzz/leak-*
+tests/host/fuzz/timeout-*
+tests/host/fuzz/oom-*
