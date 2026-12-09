@@ -1,0 +1,10 @@
+[general]
+volume_max = 100
+lang = 1
+slap = 3
+led = 2
+[mqtt]
+host = 192.168.1.2
+port = 1883
+[cloud]
+host=tc.local
