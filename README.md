@@ -132,8 +132,9 @@ issues (templates "Idea", "Test report").
   learned time for a full charge has passed. It is an estimate: on the
   station the battery reading is lifted by the charger and flat for hours,
   so the box counts time from the level it had before (last reading off the
-  station). The time of a full charge starts at 4 h (tonies: about 3 h from
-  empty) and is learned (NVS `TB_CHG`): 30 min after a charge the level
+  station). The time of a full charge starts at 2 h and stays between 1 and
+  4 h (the battery is NiMH; a smart plug showed a charge from empty at full
+  power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min after a charge the level
   reached and the time on the station correct it (a charge that ended full
   can only shorten it); "Akkukurve zurücksetzen" forgets it too. The charge
   itself is noted with the light off too: the box wakes every 5 minutes on
