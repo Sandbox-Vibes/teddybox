@@ -23,3 +23,11 @@ int charge_needed_min(int start_pct, int full_min);
    unknown), dur_min on the charger. Charges that gained little are not used;
    one that ended (nearly) full only says it cannot take longer than that. */
 int charge_learn(int full_min, int start_pct, int end_pct, int dur_min);
+
+/* What a charge can have added: start level plus the charged time's share of a
+   full charge. Right after a charge a NiMH battery shows a raised voltage for a
+   while, so the voltage-based percent reads far too high after a short top-up
+   (0 % + 15 min read as 85 %, #120). Returns the cap in percent, or -1 for no
+   cap (the charge counted as full, or the start level is unknown). */
+int charge_cap_pct(int start_pct, int dur_min, int full_min, int full);
+

@@ -41,3 +41,14 @@ int charge_learn(int full_min, int start_pct, int end_pct, int dur_min)
        least this; only ever shortens the estimate */
     return est < full_min ? clamp((full_min + est) / 2) : full_min;
 }
+
+int charge_cap_pct(int start_pct, int dur_min, int full_min, int full)
+{
+    if (full || start_pct < 0 || dur_min < 0)
+    {
+        return -1;
+    }
+    int cap = start_pct + dur_min * 100 / clamp(full_min);
+    return cap > 100 ? 100 : cap;
+}
+

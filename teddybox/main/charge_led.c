@@ -19,10 +19,13 @@
 static const char *TAG = "Charge";
 
 #define NVS_NS "TB_CHG"
-#define MAGIC 0x43484731u /* "CHG1" */
+#define MAGIC 0x43484732u /* "CHG2" (cap_pct added) */
 /* learn from the battery level this long after the charger was taken off
    (right after charging the voltage is still lifted) */
 #define LEARN_AFTER_S (30 * 60)
+/* how long after a charge the percent is capped by what the charge can have
+   added (#120); the raised NiMH voltage has settled by then */
+#define CAP_FOR_S (60 * 60)
 
 /* survives deep sleep (not a power loss); times in seconds of the RTC clock */
 static RTC_NOINIT_ATTR struct
@@ -32,6 +35,7 @@ static RTC_NOINIT_ATTR struct
     int16_t start_pct, last_pct;
     uint8_t active, pending;
     uint8_t ended, ended_full; /* a charge ended (for discharge_rec.c), and whether it was full */
+    int16_t cap_pct;            /* after the last charge: at most this many percent (-1: none) */
 } cs;
 
 static int64_t now_s(void)
@@ -46,6 +50,7 @@ void charge_init(void)
         memset(&cs, 0, sizeof(cs));
         cs.magic = MAGIC;
         cs.start_pct = cs.last_pct = -1;
+        cs.cap_pct = -1;
     }
 }
 
@@ -155,7 +160,16 @@ static void end_session(void)
     cs.pending = cs.start_pct >= 0;
     cs.ended = 1;
     cs.ended_full = cs.end_s - cs.start_s >= (int64_t)charge_needed_min(cs.start_pct, full_min()) * 60;
-    ESP_LOGI(TAG, "Charged for %lld min", (long long)((cs.end_s - cs.start_s) / 60));
+    cs.cap_pct = (int16_t)charge_cap_pct(cs.start_pct, (int)((cs.end_s - cs.start_s) / 60), full_min(), cs.ended_full);
+    if (cs.cap_pct >= 0)
+    {
+        ESP_LOGI(TAG, "Charged for %lld min, from %d %%: shown at most %d %% for %d min",
+                 (long long)((cs.end_s - cs.start_s) / 60), cs.start_pct, cs.cap_pct, CAP_FOR_S / 60);
+    }
+    else
+    {
+        ESP_LOGI(TAG, "Charged for %lld min", (long long)((cs.end_s - cs.start_s) / 60));
+    }
 }
 
 void charge_station(bool on_station)
@@ -182,6 +196,15 @@ void charge_reset_learned(void)
     cs.pending = 0;
 }
 
+int charge_limit_pct(int pct)
+{
+    if (pct < 0 || cs.magic != MAGIC || cs.active || cs.cap_pct < 0 || now_s() - cs.end_s >= CAP_FOR_S)
+    {
+        return pct;
+    }
+    return pct > cs.cap_pct ? cs.cap_pct : pct;
+}
+
 void charge_tick(void)
 {
     static int64_t next;
@@ -195,7 +218,7 @@ void charge_tick(void)
     uint32_t rest = battery_get_rest_mv();
     if (!chg && rest)
     {
-        cs.last_pct = (int16_t)ha_battery_percent(rest, settings_get()->bat_critical_mv);
+        cs.last_pct = (int16_t)charge_limit_pct(ha_battery_percent(rest, settings_get()->bat_critical_mv));
     }
     if (chg)
     {

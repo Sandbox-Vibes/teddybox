@@ -23,6 +23,10 @@ void charge_reset_learned(void);
    learns the duration of a full charge */
 void charge_tick(void);
 
+/* a battery percent, capped for an hour after a charge by what the charge can
+   have added (a short top-up otherwise reads far too high, #120) */
+int charge_limit_pct(int pct);
+
 typedef enum
 {
     CHARGE_DISPLAY_START,   /* an ear was pressed: start the box */

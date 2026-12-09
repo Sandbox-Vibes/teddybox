@@ -1,5 +1,6 @@
 #include "box_state.h"
 #include "battery_pct.h"
+#include "charge_led.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "discharge_rec.h"
@@ -51,7 +52,7 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
        (battery_pct.h); called from several tasks, hence the lock */
     int raw = battery_get_state() == BATTERY_UNKNOWN || battery_is_charging()
                   ? -1
-                  : ha_battery_percent(battery_get_rest_mv(), settings_get()->bat_critical_mv);
+                  : charge_limit_pct(ha_battery_percent(battery_get_rest_mv(), settings_get()->bat_critical_mv));
     {
         static battery_pct_t smooth;
         static int64_t last_us;

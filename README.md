@@ -888,6 +888,10 @@ often right after a long download.
   within 10 minutes (30 mV of jitter under load, flat middle of the curve).
   The first 90 s after power on follow the raw value both ways: the start
   load (startup sound, WiFi, tonie) reads up to 30 points low for ~30 s.
+  For an hour after a charge that did not count as full, the percent is
+  capped by what the charge can have added (start level + charged time's
+  share of a full charge): a NiMH battery shows a raised voltage after
+  charging, so 15 minutes on the station from empty otherwise read as 85 %.
   The learning:
   - a discharge starts when a full charge ends (the charging light's learned
     time passed);
