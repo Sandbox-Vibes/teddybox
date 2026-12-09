@@ -26,6 +26,8 @@ static const char *TAG = "Charge";
 /* how long after a charge the percent is capped by what the charge can have
    added (#120); the raised NiMH voltage has settled by then */
 #define CAP_FOR_S (60 * 60)
+/* a charge that starts again this soon after the last one ended continues it */
+#define RESUME_WITHIN_S 120
 
 /* survives deep sleep (not a power loss); times in seconds of the RTC clock */
 static RTC_NOINIT_ATTR struct
@@ -143,6 +145,17 @@ static void start_session(void)
     }
     cs.active = 1;
     cs.pending = 0;
+    /* back on the charger within moments (box lifted, contact lost, the
+       charger seen once more at the next start): the same charge goes on.
+       Log 14: a new session of 0 min right after a 20 min charge replaced it. */
+    if (cs.end_s && cs.start_pct >= 0 && now_s() - cs.end_s >= 0 && now_s() - cs.end_s < RESUME_WITHIN_S)
+    {
+        cs.ended = 0;
+        cs.cap_pct = -1;
+        ESP_LOGI(TAG, "Charging continued (from %d %%, %lld min so far)", cs.start_pct,
+                 (long long)((cs.end_s - cs.start_s) / 60));
+        return;
+    }
     cs.start_s = now_s();
     cs.start_pct = cs.last_pct;
     ESP_LOGI(TAG, "Charging from %d %%, full in about %d min", cs.start_pct,
@@ -159,7 +172,7 @@ static void end_session(void)
     cs.end_s = now_s();
     cs.pending = cs.start_pct >= 0;
     cs.ended = 1;
-    cs.ended_full = cs.end_s - cs.start_s >= (int64_t)charge_needed_min(cs.start_pct, full_min()) * 60;
+    cs.ended_full = charge_ended_full(cs.start_pct, (int)((cs.end_s - cs.start_s) / 60), full_min());
     cs.cap_pct = (int16_t)charge_cap_pct(cs.start_pct, (int)((cs.end_s - cs.start_s) / 60), full_min(), cs.ended_full);
     if (cs.cap_pct >= 0)
     {
@@ -216,16 +229,20 @@ void charge_tick(void)
     next = t + 2000000;
     bool chg = battery_is_charging();
     uint32_t rest = battery_get_rest_mv();
-    if (!chg && rest)
-    {
-        cs.last_pct = (int16_t)charge_limit_pct(ha_battery_percent(rest, settings_get()->bat_critical_mv));
-    }
     if (chg)
     {
         start_session();
         return;
     }
+    /* end the session first: its cap must already apply to the level noted
+       here. Log 14: taken off and switched off 5 ms later, the level noted was
+       the uncapped 100 % of the raised voltage, and the next charge started
+       "from 100 %", counted as full at once and started a discharge from full. */
     end_session();
+    if (rest)
+    {
+        cs.last_pct = (int16_t)charge_limit_pct(ha_battery_percent(rest, settings_get()->bat_critical_mv));
+    }
     if (cs.pending && rest && now_s() - cs.end_s >= LEARN_AFTER_S)
     {
         cs.pending = 0;

@@ -23,6 +23,11 @@ int charge_needed_min(int start_pct, int full_min)
     return clamp(full_min) * (100 - start_pct) / 100;
 }
 
+int charge_ended_full(int start_pct, int dur_min, int full_min)
+{
+    return dur_min >= charge_needed_min(start_pct, full_min) && dur_min >= CHARGE_FULL_SESSION_MIN;
+}
+
 int charge_learn(int full_min, int start_pct, int end_pct, int dur_min)
 {
     full_min = clamp(full_min);

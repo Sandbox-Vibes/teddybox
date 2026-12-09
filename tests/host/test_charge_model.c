@@ -39,6 +39,12 @@ int main(void)
     CHECK("stored 30 min counts as not learned", charge_full_min_stored(30) == CHARGE_FULL_MIN_DEFAULT);
     CHECK("stored 95 min is used", charge_full_min_stored(95) == 95);
     CHECK("stored 240 min is used", charge_full_min_stored(240) == 240);
+    /* when a charge counts as full (log 14) */
+    CHECK("full: from 0 % after 120 min", charge_ended_full(0, 120, 120));
+    CHECK("not full: from 0 % after 60 min", !charge_ended_full(0, 60, 120));
+    CHECK("not full: \"from 100 %\" after 20 min", !charge_ended_full(100, 20, 120));
+    CHECK("full: from 100 % after 30 min", charge_ended_full(100, 30, 120));
+    CHECK("full: from 80 % after 30 min", charge_ended_full(80, 30, 120));
     printf("charge_model: %s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
 }

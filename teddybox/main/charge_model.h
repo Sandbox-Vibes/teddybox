@@ -23,6 +23,14 @@ int charge_full_min_stored(int v);
    charge before unknown (counted as empty) */
 int charge_needed_min(int start_pct, int full_min);
 
+/* whether a finished charge counts as full (a discharge after it is learned
+   as one from full): the time needed from start_pct has passed, and at least
+   CHARGE_FULL_SESSION_MIN minutes in any case, since a start level read
+   shortly after an earlier charge can be far too high (log 14: "from 100 %",
+   full after 0 min) */
+#define CHARGE_FULL_SESSION_MIN 30
+int charge_ended_full(int start_pct, int dur_min, int full_min);
+
 /* new estimate of the minutes of a full charge from one finished charge:
    start_pct before, end_pct measured some time after taking it off (< 0 =
    unknown), dur_min on the charger. Charges that gained little are not used;
