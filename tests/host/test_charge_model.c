@@ -27,6 +27,13 @@ int main(void)
     CHECK("a few minutes: unchanged", charge_learn(120, 20, 50, 5) == 120);
     CHECK("estimate stays within the limits", charge_learn(240, 0, 20, 1200) == CHARGE_FULL_MIN_MAX);
     CHECK("a too low reading after the charge cannot push it past the maximum", charge_learn(480, 55, 75, 154) == CHARGE_FULL_MIN_MAX);
+    /* cap after a charge (#120) */
+    CHECK("cap: 15 min from 0 % with 120 min full: 12 %", charge_cap_pct(0, 15, 120, 0) == 12);
+    CHECK("cap: from 55 %, 30 min: 80 %", charge_cap_pct(55, 30, 120, 0) == 80);
+    CHECK("cap: never above 100", charge_cap_pct(90, 60, 120, 0) == 100);
+    CHECK("cap: none after a full charge", charge_cap_pct(0, 200, 120, 1) == -1);
+    CHECK("cap: none with an unknown start", charge_cap_pct(-1, 15, 120, 0) == -1);
+    CHECK("cap: a stored 480 min counts as 240", charge_cap_pct(0, 24, 480, 0) == 10);
     printf("charge_model: %s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
 }
