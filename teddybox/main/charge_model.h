@@ -4,9 +4,15 @@
 
 /* minutes a full charge takes until one was learned: rather late than early */
 /* tonies: an empty battery is full after about 3 h; with some margin */
-#define CHARGE_FULL_MIN_DEFAULT 240
-#define CHARGE_FULL_MIN_MIN 120
-#define CHARGE_FULL_MIN_MAX 1200
+/* The battery is NiMH (3 cells, 2000 mAh): charged with a constant current
+   until the charger detects full. The smart plug showed the charge from empty
+   (after a critical shutdown) at ~6 W for about 1.5 h, then below its 5 W
+   threshold (trickle). The learned time grew to 480 min (#110), which also
+   kept a charge of 154 min from counting as full, so the discharge after it
+   was not learned as a full one. Bounds: about twice the measured time at most. */
+#define CHARGE_FULL_MIN_DEFAULT 120
+#define CHARGE_FULL_MIN_MIN 60
+#define CHARGE_FULL_MIN_MAX 240
 
 /* minutes on the charger until the battery counts as full; start_pct < 0 =
    charge before unknown (counted as empty) */
