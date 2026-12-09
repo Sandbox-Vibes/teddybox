@@ -14,6 +14,11 @@
 #define CHARGE_FULL_MIN_MIN 60
 #define CHARGE_FULL_MIN_MAX 240
 
+/* the stored learned minutes as used: a value outside the bounds is from an
+   older firmware (480 min learned with the Li-ion assumption, #110) and counts
+   as not learned (default), not as the maximum */
+int charge_full_min_stored(int v);
+
 /* minutes on the charger until the battery counts as full; start_pct < 0 =
    charge before unknown (counted as empty) */
 int charge_needed_min(int start_pct, int full_min);

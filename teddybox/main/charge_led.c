@@ -132,7 +132,7 @@ static int full_min(void)
         nvs_get_u16(h, "full", &v);
         nvs_close(h);
     }
-    return v;
+    return charge_full_min_stored(v);
 }
 
 static void start_session(void)

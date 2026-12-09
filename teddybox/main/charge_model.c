@@ -5,6 +5,11 @@ static int clamp(int v)
     return v < CHARGE_FULL_MIN_MIN ? CHARGE_FULL_MIN_MIN : v > CHARGE_FULL_MIN_MAX ? CHARGE_FULL_MIN_MAX : v;
 }
 
+int charge_full_min_stored(int v)
+{
+    return v < CHARGE_FULL_MIN_MIN || v > CHARGE_FULL_MIN_MAX ? CHARGE_FULL_MIN_DEFAULT : v;
+}
+
 int charge_needed_min(int start_pct, int full_min)
 {
     if (start_pct < 0)
