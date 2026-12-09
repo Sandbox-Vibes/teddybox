@@ -618,7 +618,7 @@ as for the tonie names):
 ## Home Assistant
 
 With `mqtt_host` set, the box registers itself via MQTT discovery as device
-"TeddyBox" (`<id>` = `teddybox_<mac>`, 36 entities). The names below are the
+"TeddyBox" (`<id>` = `teddybox_<mac>`, 40 entities). The names below are the
 English ones; with `text_language = de` Home Assistant gets them in German.
 
 | Entities | |
@@ -629,7 +629,7 @@ English ones; with `text_language = de` Home Assistant gets them in German.
 | Progress, Chapter progress, Played, Total duration | progress in % and minutes (from the Ogg granule positions), at most every 10 s. While a tonie plays as it downloads, its length is unknown (progress by position in the file, no total duration); once the download is complete the duration is read from the file and shown |
 | Download | % of a running download |
 | Volume | number, limited by `volume_max` |
-| Battery (estimated), Battery voltage, Charging, Battery low | charge estimated from the voltage (NiMH curve, amplifier load added back, unknown while charging) |
+| Battery (estimated), Battery voltage, Charging, Battery low | charge estimated from the voltage (learned NiMH curve, smoothed, unknown while charging). The amplifier load is meant to be added back while playing; at the moment the box mostly measures a drop of 0 mV, so it is not (#108), see "Power" |
 | Headphones, WiFi signal | |
 | LED brightness, Slap (sensitivity), Slap reversed, Tilt (sensitivity), Speaker sound | settings, applied at once and saved to the INI |
 | Stop, Next/Previous chapter, Power off | buttons |
@@ -875,11 +875,22 @@ often right after a long download.
   names the wake source and the line, ear and charger state right after
   it (`wake from deep sleep: wake line; then line high, ear none, charger yes`).
 - Idle power off after 60 s by default (`idle_timeout`).
+- **The battery** is NiMH: 3 cells, 3.6 V nominal, 2000 mAh. That shapes
+  everything below: the voltage curve is flat in the middle and depends on
+  the load (high internal resistance), the voltage stays raised for a while
+  after charging (so a short charge reads far too full), the battery loses
+  charge on its own over days, and NiMH chargers usually end a charge on a
+  small voltage drop (-dV) rather than at a fixed voltage. A charge from
+  empty took about 1.5 h at full current on a smart plug, then trickle.
 - **Battery percent** (Home Assistant, plugin, charging light) comes from a
   curve rest voltage → percent. Until the box learned its own, it is a base
   curve measured on a box (three full discharges at volume 40, 70 and 100 %,
-  8.8–9.4 h, within 10 mV of each other: the volume hardly moves it):
-  3.655 V = 10 %, 3.685 V = 20 %, 3.75 V = 50 %, 3.84 V = 80 %. The box learns
+  8.8–9.4 h, within 10 mV of each other: between these volumes it hardly
+  moves): 3.655 V = 10 %, 3.685 V = 20 %, 3.75 V = 50 %, 3.84 V = 80 %.
+  At a very low load it does move: at volume 7 % with the LED dimmed a box
+  ran 12.1 h, and in the middle the percent read up to 10 points high
+  (mean error 5 points; 2–4 points at volume 40–100 %). The load
+  compensation that should even this out does not work yet (#108). The box learns
   the curve of its battery (`discharge_rec.c`, `discharge_model.c`, host
   test `tests/host/test_discharge_model.c`). The percent shown is smoothed
   (`battery_pct.c`, `tests/host/test_battery_pct.c`): an average over about
@@ -1216,11 +1227,25 @@ Notes on the IDF 5 port:
 ## Tests
 
 ```sh
-make -C tests/host     # host unit tests, no ESP-IDF needed
+make -C tests/host             # host unit tests, no ESP-IDF needed
+make -C tests/host test-asan   # the same with AddressSanitizer and UBSan
+make -C tests/host/fuzz run    # libFuzzer, 60 s per parser (needs clang)
 ```
 
+Run the host tests outside the ESP-IDF environment (its `env` sets a cross
+compiler): `env -i HOME=$HOME PATH=/usr/local/bin:/usr/bin:/bin make -C tests/host test`.
+
+The fuzzers (`tests/host/fuzz/`) cover the parsers that read data from
+outside: mDNS, HTTP responses, Home Assistant commands, the freshness check,
+Ogg pages, the tonie names file and `teddybox.ini`. Each runs
+`FUZZ_SECONDS` (default 60) from a small seed corpus (`corpus/<name>`, made
+up data, no tonie audio); one alone with `run-mdns` etc. A crash leaves
+`crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails
+the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
+
 QEMU tests (decoder, downloads, read-ahead, hash check, setup and tonies
-pages, nightly update, ...): see `tests/qemu/README.md`. The TAF encoder of
+pages, nightly update, a playback start after a failed pipeline start, ...):
+see `tests/qemu/README.md`. The TAF encoder of
 the setup page: `tests/web/run.sh` (Chrome via Playwright, decoded with the
 box's own decoder).
 The plugin's installer page: `tests/web/flash_ui.py`; the Tonies upload
