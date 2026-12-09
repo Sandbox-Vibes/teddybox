@@ -8,7 +8,7 @@ test: sim
 sim: sim.c $(MAIN)/battery.c $(MAIN)/battery.h
 	cp $(MAIN)/battery.c battery_copy.c
 	cp $(MAIN)/battery.h stub/battery.h
-	$(CC) -w -Istub -include stdbool.h sim.c -o $@
+	$(CC) $(XFLAGS) -w -Istub -include stdbool.h sim.c -o $@
 
 clean:
 	rm -f sim battery_copy.c stub/battery.h

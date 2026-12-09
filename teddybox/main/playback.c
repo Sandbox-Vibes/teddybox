@@ -183,7 +183,11 @@ static void pb_decoder_load_log(void)
    Only problems are logged; the first 2 s after a start are skipped (the
    clock change at the start pauses the output briefly). */
 #define PB_RATE_CHECK_MS 5000
-static volatile int pb_prog_total = -1, pb_prog_chapter = -1, pb_prog_pos_ds = -1, pb_prog_dur_ds = -1, pb_prog_dl = -1;
+/* progress for MQTT: written by the playback side (reader callback, playback
+   task), read by the MQTT task. One struct under a spinlock, so a reader never
+   gets the percentage of the new tonie with the chapter of the old one. */
+static pb_progress_t pb_prog = {-1, -1, -1, -1, -1};
+static portMUX_TYPE pb_prog_lock = portMUX_INITIALIZER_UNLOCKED;
 
 /* glitch monitor: every 5 ms while playing, catches gaps far shorter than the
    5 s window of the rate check. Empty PCM buffer = the decoder was late;
@@ -353,7 +357,10 @@ static void pb_audio_rate_check(void)
     /* (cleared after the log line below) */
     if (me || ms)
     {
-        int32_t sec = pb_prog_pos_ds > 0 ? pb_prog_pos_ds / 10 : 0;
+        taskENTER_CRITICAL(&pb_prog_lock);
+        int32_t pos_ds = pb_prog.position_ds;
+        taskEXIT_CRITICAL(&pb_prog_lock);
+        int32_t sec = pos_ds > 0 ? pos_ds / 10 : 0;
         ESP_LOGW(TAG, "Audio gap near %d:%02d: decoder late %u x (longest %u ms), output late %u x (longest %u ms)%s%s",
                  (int)(sec / 60), (int)(sec % 60), (unsigned)me, (unsigned)mem, (unsigned)ms, (unsigned)msm,
                  pb_mon_detail[0] ? "; at the first: " : "", pb_mon_detail);
@@ -675,20 +682,18 @@ void pb_toniefile_close(pb_toniefile_t *info)
     info->filename = NULL;
 }
 
-/* progress for MQTT: written by the playback side only, read as plain ints */
-
 static void pb_progress_reset(void)
 {
-    pb_prog_total = pb_prog_chapter = pb_prog_pos_ds = pb_prog_dur_ds = -1;
+    taskENTER_CRITICAL(&pb_prog_lock);
+    pb_prog.progress = pb_prog.chapter_progress = pb_prog.position_ds = pb_prog.duration_ds = -1;
+    taskEXIT_CRITICAL(&pb_prog_lock);
 }
 
 void pb_get_progress(pb_progress_t *p)
 {
-    p->progress = pb_prog_total;
-    p->chapter_progress = pb_prog_chapter;
-    p->position_ds = pb_prog_pos_ds;
-    p->duration_ds = pb_prog_dur_ds;
-    p->download = pb_prog_dl;
+    taskENTER_CRITICAL(&pb_prog_lock);
+    *p = pb_prog;
+    taskEXIT_CRITICAL(&pb_prog_lock);
 }
 
 static int pb_percent(int64_t part, int64_t whole)
@@ -997,21 +1002,24 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
         taskENTER_CRITICAL(&pb_dur_lock);
         uint64_t total = info->total_granule;
         taskEXIT_CRITICAL(&pb_dur_lock);
-        pb_prog_pos_ds = info->granule ? (int)(info->granule * 10 / PB_OPUS_RATE) : 0;
-        pb_prog_dur_ds = total ? (int)(total * 10 / PB_OPUS_RATE) : -1;
-        pb_prog_total = total ? pb_percent(info->granule, total) : pb_percent(block, audio_blocks);
+        int pos_ds = info->granule ? (int)(info->granule * 10 / PB_OPUS_RATE) : 0;
+        int dur_ds = total ? (int)(total * 10 / PB_OPUS_RATE) : -1;
+        int prog = total ? pb_percent(info->granule, total) : pb_percent(block, audio_blocks);
+        int chap_prog = -1;
         int chap = info->current_chapter;
         int n = info->taf->n_track_page_nums;
         if (chap >= 0 && chap < n)
         {
             int32_t start = info->taf->track_page_nums[chap];
             int32_t end = chap + 1 < n ? (int32_t)info->taf->track_page_nums[chap + 1] : audio_blocks;
-            pb_prog_chapter = pb_percent(block - start, end - start);
+            chap_prog = pb_percent(block - start, end - start);
         }
-        else
-        {
-            pb_prog_chapter = -1;
-        }
+        taskENTER_CRITICAL(&pb_prog_lock);
+        pb_prog.position_ds = pos_ds;
+        pb_prog.duration_ds = dur_ds;
+        pb_prog.progress = prog;
+        pb_prog.chapter_progress = chap_prog;
+        taskEXIT_CRITICAL(&pb_prog_lock);
     }
 
     int bytes_read = 0;
@@ -1893,7 +1901,10 @@ void pb_mainthread(void *arg)
         /* current_dl_req belongs to this thread, so it is safe to look at here */
         {
             cloud_content_req_t *dl = current_dl_req;
-            pb_prog_dl = (dl && dl->content_length) ? pb_percent(dl->received, dl->content_length) : -1;
+            int dl_pct = (dl && dl->content_length) ? pb_percent(dl->received, dl->content_length) : -1;
+            taskENTER_CRITICAL(&pb_prog_lock);
+            pb_prog.download = dl_pct;
+            taskEXIT_CRITICAL(&pb_prog_lock);
             /* the download ended (complete or not) while playing: back to the normal colour */
             if (pb_led_download && !pb_dl_running(dl))
             {

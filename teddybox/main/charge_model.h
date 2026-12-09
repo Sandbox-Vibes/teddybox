@@ -4,9 +4,15 @@
 
 /* minutes a full charge takes until one was learned: rather late than early */
 /* tonies: an empty battery is full after about 3 h; with some margin */
-#define CHARGE_FULL_MIN_DEFAULT 240
-#define CHARGE_FULL_MIN_MIN 120
-#define CHARGE_FULL_MIN_MAX 1200
+/* The battery is NiMH (3 cells, 2000 mAh): charged with a constant current
+   until the charger detects full. The smart plug showed the charge from empty
+   (after a critical shutdown) at ~6 W for about 1.5 h, then below its 5 W
+   threshold (trickle). The learned time grew to 480 min (#110), which also
+   kept a charge of 154 min from counting as full, so the discharge after it
+   was not learned as a full one. Bounds: about twice the measured time at most. */
+#define CHARGE_FULL_MIN_DEFAULT 120
+#define CHARGE_FULL_MIN_MIN 60
+#define CHARGE_FULL_MIN_MAX 240
 
 /* minutes on the charger until the battery counts as full; start_pct < 0 =
    charge before unknown (counted as empty) */
@@ -17,3 +23,11 @@ int charge_needed_min(int start_pct, int full_min);
    unknown), dur_min on the charger. Charges that gained little are not used;
    one that ended (nearly) full only says it cannot take longer than that. */
 int charge_learn(int full_min, int start_pct, int end_pct, int dur_min);
+
+/* What a charge can have added: start level plus the charged time's share of a
+   full charge. Right after a charge a NiMH battery shows a raised voltage for a
+   while, so the voltage-based percent reads far too high after a short top-up
+   (0 % + 15 min read as 85 %, #120). Returns the cap in percent, or -1 for no
+   cap (the charge counted as full, or the start level is unknown). */
+int charge_cap_pct(int start_pct, int dur_min, int full_min, int full);
+

@@ -132,8 +132,9 @@ issues (templates "Idea", "Test report").
   learned time for a full charge has passed. It is an estimate: on the
   station the battery reading is lifted by the charger and flat for hours,
   so the box counts time from the level it had before (last reading off the
-  station). The time of a full charge starts at 4 h (tonies: about 3 h from
-  empty) and is learned (NVS `TB_CHG`): 30 min after a charge the level
+  station). The time of a full charge starts at 2 h and stays between 1 and
+  4 h (the battery is NiMH; a smart plug showed a charge from empty at full
+  power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min after a charge the level
   reached and the time on the station correct it (a charge that ended full
   can only shorten it); "Akkukurve zurücksetzen" forgets it too. The charge
   itself is noted with the light off too: the box wakes every 5 minutes on
@@ -887,6 +888,10 @@ often right after a long download.
   within 10 minutes (30 mV of jitter under load, flat middle of the curve).
   The first 90 s after power on follow the raw value both ways: the start
   load (startup sound, WiFi, tonie) reads up to 30 points low for ~30 s.
+  For an hour after a charge that did not count as full, the percent is
+  capped by what the charge can have added (start level + charged time's
+  share of a full charge): a NiMH battery shows a raised voltage after
+  charging, so 15 minutes on the station from empty otherwise read as 85 %.
   The learning:
   - a discharge starts when a full charge ends (the charging light's learned
     time passed);

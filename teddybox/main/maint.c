@@ -19,6 +19,7 @@
 
 #include "board.h"
 #include "battery.h"
+#include "charge_led.h"
 #include "cloud.h"
 #include "freshness.h"
 #include "mqtt_ha_payload.h"
@@ -514,7 +515,7 @@ static bool battery_ok(int *percent)
         *percent = -1;
         return true;
     }
-    *percent = ha_battery_percent(battery_get_rest_mv(), settings_get()->bat_critical_mv);
+    *percent = charge_limit_pct(ha_battery_percent(battery_get_rest_mv(), settings_get()->bat_critical_mv));
     int min = settings_get()->update_battery;
     return min >= 0 && *percent >= min;
 }
