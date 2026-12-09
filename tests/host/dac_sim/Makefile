@@ -5,7 +5,7 @@ test: test_dac
 	./test_dac
 
 test_dac: test_dac.c $(DAC)/dac3100.c $(DAC)/dac3100.h $(DAC)/speaker_eq.c
-	$(CC) -O1 -Wall -Wno-unused-function -Wno-unused-variable -Istub -I$(DAC) -include stubs.h test_dac.c $(DAC)/dac3100.c $(DAC)/speaker_eq.c -lm -o $@
+	$(CC) $(XFLAGS) -O1 -Wall -Wno-unused-function -Wno-unused-variable -Istub -I$(DAC) -include stubs.h test_dac.c $(DAC)/dac3100.c $(DAC)/speaker_eq.c -lm -o $@
 
 clean:
 	rm -f test_dac

@@ -76,6 +76,10 @@ int main(int argc, char **argv)
     /* command parsing */
     struct { const char *t, *d; ha_cmd_t want; int val; } c[] = {
         {"teddybox/aabbccddeeff/cmd/volume", "50.0", HA_CMD_VOLUME, 50},
+        /* not a usable number (found by fuzzing: converting these to int is undefined) */
+        {"teddybox/aabbccddeeff/cmd/volume", "nan", HA_CMD_NONE, 0},
+        {"teddybox/aabbccddeeff/cmd/volume", "5e55", HA_CMD_NONE, 0},
+        {"teddybox/aabbccddeeff/cmd/led", "-inf", HA_CMD_NONE, 0},
         {"teddybox/aabbccddeeff/cmd/volume", "35", HA_CMD_VOLUME, 35},
         {"teddybox/aabbccddeeff/cmd/volume", "abc", HA_CMD_NONE, 0},
         {"teddybox/aabbccddeeff/cmd/stop", "PRESS", HA_CMD_STOP, 0},

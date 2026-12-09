@@ -2,6 +2,10 @@
 MAIN := ../../teddybox/main
 DAC := ../../teddybox/components/toniebox/dac3100
 CFLAGS := -Wall -Wextra -O1 -I$(MAIN)
+# extra flags for every compile, e.g. the sanitizers (make test-asan)
+XFLAGS ?=
+export XFLAGS
+SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 
 test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct
 	./test_battery_pct
@@ -35,62 +39,70 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	./test_mqtt_ha_payload lang
 
 test_mdns_min: test_mdns_min.c $(MAIN)/mdns_min.c
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
 test_tonie_names: test_tonie_names.c $(MAIN)/tonie_names.c
-	$(CC) $(CFLAGS) -DTONIE_NAMES_DIR=\"/tmp/tb_names_test\" $^ -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) -DTONIE_NAMES_DIR=\"/tmp/tb_names_test\" $^ -o $@
 
 test_ear_gestures: test_ear_gestures.c $(MAIN)/ear_gestures.c
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
 test_discharge_model: test_discharge_model.c $(MAIN)/discharge_model.c $(MAIN)/discharge_model.h
-	$(CC) $(CFLAGS) test_discharge_model.c $(MAIN)/discharge_model.c -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) test_discharge_model.c $(MAIN)/discharge_model.c -o $@
 
 test_battery_pct: test_battery_pct.c $(MAIN)/battery_pct.c $(MAIN)/battery_pct.h
-	$(CC) $(CFLAGS) test_battery_pct.c $(MAIN)/battery_pct.c -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) test_battery_pct.c $(MAIN)/battery_pct.c -o $@
 
 test_charge_model: test_charge_model.c $(MAIN)/charge_model.c $(MAIN)/charge_model.h
-	$(CC) $(CFLAGS) test_charge_model.c $(MAIN)/charge_model.c -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) test_charge_model.c $(MAIN)/charge_model.c -o $@
 
 test_sleep_timer: test_sleep_timer.c $(MAIN)/sleep_timer.c
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
 test_rtnl: test_rtnl.c $(MAIN)/rtnl_encode.c
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
 test_mqtt_ha_payload: test_mqtt_ha_payload.c $(MAIN)/mqtt_ha_payload.c $(MAIN)/discharge_model.c
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
 # freshness.c with ESP-IDF headers replaced by small stubs
 test_freshness: test_freshness.c $(MAIN)/freshness.c
-	$(CC) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto $^ stub/freshness_stubs.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c $(MAIN)/proto/proto/toniebox.pb.freshness-check.fc-request.pb-c.c -o $@
+	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto $^ stub/freshness_stubs.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c $(MAIN)/proto/proto/toniebox.pb.freshness-check.fc-request.pb-c.c -o $@
 
 test_settings: test_settings.c $(MAIN)/settings.c $(DAC)/speaker_eq.c
-	$(CC) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(DAC) -DSETTINGS_INI_PATH='"/tmp/teddybox_test.ini"' $^ -lm -o $@
+	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(DAC) -DSETTINGS_INI_PATH='"/tmp/teddybox_test.ini"' $^ -lm -o $@
 
 # certificate backup ZIP, checked with python's zipfile
 test_ogg_demux: test_ogg_demux.c $(MAIN)/ogg_demux.c
-	$(CC) $(CFLAGS) -o $@ $^
+	$(CC) $(XFLAGS) $(CFLAGS) -o $@ $^
 
 maint_time_only.c: $(MAIN)/maint.c gen_maint_time.sh
 	./gen_maint_time.sh $< $@
 
 test_maint_time: test_maint_time.c maint_time_only.c
-	$(CC) $(CFLAGS) -include stdbool.h -o $@ $^
+	$(CC) $(XFLAGS) $(CFLAGS) -include stdbool.h -o $@ $^
 
 test_backup_zip: test_backup_zip.c $(MAIN)/backup_zip.c
-	$(CC) $(CFLAGS) -Istub $^ -lz -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) -Istub $^ -lz -o $@
 
 test_ogg_pos: test_ogg_pos.c $(MAIN)/ogg_pos.c
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
 # EQ response computed from the quantized DAC coefficients
 test_speaker_eq: test_speaker_eq.c $(DAC)/speaker_eq.c
-	$(CC) $(CFLAGS) -I$(DAC) $^ -lm -o $@
+	$(CC) $(XFLAGS) $(CFLAGS) -I$(DAC) $^ -lm -o $@
+
+# all host tests again with AddressSanitizer and UndefinedBehaviorSanitizer:
+# any out of bounds access, use after free, leak, overflow or misaligned access
+# stops the test with a report
+test-asan:
+	$(MAKE) clean
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 $(MAKE) test XFLAGS="$(SANFLAGS)"
+	$(MAKE) clean
 
 clean:
 	$(MAKE) -C nfc_sim clean
 	$(MAKE) -C accel_sim clean
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
-	rm -f test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux
+	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux

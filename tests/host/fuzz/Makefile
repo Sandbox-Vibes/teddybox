@@ -1,0 +1,40 @@
+# libFuzzer harnesses for the parsers that read data from outside (network,
+# SD card). Needs clang. Each target runs FUZZ_SECONDS (default 60) from the
+# seeds in corpus/<name> (kept small in git; new finds go to /tmp).
+#   make -C tests/host/fuzz            build all
+#   make -C tests/host/fuzz run        run all, FUZZ_SECONDS each
+#   make -C tests/host/fuzz run-mdns   one of them
+# A crash leaves crash-<hash> here: reproduce with ./fuzz_<name> crash-<hash>
+MAIN := ../../../teddybox/main
+CC := clang
+FLAGS := -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -I$(MAIN) -I../stub
+FUZZ_SECONDS ?= 60
+NAMES := mdns http ha_command freshness ogg tonie_names settings
+
+all: $(addprefix fuzz_,$(NAMES))
+
+fuzz_mdns: fuzz_mdns.c $(MAIN)/mdns_min.c
+	$(CC) $(FLAGS) $^ -o $@
+fuzz_http: fuzz_http.c $(MAIN)/cloud_http.c
+	$(CC) $(FLAGS) $^ -o $@
+fuzz_ha_command: fuzz_ha_command.c $(MAIN)/mqtt_ha_payload.c $(MAIN)/discharge_model.c
+	$(CC) $(FLAGS) $^ -o $@
+fuzz_freshness: fuzz_freshness.c $(MAIN)/freshness.c
+	$(CC) $(FLAGS) -Wno-unused-parameter -I$(MAIN)/proto -I$(MAIN)/proto/proto $^ ../stub/freshness_stubs.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c $(MAIN)/proto/proto/toniebox.pb.freshness-check.fc-request.pb-c.c -o $@
+fuzz_ogg: fuzz_ogg.c $(MAIN)/ogg_demux.c $(MAIN)/ogg_pos.c
+	$(CC) $(FLAGS) $^ -o $@
+fuzz_tonie_names: fuzz_tonie_names.c $(MAIN)/tonie_names.c
+	$(CC) $(FLAGS) -DTONIE_NAMES_DIR=\"/tmp/tb_names_fuzz\" $^ -o $@
+fuzz_settings: fuzz_settings.c $(MAIN)/settings.c ../../../teddybox/components/toniebox/dac3100/speaker_eq.c
+	$(CC) $(FLAGS) -Wno-unused-parameter -I../../../teddybox/components/toniebox/dac3100 -DSETTINGS_INI_PATH='"/tmp/teddybox_fuzz.ini"' $^ -lm -o $@
+
+run: all
+	@for n in $(NAMES); do $(MAKE) --no-print-directory run-$$n || exit 1; done
+
+run-%: fuzz_%
+	@mkdir -p /tmp/fuzz-corpus/$*
+	@./fuzz_$* -max_total_time=$(FUZZ_SECONDS) -print_final_stats=1 -max_len=4096 /tmp/fuzz-corpus/$* corpus/$* 2>&1 | grep -E "^(#[0-9]+ +DONE|stat::number_of_executed_units|==[0-9]+==ERROR|SUMMARY|.*runtime error|Done)" || true
+	@! ls crash-* leak-* timeout-* oom-* 2>/dev/null | grep -q .
+
+clean:
+	rm -f $(addprefix fuzz_,$(NAMES))

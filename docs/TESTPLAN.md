@@ -9,7 +9,7 @@ through the same tests below; the results are written down as a test report
 
 | Level | When | What | Who |
 |---|---|---|---|
-| **L0 automated** | every PR, before it is reviewed | host tests (`make -C tests/host test`), QEMU tests (`tests/qemu`), web tests (`tests/web`), release **and** debug build compile | author |
+| **L0 automated** | every PR, before it is reviewed | host tests (`make -C tests/host test`, and `make -C tests/host test-asan` with AddressSanitizer/UBSan), QEMU tests (`tests/qemu`), web tests (`tests/web`), release **and** debug build compile; a PR that changes a parser (`mdns_min.c`, `cloud_http.c`, `mqtt_ha_payload.c` commands, `freshness.c`, `ogg_demux.c`/`ogg_pos.c`, `tonie_names.c`, `settings.c`): its fuzzer for a few minutes (`make -C tests/host/fuzz run-<name>`, needs clang) | author |
 | **L1 PR on hardware** | every PR before merge | the PR **alone** on top of the current base (stable or the beta being prepared), its "How to test" section plus the smoke test S1–S6; changes to power, sleep, NFC, playback or network: at least 2 days of daily use | maintainer, ideally one more tester |
 | **L2 release candidate** | after the feature freeze, on the beta | the full plan T01–T15, including the 72 h run with the **release build** | maintainer + beta testers |
 

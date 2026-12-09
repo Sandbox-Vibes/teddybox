@@ -355,7 +355,8 @@ ha_cmd_t ha_parse_command(const ha_ctx_t *ctx, const char *topic, int topic_len,
         char *end;
         /* Home Assistant may send "50.0" */
         double v = strtod(num, &end);
-        if (end == num)
+        /* also "nan", "inf", "1e99": converting those to int is undefined (found by fuzzing) */
+        if (end == num || !(v >= -1000000.0 && v <= 1000000.0))
         {
             return HA_CMD_NONE;
         }
