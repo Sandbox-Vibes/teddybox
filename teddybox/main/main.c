@@ -1136,13 +1136,21 @@ shutdown:
     ledman_change("poweroff");
     taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
-    /* a download still writing finishes its block first (at most 1.5 s) */
-    for (int i = 0; i < 30 && cloud_download_busy(); i++)
-    {
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
+    /* the cloud task finishes its step (a download its block, a freshness
+       check its request) and starts no new one before the card goes away;
+       if it does not end in time the card stays mounted: power off without
+       unmounting is better than the crash an unmount under it causes */
+    bool cloud_idle = cloud_stop(10000);
     sdlog_stop();
-    sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
+    if (cloud_idle)
+    {
+        sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
+    }
+    else
+    {
+        ESP_LOGW(TAG, "Cloud task still busy after 10 s, SD card not unmounted");
+        sd_unmount_result = SD_UNMOUNT_FAILED;
+    }
     rtc_checksum_update();
 
     ESP_LOGI(TAG, "Poweroff");

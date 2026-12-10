@@ -11,6 +11,7 @@
 #include "esp_timer.h"
 #include "mbedtls/sha1.h"
 #include "cloud.h"
+#include "battery.h"
 
 static const char *TAG = "Verify";
 
@@ -195,6 +196,15 @@ static void verify_task(void *arg)
 
 static void spawn(verify_job_t *src)
 {
+    /* at critical the box powers off in a moment: the task's stack would only
+       take the RAM the shutdown announcement's decoder needs (log 15: "Error
+       creating task dec", largest block 15 KB, the announcement never played) */
+    if (battery_get_state() == BATTERY_CRITICAL)
+    {
+        ESP_LOGI(TAG, "'%s': not checked, battery critical", src->filename);
+        running = false;
+        return;
+    }
     verify_job_t *job = malloc(sizeof(*job));
     if (!job)
     {
