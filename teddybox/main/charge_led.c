@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -172,11 +173,108 @@ static void end_session(void)
     }
 }
 
+/* while charging: the battery and station voltage about every 5 minutes, to
+   see where the charger ends the fast charge (the current falls from about
+   1 A to a trickle, so the voltage should drop; #110). Kept in RTC memory:
+   on the station the box mostly sleeps or shows the charging light without
+   the SD card, the log of those wakes is lost. The next normal start writes
+   the samples to the log. Not in cs, so its layout stays and an update does
+   not forget a running charge. */
+#define VLOG_MAGIC 0x564C4F47u /* "VLOG" */
+#define VLOG_N 48
+#define VLOG_EVERY_S (4 * 60 + 30) /* the 5 min wakes come a little early */
+static RTC_NOINIT_ATTR struct
+{
+    uint32_t magic;
+    int64_t start_s; /* the session these samples belong to */
+    int64_t last_s;
+    uint32_t every_s; /* doubles when the samples are thinned out */
+    uint8_t n, dumped;
+    uint16_t min[VLOG_N];
+    uint16_t vbat[VLOG_N];
+    uint16_t vchg[VLOG_N];
+} vl;
+
+static void charge_vlog(void)
+{
+    int64_t now = now_s();
+    if (!cs.active)
+    {
+        return;
+    }
+    if (vl.magic != VLOG_MAGIC || vl.start_s != cs.start_s || vl.n > VLOG_N || vl.dumped > vl.n)
+    {
+        memset(&vl, 0, sizeof(vl));
+        vl.magic = VLOG_MAGIC;
+        vl.start_s = cs.start_s;
+        vl.every_s = VLOG_EVERY_S;
+    }
+    else if (vl.n && now - vl.last_s < (int64_t)vl.every_s && now >= vl.last_s)
+    {
+        return;
+    }
+    uint32_t vbat = 0, vchg = 0;
+    if (!battery_probe(&vbat, &vchg))
+    {
+        return;
+    }
+    if (vl.n == VLOG_N)
+    {
+        /* full: keep every other sample, half as often from now on */
+        for (int i = 0; i < VLOG_N / 2; i++)
+        {
+            vl.min[i] = vl.min[2 * i];
+            vl.vbat[i] = vl.vbat[2 * i];
+            vl.vchg[i] = vl.vchg[2 * i];
+        }
+        vl.n = VLOG_N / 2;
+        vl.dumped = (uint8_t)((vl.dumped + 1) / 2);
+        vl.every_s *= 2;
+    }
+    int64_t m = (now - cs.start_s) / 60;
+    vl.min[vl.n] = (uint16_t)(m < 0 ? 0 : m > 65535 ? 65535 : m);
+    vl.vbat[vl.n] = (uint16_t)(vbat > 65535 ? 65535 : vbat);
+    vl.vchg[vl.n] = (uint16_t)(vchg > 65535 ? 65535 : vchg);
+    vl.n++;
+    vl.last_s = now;
+    ESP_LOGI(TAG, "Charging %lld min: battery %lu mV, station %lu mV", (long long)m, (unsigned long)vbat,
+             (unsigned long)vchg);
+}
+
+/* the samples not yet in the log, as "min:battery/station" (mV) */
+static void charge_vlog_dump(void)
+{
+    if (vl.magic != VLOG_MAGIC || vl.n > VLOG_N || vl.dumped >= vl.n)
+    {
+        return;
+    }
+    char buf[200];
+    size_t len = 0;
+    for (int i = vl.dumped; i < vl.n; i++)
+    {
+        int w = snprintf(buf + len, sizeof(buf) - len, " %u:%u/%u", vl.min[i], vl.vbat[i], vl.vchg[i]);
+        if (w < 0 || (size_t)w >= sizeof(buf) - len)
+        {
+            ESP_LOGI(TAG, "Charge voltages (min:battery/station mV):%s", buf);
+            len = 0;
+            i--;
+            continue;
+        }
+        len += (size_t)w;
+    }
+    if (len)
+    {
+        ESP_LOGI(TAG, "Charge voltages (min:battery/station mV):%s", buf);
+    }
+    vl.dumped = vl.n;
+}
+
 void charge_station(bool on_station)
 {
     if (on_station)
     {
         start_session();
+        charge_vlog();
     }
     else
     {
@@ -207,6 +305,13 @@ int charge_limit_pct(int pct)
 
 void charge_tick(void)
 {
+    static bool dumped;
+    if (!dumped)
+    {
+        /* a normal start: the samples of the time on the station to the log */
+        dumped = true;
+        charge_vlog_dump();
+    }
     static int64_t next;
     int64_t t = esp_timer_get_time();
     if (t < next)
@@ -223,6 +328,7 @@ void charge_tick(void)
     if (chg)
     {
         start_session();
+        charge_vlog();
         return;
     }
     end_session();
@@ -281,6 +387,7 @@ charge_display_result_t charge_display(uint64_t until_timer_us)
         }
         if (i % 10 == 0)
         {
+            charge_vlog();
             if (audio_board_ears_pressed())
             {
                 r = CHARGE_DISPLAY_START;
