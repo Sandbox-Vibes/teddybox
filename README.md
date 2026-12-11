@@ -133,11 +133,13 @@ issues (templates "Idea", "Test report").
   station the battery reading is lifted by the charger and flat for hours,
   so the box counts time from the level it had before (last reading off the
   station). The time of a full charge starts at 2 h and stays between 1 and
-  4 h (the battery is NiMH; a smart plug showed a charge from empty at full
-  power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min after a charge the level
-  reached and the time on the station correct it (a charge that ended full
-  can only shorten it); "Akkukurve zurücksetzen" forgets it too. A stored
-  time outside 1–4 h (480 min from older firmware) counts as not learned.
+  3 h (the battery is NiMH; smart plugs showed a charge from empty at full
+  power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min
+  after a charge the level reached and the time on the station correct it
+  (a charge that ended full, or that stood on the station at least the
+  learned time, can only shorten it); "Akkukurve zurücksetzen" forgets it
+  too. A stored time outside 1–3 h (480 or 240 min from older firmware)
+  counts as not learned.
   The charge itself is noted with the light off too: the box wakes every 5
   minutes on the station in deep sleep and notes start and end there; it is
   also noted at every start (after a restart from the setup page too) and

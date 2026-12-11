@@ -16,8 +16,11 @@ int main(void)
     CHECK("stored 480 min counts as the maximum", charge_needed_min(0, 480) == CHARGE_FULL_MIN_MAX);
     CHECK("the case of #110: 154 min from 55 % counts as full", 154 >= charge_needed_min(55, 480));
 
-    /* 20 % -> 80 % in 120 min: 200 min for 100 %, moved half way from 120 */
-    CHECK("not full at the end: half way to the estimate", charge_learn(120, 20, 80, 120) == 160);
+    /* 20 % -> 80 % in 100 min: 166 min for 100 %, moved half way from 120 */
+    CHECK("not full at the end: half way to the estimate", charge_learn(120, 20, 80, 100) == 143);
+    /* log 17: overnight, 906 min on the station from 0 %, read 89 % afterwards */
+    CHECK("long on the station, reads below full: unchanged", charge_learn(120, 0, 89, 906) == 120);
+    CHECK("below full before the learned time: half way", charge_learn(180, 0, 90, 135) == 165);
     CHECK("full at the end, slower than learned: unchanged", charge_learn(120, 10, 100, 300) == 120);
     /* 10 % -> 100 % in 90 min: 100 min estimate, shortens */
     CHECK("full at the end, faster: shortens", charge_learn(120, 10, 100, 90) == 110);
@@ -33,12 +36,13 @@ int main(void)
     CHECK("cap: never above 100", charge_cap_pct(90, 60, 120, 0) == 100);
     CHECK("cap: none after a full charge", charge_cap_pct(0, 200, 120, 1) == -1);
     CHECK("cap: none with an unknown start", charge_cap_pct(-1, 15, 120, 0) == -1);
-    CHECK("cap: a stored 480 min counts as 240", charge_cap_pct(0, 24, 480, 0) == 10);
+    CHECK("cap: a stored 480 min counts as the maximum", charge_cap_pct(0, 24, 480, 0) == 13);
     /* stored value from an older firmware (log 13: "full in about 240 min") */
     CHECK("stored 480 min counts as not learned", charge_full_min_stored(480) == CHARGE_FULL_MIN_DEFAULT);
     CHECK("stored 30 min counts as not learned", charge_full_min_stored(30) == CHARGE_FULL_MIN_DEFAULT);
     CHECK("stored 95 min is used", charge_full_min_stored(95) == 95);
-    CHECK("stored 240 min is used", charge_full_min_stored(240) == 240);
+    CHECK("stored 240 min (learned overnight, log 17) counts as not learned", charge_full_min_stored(240) == CHARGE_FULL_MIN_DEFAULT);
+    CHECK("stored 180 min is used", charge_full_min_stored(180) == 180);
     /* when a charge counts as full (log 14) */
     CHECK("full: from 0 % after 120 min", charge_ended_full(0, 120, 120));
     CHECK("not full: from 0 % after 60 min", !charge_ended_full(0, 60, 120));

@@ -42,7 +42,7 @@ int charge_learn(int full_min, int start_pct, int end_pct, int dur_min)
     }
     /* minutes 100 % would have taken at this rate */
     int est = dur_min * 100 / gained;
-    if (end_pct < 95)
+    if (end_pct < 95 && dur_min < full_min)
     {
         /* not full: the whole time was charging, a fair estimate; move half way */
         return clamp((full_min + est) / 2);
