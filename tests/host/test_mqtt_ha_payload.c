@@ -124,9 +124,9 @@ int main(int argc, char **argv)
     }
     /* base curve (discharge_model.c): thresholds, monotonic, interpolation, shift with a different critical value */
     struct { unsigned mv, crit; int want; } b[] = {
-        {0, 3600, -1}, {3500, 3600, 0}, {3600, 3600, 0}, {3655, 3600, 10}, {3670, 3600, 15},
-        {3700, 3600, 26}, {3747, 3600, 48}, {3800, 3600, 69}, {3850, 3600, 81}, {4000, 3600, 93},
-        {4150, 3600, 100}, {4634, 3600, 100}, {3720, 3650, 15},
+        {0, 3600, -1}, {3500, 3600, 0}, {3600, 3600, 0}, {3655, 3600, 9}, {3670, 3600, 13},
+        {3700, 3600, 22}, {3747, 3600, 43}, {3800, 3600, 65}, {3850, 3600, 81}, {4000, 3600, 93},
+        {4150, 3600, 100}, {4634, 3600, 100}, {3720, 3650, 13},
     };
     for (unsigned i = 0; i < sizeof b / sizeof b[0]; i++) {
         int got = ha_battery_percent(b[i].mv, b[i].crit);
@@ -149,7 +149,7 @@ int main(int argc, char **argv)
         c.learned = 1;
         int learned = ha_battery_percent(3730, 3600);
         ha_battery_set_curve(NULL);
-        int ok = fixed == 41 && learned == 50 && ha_battery_percent(3730, 3600) == 41;
+        int ok = fixed == 36 && learned == 50 && ha_battery_percent(3730, 3600) == 36;
         fails += !ok;
         printf("%s learned battery curve: 130 mV above critical %d %% fixed, %d %% learned\n", ok ? "ok  " : "FAIL", fixed, learned);
     }

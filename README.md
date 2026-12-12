@@ -877,9 +877,11 @@ often right after a long download.
 - Idle power off after 60 s by default (`idle_timeout`).
 - **Battery percent** (Home Assistant, plugin, charging light) comes from a
   curve rest voltage → percent. Until the box learned its own, it is a base
-  curve measured on a box (three full discharges at volume 40, 70 and 100 %,
-  8.8–9.4 h, within 10 mV of each other: the volume hardly moves it):
-  3.655 V = 10 %, 3.685 V = 20 %, 3.75 V = 50 %, 3.84 V = 80 %. The box learns
+  curve measured on a box: the mean of seven full discharges played through
+  to critical (volume 7 to 100 %, 8.8–12.1 h), from the Home Assistant
+  voltage against the time left; the runs lay within 10–20 mV of each other,
+  and the percent is off by 3 points on average against them:
+  3.661 V = 10 %, 3.695 V = 20 %, 3.764 V = 50 %, 3.843 V = 80 %. The box learns
   the curve of its battery (`discharge_rec.c`, `discharge_model.c`, host
   test `tests/host/test_discharge_model.c`). The percent shown is smoothed
   (`battery_pct.c`, `tests/host/test_battery_pct.c`): an average over about
@@ -900,10 +902,15 @@ often right after a long download.
     almost nothing (1); every 15 mV the rest voltage drops it notes a point
     (at most 48, RTC memory);
   - reaching `BAT_CRITICAL` gives the whole curve: the voltage at 90, 80 …
-    10 % of the running time, and the "capacity" in these units. The first
-    discharge moves the curve half way, later ones a quarter;
+    10 % of the running time, and the "capacity" in these units. Each
+    discharge moves the curve an eighth of the way. It was half, then a
+    quarter, but the learned curve ended up 10–20 mV below what the same
+    discharges showed (percent 6 points high on average): the learning is
+    biased (probably the points noted when the voltage dipped by noise),
+    so it is weak until that is fixed. Curves learned before were dropped
+    once (NVS key `curve2`);
   - back on the charger earlier gives the upper part, once a complete one
-    gave the capacity (an eighth of the way);
+    gave the capacity (a 32nd of the way);
   - stored in NVS (`TB_DIS`), the setup page shows it (System, Hardware,
     "Battery curve"), the log names the points;
   - **export** (System, Hardware, "Akkukurve exportieren", also

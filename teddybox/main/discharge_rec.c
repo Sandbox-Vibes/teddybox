@@ -28,6 +28,11 @@
 static const char *TAG = "Discharge";
 #define NVS_NS "TB_DIS"
 #define MAGIC 0x44495331u /* "DIS1" */
+/* NVS key of the learned curve. "curve2" since the base curve of Dec 2026:
+   curves learned before (key "curve") were biased low and are dropped once,
+   so a box starts again from the new base (see discharge_model.c). */
+#define CURVE_KEY "curve2"
+#define OLD_CURVE_KEY "curve"
 #define STEP_MV 15
 
 static RTC_NOINIT_ATTR struct
@@ -56,7 +61,7 @@ static void save(void)
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK)
     {
-        nvs_set_blob(h, "curve", &curve, sizeof(curve));
+        nvs_set_blob(h, CURVE_KEY, &curve, sizeof(curve));
         nvs_commit(h);
         nvs_close(h);
     }
@@ -82,9 +87,18 @@ void discharge_init(void)
     dis_curve_t c;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK)
     {
-        if (nvs_get_blob(h, "curve", &c, &len) == ESP_OK && len == sizeof(c))
+        if (nvs_get_blob(h, CURVE_KEY, &c, &len) == ESP_OK && len == sizeof(c))
         {
             curve = c;
+        }
+        nvs_close(h);
+    }
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK)
+    {
+        if (nvs_erase_key(h, OLD_CURVE_KEY) == ESP_OK)
+        {
+            nvs_commit(h);
+            ESP_LOGW(TAG, "Learned battery curve of an older firmware dropped (biased low), starting from the new base");
         }
         nvs_close(h);
     }
@@ -107,7 +121,8 @@ void discharge_reset(void)
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK)
     {
-        nvs_erase_key(h, "curve");
+        nvs_erase_key(h, CURVE_KEY);
+        nvs_erase_key(h, OLD_CURVE_KEY);
         nvs_commit(h);
         nvs_close(h);
     }
