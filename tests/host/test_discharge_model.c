@@ -117,6 +117,66 @@ int main(void)
         flat[i] = (dis_sample_t){.t = (uint32_t)i * 50000, .above = 150};
     CHECK("no voltage drop", !dis_learn_complete(&e, flat, 8, 400000));
     CHECK("nothing learned stays default", e.learned == 0 && e.mv[5] == 164);
+    /* noise (log 17: about +-9 mV): the old way of sampling (the raw reading
+       the first time it was a step lower) learns the curve low, samples from
+       2 minute averages do not. 10 h at 2 s per reading, the made-up battery,
+       gaussian-ish noise of sd 4.5 mV, learned 40 times to settle. */
+    {
+        const uint32_t steps = 10 * 3600 / 2, upr = 2 * DIS_UNITS_PLAY;
+        uint32_t seed = 12345;
+        for (int way = 0; way < 2; way++)
+        {
+            dis_sample_t ss[DIS_MAX_SAMPLES];
+            int nn = 0;
+            uint16_t step = 15, last = 0;
+            dis_avg_t avg;
+            dis_avg_reset(&avg);
+            seed = 12345;
+            for (uint32_t k = 0; k <= steps; k++)
+            {
+                double pct = 100.0 - 100.0 * k / steps;
+                int noise = 0;
+                for (int j = 0; j < 4; j++)
+                {
+                    seed = seed * 1103515245u + 12345u;
+                    noise += (int)((seed >> 16) % 9) - 4; /* sum of 4: sd ~4.5 mV */
+                }
+                int mv = (int)true_mv(pct) + noise;
+                unsigned above = mv > 0 ? (unsigned)mv : 0;
+                unsigned mean;
+                uint32_t tm;
+                if (way == 0)
+                {
+                    nn = dis_note(ss, nn, &step, &last, above, k * upr);
+                }
+                else if (dis_avg_add(&avg, above, k * upr, &mean, &tm))
+                {
+                    nn = dis_note(ss, nn, &step, &last, mean, tm);
+                }
+            }
+            dis_curve_t lc;
+            dis_curve_default(&lc);
+            for (int r = 0; r < 40; r++)
+            {
+                dis_learn_complete(&lc, ss, nn, steps * upr);
+            }
+            int bias = 0;
+            for (int p = 1; p < 10; p++)
+            {
+                bias += (int)lc.mv[p] - (int)truth[p];
+            }
+            bias /= 9;
+            printf("     %s: %d samples, learned %d mV off on average\n", way ? "2 min averages" : "raw first dips", nn, bias);
+            if (way == 0)
+            {
+                CHECK("noise: raw first dips learn the curve low (the bug)", bias <= -5);
+            }
+            else
+            {
+                CHECK("noise: samples from 2 minute averages within 2 mV", abs(bias) <= 2);
+            }
+        }
+    }
     printf("discharge_model: %s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
 }

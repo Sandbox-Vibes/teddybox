@@ -915,15 +915,19 @@ often right after a long download.
     time passed, at least 30 minutes on the station);
   - while awake it adds up running time every 2 s, playing counting more than
     idle (100 / 60 units per second, rough shares of the current), deep sleep
-    almost nothing (1); every 15 mV the rest voltage drops it notes a point
-    (at most 48, RTC memory);
+    almost nothing (1); it averages the rest voltage over 2 minutes and
+    notes a point every 15 mV the average drops (at most 48, RTC memory).
+    Noting the raw reading the first time it was 15 mV lower, as before,
+    took the downward dips of its noise: replayed on seven real discharges
+    that learned the curve 15 mV too low on average, with the averages
+    0.1 mV;
   - reaching `BAT_CRITICAL` gives the whole curve: the voltage at 90, 80 …
     10 % of the running time, and the "capacity" in these units. Each
     discharge moves the curve an eighth of the way. It was half, then a
     quarter, but the learned curve ended up 10–20 mV below what the same
-    discharges showed (percent 6 points high on average): the learning is
-    biased (probably the points noted when the voltage dipped by noise),
-    so it is weak until that is fixed. Curves learned before were dropped
+    discharges showed (percent 6 points high on average): the learning was
+    biased by the way points were noted (see above, fixed). It stays weak
+    until a box has confirmed the fix. Curves learned before were dropped
     once (NVS key `curve2`);
   - back on the charger earlier gives the upper part, once a complete one
     gave the capacity (a 32nd of the way);
