@@ -107,6 +107,9 @@ bool cloud_is_ready(void);
    (file check, RTNL connection) waits, the download and the decoder next to
    it need nearly all of it */
 bool cloud_download_busy(void);
+/* power off: the cloud task starts nothing new and the running step (which
+   may use the SD card) ends; true once it has, within wait_ms */
+bool cloud_stop(uint32_t wait_ms);
 /* a download or any other TLS request of the cloud task (freshness check,
    time, claim) is running: the RTNL connection steps aside for it */
 bool cloud_tls_busy(void);

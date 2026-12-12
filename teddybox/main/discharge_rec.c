@@ -27,7 +27,12 @@
 
 static const char *TAG = "Discharge";
 #define NVS_NS "TB_DIS"
-#define MAGIC 0x44495331u /* "DIS1" */
+#define MAGIC 0x44495332u /* "DIS2" (samples from 2 min averages) */
+/* NVS key of the learned curve. "curve2" since the base curve of Dec 2026:
+   curves learned before (key "curve") were biased low and are dropped once,
+   so a box starts again from the new base (see discharge_model.c). */
+#define CURVE_KEY "curve2"
+#define OLD_CURVE_KEY "curve"
 #define STEP_MV 15
 
 static RTC_NOINIT_ATTR struct
@@ -38,6 +43,7 @@ static RTC_NOINIT_ATTR struct
     uint32_t units;
     int64_t last_s;
     dis_sample_t s[DIS_MAX_SAMPLES];
+    dis_avg_t avg; /* the rest voltage over the last readings */
     /* seconds of the running discharge, and of the last one that ended */
     int64_t start_s;
     uint32_t play_s, idle_s, sleep_s;
@@ -56,7 +62,7 @@ static void save(void)
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK)
     {
-        nvs_set_blob(h, "curve", &curve, sizeof(curve));
+        nvs_set_blob(h, CURVE_KEY, &curve, sizeof(curve));
         nvs_commit(h);
         nvs_close(h);
     }
@@ -82,9 +88,18 @@ void discharge_init(void)
     dis_curve_t c;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK)
     {
-        if (nvs_get_blob(h, "curve", &c, &len) == ESP_OK && len == sizeof(c))
+        if (nvs_get_blob(h, CURVE_KEY, &c, &len) == ESP_OK && len == sizeof(c))
         {
             curve = c;
+        }
+        nvs_close(h);
+    }
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK)
+    {
+        if (nvs_erase_key(h, OLD_CURVE_KEY) == ESP_OK)
+        {
+            nvs_commit(h);
+            ESP_LOGW(TAG, "Learned battery curve of an older firmware dropped (biased low), starting from the new base");
         }
         nvs_close(h);
     }
@@ -107,7 +122,8 @@ void discharge_reset(void)
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK)
     {
-        nvs_erase_key(h, "curve");
+        nvs_erase_key(h, CURVE_KEY);
+        nvs_erase_key(h, OLD_CURVE_KEY);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -121,26 +137,16 @@ void discharge_learned(int *complete, int *partial)
     *partial = curve.partial;
 }
 
-static void add_sample(uint16_t above)
+/* a reading of the rest voltage: into the 2 minute average, a sample from
+   the average (see dis_avg_add in discharge_model.h for why) */
+static void add_reading(unsigned above)
 {
-    if (dr.n && dr.last_above < above + dr.step)
+    unsigned mean;
+    uint32_t t_mid;
+    if (dis_avg_add(&dr.avg, above, dr.units, &mean, &t_mid))
     {
-        return;
+        dr.n = (uint8_t)dis_note(dr.s, dr.n, &dr.step, &dr.last_above, mean, t_mid);
     }
-    if (dr.n == DIS_MAX_SAMPLES)
-    {
-        /* full: keep every other one, take bigger steps from now on */
-        for (int i = 0; i < DIS_MAX_SAMPLES / 2; i++)
-        {
-            dr.s[i] = dr.s[i * 2];
-        }
-        dr.n = DIS_MAX_SAMPLES / 2;
-        dr.step *= 2;
-    }
-    dr.s[dr.n].t = dr.units;
-    dr.s[dr.n].above = above;
-    dr.n++;
-    dr.last_above = above;
 }
 
 static void stop(const char *why)
@@ -189,6 +195,8 @@ void discharge_tick(void)
         dr.n = 0;
         dr.units = 0;
         dr.step = STEP_MV;
+        dr.last_above = 0;
+        dis_avg_reset(&dr.avg);
         dr.last_s = now;
         dr.start_s = now;
         dr.play_s = dr.idle_s = dr.sleep_s = 0;
@@ -218,6 +226,7 @@ void discharge_tick(void)
     {
         dr.units += (uint32_t)dt * DIS_UNITS_SLEEP; /* was asleep */
         dr.sleep_s += (uint32_t)dt;
+        dis_avg_reset(&dr.avg); /* no average across a sleep */
     }
     else if (dt > 0)
     {
@@ -228,7 +237,7 @@ void discharge_tick(void)
     uint32_t rest = battery_get_rest_mv(), crit = settings_get()->bat_critical_mv;
     if (rest > crit)
     {
-        add_sample((uint16_t)(rest - crit));
+        add_reading(rest - crit);
     }
 }
 

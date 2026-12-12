@@ -5,6 +5,11 @@ static int clamp(int v)
     return v < CHARGE_FULL_MIN_MIN ? CHARGE_FULL_MIN_MIN : v > CHARGE_FULL_MIN_MAX ? CHARGE_FULL_MIN_MAX : v;
 }
 
+int charge_full_min_stored(int v)
+{
+    return v < CHARGE_FULL_MIN_MIN || v > CHARGE_FULL_MIN_MAX ? CHARGE_FULL_MIN_DEFAULT : v;
+}
+
 int charge_needed_min(int start_pct, int full_min)
 {
     if (start_pct < 0)
@@ -16,6 +21,11 @@ int charge_needed_min(int start_pct, int full_min)
         start_pct = 100;
     }
     return clamp(full_min) * (100 - start_pct) / 100;
+}
+
+int charge_ended_full(int start_pct, int dur_min, int full_min)
+{
+    return dur_min >= charge_needed_min(start_pct, full_min) && dur_min >= CHARGE_FULL_SESSION_MIN;
 }
 
 int charge_learn(int full_min, int start_pct, int end_pct, int dur_min)
@@ -32,7 +42,7 @@ int charge_learn(int full_min, int start_pct, int end_pct, int dur_min)
     }
     /* minutes 100 % would have taken at this rate */
     int est = dur_min * 100 / gained;
-    if (end_pct < 95)
+    if (end_pct < 95 && dur_min < full_min)
     {
         /* not full: the whole time was charging, a fair estimate; move half way */
         return clamp((full_min + est) / 2);

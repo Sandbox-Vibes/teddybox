@@ -40,6 +40,7 @@
 #include "cloud_check.h"
 #include "discharge_rec.h"
 #include "board.h"
+#include "charge_led.h"
 
 static const char *TAG = "Setup";
 
@@ -1339,6 +1340,10 @@ void setup_portal_run(void)
     while (!saved)
     {
         vTaskDelay(pdMS_TO_TICKS(500));
+        /* the box often stands on the charger here: note the charge, so the
+           battery percent afterwards is capped by it (log 13: 14 min in setup
+           mode on the charger after a critical shutdown, then 51 % shown) */
+        charge_station(audio_board_charger_present());
         if (original_requested)
         {
             ESP_LOGW(TAG, "Starting the original firmware (setup page)");

@@ -133,12 +133,19 @@ issues (templates "Idea", "Test report").
   station the battery reading is lifted by the charger and flat for hours,
   so the box counts time from the level it had before (last reading off the
   station). The time of a full charge starts at 2 h and stays between 1 and
-  4 h (the battery is NiMH; a smart plug showed a charge from empty at full
-  power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min after a charge the level
-  reached and the time on the station correct it (a charge that ended full
-  can only shorten it); "Akkukurve zurücksetzen" forgets it too. The charge
-  itself is noted with the light off too: the box wakes every 5 minutes on
-  the station in deep sleep and notes start and end there. Instead of
+  3 h (the battery is NiMH; smart plugs showed a charge from empty at full
+  power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min
+  after a charge the level reached and the time on the station correct it
+  (a charge that ended full, or that stood on the station at least the
+  learned time, can only shorten it); "Akkukurve zurücksetzen" forgets it
+  too. A stored time outside 1–3 h (480 or 240 min from older firmware)
+  counts as not learned.
+  The charge itself is noted with the light off too: the box wakes every 5
+  minutes on the station in deep sleep and notes start and end there; it is
+  also noted at every start (after a restart from the setup page too) and
+  while the setup page is open. Back on the station within 2 minutes (box
+  lifted, contact lost) the same charge goes on. A charge counts as full
+  only when the time for it has passed and it lasted at least 30 minutes. Instead of
   deep sleep the box stays awake with WiFi, audio and SD card off. Open
   question: after one night with the (then pulsing) light the battery was
   only half full (3.86 V instead of 4.05 V after a night in deep sleep).
@@ -618,7 +625,7 @@ as for the tonie names):
 ## Home Assistant
 
 With `mqtt_host` set, the box registers itself via MQTT discovery as device
-"TeddyBox" (`<id>` = `teddybox_<mac>`, 36 entities). The names below are the
+"TeddyBox" (`<id>` = `teddybox_<mac>`, 40 entities). The names below are the
 English ones; with `text_language = de` Home Assistant gets them in German.
 
 | Entities | |
@@ -629,7 +636,7 @@ English ones; with `text_language = de` Home Assistant gets them in German.
 | Progress, Chapter progress, Played, Total duration | progress in % and minutes (from the Ogg granule positions), at most every 10 s. While a tonie plays as it downloads, its length is unknown (progress by position in the file, no total duration); once the download is complete the duration is read from the file and shown |
 | Download | % of a running download |
 | Volume | number, limited by `volume_max` |
-| Battery (estimated), Battery voltage, Charging, Battery low | charge estimated from the voltage (NiMH curve, amplifier load added back, unknown while charging) |
+| Battery (estimated), Battery voltage, Charging, Battery low | charge estimated from the voltage (learned NiMH curve, smoothed, unknown while charging). The amplifier load is meant to be added back while playing; at the moment the box mostly measures a drop of 0 mV, so it is not (#108), see "Power" |
 | Headphones, WiFi signal | |
 | LED brightness, Slap (sensitivity), Slap reversed, Tilt (sensitivity), Speaker sound | settings, applied at once and saved to the INI |
 | Stop, Next/Previous chapter, Power off | buttons |
@@ -875,11 +882,20 @@ often right after a long download.
   names the wake source and the line, ear and charger state right after
   it (`wake from deep sleep: wake line; then line high, ear none, charger yes`).
 - Idle power off after 60 s by default (`idle_timeout`).
+- **The battery** is NiMH: 3 cells, 3.6 V nominal, 2000 mAh. That shapes
+  everything below: the voltage curve is flat in the middle and depends on
+  the load (high internal resistance), the voltage stays raised for a while
+  after charging (so a short charge reads far too full), the battery loses
+  charge on its own over days, and NiMH chargers usually end a charge on a
+  small voltage drop (-dV) rather than at a fixed voltage. A charge from
+  empty took about 1.5 h at full current on a smart plug, then trickle.
 - **Battery percent** (Home Assistant, plugin, charging light) comes from a
   curve rest voltage → percent. Until the box learned its own, it is a base
-  curve measured on a box (three full discharges at volume 40, 70 and 100 %,
-  8.8–9.4 h, within 10 mV of each other: the volume hardly moves it):
-  3.655 V = 10 %, 3.685 V = 20 %, 3.75 V = 50 %, 3.84 V = 80 %. The box learns
+  curve measured on a box: the mean of seven full discharges played through
+  to critical (volume 7 to 100 %, 8.8–12.1 h), from the Home Assistant
+  voltage against the time left; the runs lay within 10–20 mV of each other,
+  and the percent is off by 3 points on average against them:
+  3.661 V = 10 %, 3.695 V = 20 %, 3.764 V = 50 %, 3.843 V = 80 %. The box learns
   the curve of its battery (`discharge_rec.c`, `discharge_model.c`, host
   test `tests/host/test_discharge_model.c`). The percent shown is smoothed
   (`battery_pct.c`, `tests/host/test_battery_pct.c`): an average over about
@@ -892,18 +908,29 @@ often right after a long download.
   capped by what the charge can have added (start level + charged time's
   share of a full charge): a NiMH battery shows a raised voltage after
   charging, so 15 minutes on the station from empty otherwise read as 85 %.
+  The level noted when the box comes off the station is already capped, so
+  the next charge does not start from a too high level.
   The learning:
   - a discharge starts when a full charge ends (the charging light's learned
-    time passed);
+    time passed, at least 30 minutes on the station);
   - while awake it adds up running time every 2 s, playing counting more than
     idle (100 / 60 units per second, rough shares of the current), deep sleep
-    almost nothing (1); every 15 mV the rest voltage drops it notes a point
-    (at most 48, RTC memory);
+    almost nothing (1); it averages the rest voltage over 2 minutes and
+    notes a point every 15 mV the average drops (at most 48, RTC memory).
+    Noting the raw reading the first time it was 15 mV lower, as before,
+    took the downward dips of its noise: replayed on seven real discharges
+    that learned the curve 15 mV too low on average, with the averages
+    0.1 mV;
   - reaching `BAT_CRITICAL` gives the whole curve: the voltage at 90, 80 …
-    10 % of the running time, and the "capacity" in these units. The first
-    discharge moves the curve half way, later ones a quarter;
+    10 % of the running time, and the "capacity" in these units. Each
+    discharge moves the curve an eighth of the way. It was half, then a
+    quarter, but the learned curve ended up 10–20 mV below what the same
+    discharges showed (percent 6 points high on average): the learning was
+    biased by the way points were noted (see above, fixed). It stays weak
+    until a box has confirmed the fix. Curves learned before were dropped
+    once (NVS key `curve2`);
   - back on the charger earlier gives the upper part, once a complete one
-    gave the capacity (an eighth of the way);
+    gave the capacity (a 32nd of the way);
   - stored in NVS (`TB_DIS`), the setup page shows it (System, Hardware,
     "Battery curve"), the log names the points;
   - **export** (System, Hardware, "Akkukurve exportieren", also
@@ -1216,11 +1243,25 @@ Notes on the IDF 5 port:
 ## Tests
 
 ```sh
-make -C tests/host     # host unit tests, no ESP-IDF needed
+make -C tests/host             # host unit tests, no ESP-IDF needed
+make -C tests/host test-asan   # the same with AddressSanitizer and UBSan
+make -C tests/host/fuzz run    # libFuzzer, 60 s per parser (needs clang)
 ```
 
+Run the host tests outside the ESP-IDF environment (its `env` sets a cross
+compiler): `env -i HOME=$HOME PATH=/usr/local/bin:/usr/bin:/bin make -C tests/host test`.
+
+The fuzzers (`tests/host/fuzz/`) cover the parsers that read data from
+outside: mDNS, HTTP responses, Home Assistant commands, the freshness check,
+Ogg pages, the tonie names file and `teddybox.ini`. Each runs
+`FUZZ_SECONDS` (default 60) from a small seed corpus (`corpus/<name>`, made
+up data, no tonie audio); one alone with `run-mdns` etc. A crash leaves
+`crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails
+the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
+
 QEMU tests (decoder, downloads, read-ahead, hash check, setup and tonies
-pages, nightly update, ...): see `tests/qemu/README.md`. The TAF encoder of
+pages, nightly update, a playback start after a failed pipeline start, ...):
+see `tests/qemu/README.md`. The TAF encoder of
 the setup page: `tests/web/run.sh` (Chrome via Playwright, decoded with the
 box's own decoder).
 The plugin's installer page: `tests/web/flash_ui.py`; the Tonies upload

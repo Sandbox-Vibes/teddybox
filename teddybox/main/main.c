@@ -515,15 +515,12 @@ void app_main(void)
        else than a due update goes straight back to sleep */
     maint_clock_wake();
     charge_init();
-    {
-        /* woken from deep sleep: on the station or not, for the charge session
-           (needed for the battery curve, also with the charging light off) */
-        esp_sleep_wakeup_cause_t wc = esp_sleep_get_wakeup_cause();
-        if (wc == ESP_SLEEP_WAKEUP_TIMER || wc == ESP_SLEEP_WAKEUP_EXT0 || wc == ESP_SLEEP_WAKEUP_EXT1)
-        {
-            charge_station(audio_board_charger_present());
-        }
-    }
+    /* on the station or not, for the charge session (needed for the battery
+       curve and the cap after a short charge, also with the charging light
+       off). At every start, not only from deep sleep: after the restart from
+       the setup page a charge would otherwise only be noticed by the main
+       loop, and one that ended in between not at all (log 13, #120). */
+    charge_station(audio_board_charger_present());
     const bool charge_light = charge_led_enabled();
     audio_board_set_charge_display(charge_light);
     const bool battery_test = charge_battery_test_enabled();
@@ -1136,13 +1133,21 @@ shutdown:
     ledman_change("poweroff");
     taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
-    /* a download still writing finishes its block first (at most 1.5 s) */
-    for (int i = 0; i < 30 && cloud_download_busy(); i++)
-    {
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
+    /* the cloud task finishes its step (a download its block, a freshness
+       check its request) and starts no new one before the card goes away;
+       if it does not end in time the card stays mounted: power off without
+       unmounting is better than the crash an unmount under it causes */
+    bool cloud_idle = cloud_stop(10000);
     sdlog_stop();
-    sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
+    if (cloud_idle)
+    {
+        sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
+    }
+    else
+    {
+        ESP_LOGW(TAG, "Cloud task still busy after 10 s, SD card not unmounted");
+        sd_unmount_result = SD_UNMOUNT_FAILED;
+    }
     rtc_checksum_update();
 
     ESP_LOGI(TAG, "Poweroff");

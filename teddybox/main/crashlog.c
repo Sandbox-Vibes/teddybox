@@ -130,7 +130,12 @@ static esp_err_t crashlog_get_handler(httpd_req_t *req)
 
 bool crashlog_delete(void)
 {
-    return remove(CRASHLOG_FILE) == 0;
+    bool file = remove(CRASHLOG_FILE) == 0;
+    /* the core dump in flash too: otherwise "Last crash" is logged at every
+       start until the next crash overwrites it (log 19: a crash of an older
+       firmware, deleted on the setup page, still logged days later) */
+    bool dump = esp_core_dump_image_check() == ESP_OK && esp_core_dump_image_erase() == ESP_OK;
+    return file || dump;
 }
 
 static esp_err_t crashlog_delete_handler(httpd_req_t *req)

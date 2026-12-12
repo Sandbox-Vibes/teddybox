@@ -543,6 +543,27 @@ esp_err_t cloud_load_cert(const char *path, uint8_t **ptr, size_t *length)
     return ESP_OK;
 }
 
+/* power off: no new step (freshness check, names, claim, downloads), all of
+   which may use the SD card. Log 15: at a critical shutdown the background
+   file check was stopped, which let the freshness check start; its opendir
+   ran into the unmount and the box crashed (FatFs mutex deleted). */
+static bool cloud_stopping;
+static bool cloud_in_step;
+
+bool cloud_stop(uint32_t wait_ms)
+{
+    __atomic_store_n(&cloud_stopping, true, __ATOMIC_SEQ_CST);
+    for (uint32_t t = 0; t < wait_ms; t += 50)
+    {
+        if (!__atomic_load_n(&cloud_in_step, __ATOMIC_SEQ_CST))
+        {
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    return !__atomic_load_n(&cloud_in_step, __ATOMIC_SEQ_CST);
+}
+
 static void cloud_task(void *ctx)
 {
     bool cloud_available = false;
@@ -554,8 +575,16 @@ static void cloud_task(void *ctx)
     cloud_taskwatch = taskwatch_add("cloud", 120000);
     while (true)
     {
+        __atomic_store_n(&cloud_in_step, false, __ATOMIC_SEQ_CST);
         vTaskDelay(100 / portTICK_PERIOD_MS);
         taskwatch_feed(cloud_taskwatch);
+        /* in a step first, then the check: cloud_stop() sets the flag first
+           and then waits for no step, so one of the two sees the other */
+        __atomic_store_n(&cloud_in_step, true, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&cloud_stopping, __ATOMIC_SEQ_CST))
+        {
+            continue;
+        }
 
         /* on the fallback: try to get back to teddyCloud from time to time */
         if (cloud_available && active_backend != BACKEND_TEDDYCLOUD && backends[BACKEND_TEDDYCLOUD].host &&
