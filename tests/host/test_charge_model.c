@@ -65,6 +65,25 @@ int main(void)
             }
         }
         CHECK("-dV: the charge of 11/12 Dec is full at 94 min (plug: 86)", at == 94);
+    }
+    {
+        /* log 20 (12 Dec): setup mode at first, then one high reading at 18
+           min and 4727 for 20 min; the plug showed the end at 88 min */
+        static const int min[] = {4, 9, 13, 18, 22, 27, 31, 36, 40, 45, 49, 54, 58, 63, 67, 72, 76, 81, 85, 90, 94};
+        static const int mv[] = {4662, 4674, 4666, 4735, 4727, 4727, 4727, 4727, 4731, 4731, 4731,
+                                 4731, 4735, 4731, 4731, 4731, 4735, 4735, 4735, 4727, 4723};
+        charge_dv_t dv;
+        charge_dv_reset(&dv);
+        int at = -1;
+        for (unsigned i = 0; i < sizeof(min) / sizeof(min[0]) && at < 0; i++)
+        {
+            if (charge_dv_step(&dv, mv[i], min[i], false))
+            {
+                at = min[i];
+            }
+        }
+        printf("     log 20: full at %d min\n", at);
+        CHECK("-dV: one high reading is no peak (log 20: not at 31 min, at 94)", at == 94);
         CHECK("-dV: charge time from it", charge_full_min_from_dv(0, at) == 94);
     }
     {
