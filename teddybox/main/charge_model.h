@@ -1,4 +1,5 @@
 #pragma once
+#include <stdbool.h>
 /* charging light: when "full" is reached and how long a full charge takes
    (pure functions, host test tests/host/test_charge_model.c) */
 
@@ -50,3 +51,25 @@ int charge_learn(int full_min, int start_pct, int end_pct, int dur_min);
    cap (the charge counted as full, or the start level is unknown). */
 int charge_cap_pct(int start_pct, int dur_min, int full_min, int full);
 
+
+/* "full" from the battery voltage on the station (#110): NiMH peaks at the
+   end of the fast charge and then falls a little (-dV). Measured 11/12 Dec in
+   deep sleep: 4735 mV at 76-85 min, 4727 at 90, 4723 at 94; the plug showed
+   the end of the fast phase at 86 min. Readings while the box runs vary by
+   about +-9 mV (load), those are not used. */
+#define CHARGE_DV_MV 8        /* below the peak of this charge */
+#define CHARGE_DV_READINGS 2  /* in a row */
+#define CHARGE_DV_MIN_READINGS 4
+typedef struct
+{
+    int peak_mv;
+    int below;    /* readings in a row at least CHARGE_DV_MV below the peak */
+    int readings; /* used readings (asleep) */
+} charge_dv_t;
+void charge_dv_reset(charge_dv_t *s);
+/* one reading of a running charge: true once "full" is seen. Readings taken
+   while the box runs (running = true) are ignored. */
+bool charge_dv_step(charge_dv_t *s, int mv, int dur_min, bool running);
+/* the time of a full charge from one that was seen full after full_at_min,
+   starting at start_pct; -1 if it says nothing (start unknown or above 50 %) */
+int charge_full_min_from_dv(int start_pct, int full_at_min);

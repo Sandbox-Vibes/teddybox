@@ -140,6 +140,14 @@ issues (templates "Idea", "Test report").
   learned time, can only shorten it); "Akkukurve zurücksetzen" forgets it
   too. A stored time outside 1–3 h (480 or 240 min from older firmware)
   counts as not learned.
+  "Full" is also seen from the battery voltage while the box sleeps on the
+  station: NiMH peaks at the end of the fast charge and then falls a little
+  (-dV). Two readings in a row at least 8 mV below the peak of this charge,
+  after at least 30 minutes, count as full (seen 8 min after the end of the
+  fast phase in a measured charge). The light turns green then, the charge
+  counts as full, and a charge from 50 % or less sets the learned time half
+  way to the time it took. Readings while the box runs on the station vary
+  with the load and are not used.
   The charge itself is noted with the light off too: the box wakes every 5
   minutes on the station in deep sleep and notes start and end there; it is
   also noted at every start (after a restart from the setup page too) and

@@ -49,6 +49,54 @@ int main(void)
     CHECK("not full: \"from 100 %\" after 20 min", !charge_ended_full(100, 20, 120));
     CHECK("full: from 100 % after 30 min", charge_ended_full(100, 30, 120));
     CHECK("full: from 80 % after 30 min", charge_ended_full(80, 30, 120));
+    /* "full" from -dV: the charge of 11/12 Dec (asleep on the station) */
+    {
+        static const int min[] = {4, 9, 13, 18, 22, 27, 31, 36, 40, 45, 49, 54, 58, 63, 67, 72, 76, 81, 85, 90, 94, 99, 103, 108};
+        static const int mv[] = {4658, 4670, 4727, 4723, 4727, 4727, 4727, 4727, 4727, 4727, 4727, 4731,
+                                 4731, 4731, 4731, 4731, 4735, 4735, 4735, 4727, 4723, 4723, 4723, 4719};
+        charge_dv_t dv;
+        charge_dv_reset(&dv);
+        int at = -1;
+        for (unsigned i = 0; i < sizeof(min) / sizeof(min[0]) && at < 0; i++)
+        {
+            if (charge_dv_step(&dv, mv[i], min[i], false))
+            {
+                at = min[i];
+            }
+        }
+        CHECK("-dV: the charge of 11/12 Dec is full at 94 min (plug: 86)", at == 94);
+        CHECK("-dV: charge time from it", charge_full_min_from_dv(0, at) == 94);
+    }
+    {
+        /* a full battery, box running on the station (log 17): +-9 mV, ignored */
+        static const int mv[] = {4680, 4682, 4684, 4687, 4684, 4681, 4686, 4683, 4686, 4681, 4679, 4684, 4679};
+        charge_dv_t dv;
+        charge_dv_reset(&dv);
+        bool full = false;
+        for (unsigned i = 0; i < sizeof(mv) / sizeof(mv[0]); i++)
+        {
+            full |= charge_dv_step(&dv, mv[i], 112 + 5 * (int)i, true);
+        }
+        CHECK("-dV: readings while running are not used", !full && dv.readings == 0);
+        /* the same asleep: 8 mV below the peak once, not twice in a row */
+        charge_dv_reset(&dv);
+        full = false;
+        for (unsigned i = 0; i < sizeof(mv) / sizeof(mv[0]); i++)
+        {
+            full |= charge_dv_step(&dv, mv[i], 112 + 5 * (int)i, false);
+        }
+        CHECK("-dV: noise of one reading is not full", !full);
+    }
+    {
+        /* nearly full at the start: the drop comes early, full only after 30 min */
+        charge_dv_t dv;
+        charge_dv_reset(&dv);
+        CHECK("-dV: not before 30 min", !charge_dv_step(&dv, 4740, 5, false) && !charge_dv_step(&dv, 4744, 10, false) &&
+                                            !charge_dv_step(&dv, 4734, 15, false) && !charge_dv_step(&dv, 4732, 20, false) &&
+                                            !charge_dv_step(&dv, 4730, 25, false) && charge_dv_step(&dv, 4730, 30, false));
+        CHECK("-dV: a start above 50 % says nothing about the charge time", charge_full_min_from_dv(80, 30) == -1);
+        CHECK("-dV: from 30 % after 70 min: 100 min", charge_full_min_from_dv(30, 70) == 100);
+    }
     printf("charge_model: %s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
 }
