@@ -133,12 +133,19 @@ issues (templates "Idea", "Test report").
   station the battery reading is lifted by the charger and flat for hours,
   so the box counts time from the level it had before (last reading off the
   station). The time of a full charge starts at 2 h and stays between 1 and
-  4 h (the battery is NiMH; a smart plug showed a charge from empty at full
-  power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min after a charge the level
-  reached and the time on the station correct it (a charge that ended full
-  can only shorten it); "Akkukurve zurücksetzen" forgets it too. The charge
-  itself is noted with the light off too: the box wakes every 5 minutes on
-  the station in deep sleep and notes start and end there. Instead of
+  3 h (the battery is NiMH; smart plugs showed a charge from empty at full
+  power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min
+  after a charge the level reached and the time on the station correct it
+  (a charge that ended full, or that stood on the station at least the
+  learned time, can only shorten it); "Akkukurve zurücksetzen" forgets it
+  too. A stored time outside 1–3 h (480 or 240 min from older firmware)
+  counts as not learned.
+  The charge itself is noted with the light off too: the box wakes every 5
+  minutes on the station in deep sleep and notes start and end there; it is
+  also noted at every start (after a restart from the setup page too) and
+  while the setup page is open. Back on the station within 2 minutes (box
+  lifted, contact lost) the same charge goes on. A charge counts as full
+  only when the time for it has passed and it lasted at least 30 minutes. Instead of
   deep sleep the box stays awake with WiFi, audio and SD card off. Open
   question: after one night with the (then pulsing) light the battery was
   only half full (3.86 V instead of 4.05 V after a night in deep sleep).
@@ -892,9 +899,11 @@ often right after a long download.
   capped by what the charge can have added (start level + charged time's
   share of a full charge): a NiMH battery shows a raised voltage after
   charging, so 15 minutes on the station from empty otherwise read as 85 %.
+  The level noted when the box comes off the station is already capped, so
+  the next charge does not start from a too high level.
   The learning:
   - a discharge starts when a full charge ends (the charging light's learned
-    time passed);
+    time passed, at least 30 minutes on the station);
   - while awake it adds up running time every 2 s, playing counting more than
     idle (100 / 60 units per second, rough shares of the current), deep sleep
     almost nothing (1); every 15 mV the rest voltage drops it notes a point

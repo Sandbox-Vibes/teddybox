@@ -9,19 +9,38 @@
    (after a critical shutdown) at ~6 W for about 1.5 h, then below its 5 W
    threshold (trickle). The learned time grew to 480 min (#110), which also
    kept a charge of 154 min from counting as full, so the discharge after it
-   was not learned as a full one. Bounds: about twice the measured time at most. */
+   was not learned as a full one. Bounds: about twice the measured time at most
+   (two more charges from empty on 9/10 Dec: 90 and 93 min fast phase, #110).
+   An overnight charge then learned 240 min (906 min on the station, read
+   89 % afterwards), see charge_learn. */
 #define CHARGE_FULL_MIN_DEFAULT 120
 #define CHARGE_FULL_MIN_MIN 60
-#define CHARGE_FULL_MIN_MAX 240
+#define CHARGE_FULL_MIN_MAX 180
+
+/* the stored learned minutes as used: a value outside the bounds is from an
+   older firmware (480 min learned with the Li-ion assumption, #110) and counts
+   as not learned (default), not as the maximum */
+int charge_full_min_stored(int v);
 
 /* minutes on the charger until the battery counts as full; start_pct < 0 =
    charge before unknown (counted as empty) */
 int charge_needed_min(int start_pct, int full_min);
 
+/* whether a finished charge counts as full (a discharge after it is learned
+   as one from full): the time needed from start_pct has passed, and at least
+   CHARGE_FULL_SESSION_MIN minutes in any case, since a start level read
+   shortly after an earlier charge can be far too high (log 14: "from 100 %",
+   full after 0 min) */
+#define CHARGE_FULL_SESSION_MIN 30
+int charge_ended_full(int start_pct, int dur_min, int full_min);
+
 /* new estimate of the minutes of a full charge from one finished charge:
    start_pct before, end_pct measured some time after taking it off (< 0 =
    unknown), dur_min on the charger. Charges that gained little are not used;
-   one that ended (nearly) full only says it cannot take longer than that. */
+   one that ended (nearly) full only says it cannot take longer than that.
+   One that stood on the charger at least the learned time and still reads
+   below full says nothing about the charge rate either (the charger trickles
+   once full; the reading afterwards is off): only shortens, like a full one. */
 int charge_learn(int full_min, int start_pct, int end_pct, int dur_min);
 
 /* What a charge can have added: start level plus the charged time's share of a
