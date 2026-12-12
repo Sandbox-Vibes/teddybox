@@ -35,6 +35,10 @@ static int content_busy = 0;
 esp_err_t cloud_create_directories(const char *file)
 {
     char *tmp = strdup(file);
+    if (!tmp)
+    {
+        return ESP_ERR_NO_MEM;
+    }
     char *p = tmp;
 
     ESP_LOGI(TAG, "[CDL] Create recursively dirs for '%s'", file);
@@ -45,7 +49,7 @@ esp_err_t cloud_create_directories(const char *file)
         mkdir(tmp, S_IRWXU);
         *p = '/';
     }
-
+    free(tmp); /* was never freed: about 40 bytes per download */
     return ESP_OK;
 }
 
@@ -507,6 +511,11 @@ cloud_content_req_t *cloud_content_download(uint64_t nfc_uid, const uint8_t *nfc
     }
 
     cloud_content_req_t *req = calloc(1, sizeof(cloud_content_req_t));
+    if (!req)
+    {
+        ESP_LOGE(TAG, "[CDL] No memory for the request of UID %llX", nfc_uid);
+        return NULL;
+    }
 
     ESP_LOGI(TAG, "[CDL] Queue request for UID %llX", nfc_uid);
 
@@ -523,9 +532,29 @@ cloud_content_req_t *cloud_content_download(uint64_t nfc_uid, const uint8_t *nfc
     req->received = 0;
     req->location = malloc(64);
     req->filename = pb_build_filename(nfc_uid);
-    req->tmpname = malloc(strlen(req->filename) + 5);
-    sprintf(req->tmpname, "%s.tmp", req->filename);
+    req->tmpname = req->filename ? malloc(strlen(req->filename) + 5) : NULL;
     req->auth = malloc(65);
+    if (!req->update_sem || !req->file_sem || !req->location || !req->filename || !req->tmpname || !req->auth)
+    {
+        /* low memory (#88): no download rather than a crash; both callers
+           handle NULL (cloud disabled returns it too) */
+        ESP_LOGE(TAG, "[CDL] No memory for the request of UID %llX", nfc_uid);
+        if (req->update_sem)
+        {
+            vSemaphoreDelete(req->update_sem);
+        }
+        if (req->file_sem)
+        {
+            vSemaphoreDelete(req->file_sem);
+        }
+        free(req->location);
+        free(req->filename);
+        free(req->tmpname);
+        free(req->auth);
+        free(req);
+        return NULL;
+    }
+    sprintf(req->tmpname, "%s.tmp", req->filename);
 
     /* a partial download of an older TeddyBox version is in the final name */
     struct stat st;
@@ -630,7 +659,18 @@ void cloud_content_cleanup(cloud_content_req_t *req)
     }
     free(req->tmpname);
     /* req->wbuf belongs to the cloud task */
-    vSemaphoreDelete(req->update_sem);
+    if (req->update_sem)
+    {
+        vSemaphoreDelete(req->update_sem);
+    }
+    /* location, auth and file_sem were never freed: about 230 bytes of heap
+       lost per download (static analysis, -fanalyzer) */
+    if (req->file_sem)
+    {
+        vSemaphoreDelete(req->file_sem);
+    }
+    free(req->location);
+    free(req->auth);
     free(req->filename);
     free(req);
 }
