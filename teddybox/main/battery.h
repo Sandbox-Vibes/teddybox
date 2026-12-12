@@ -18,6 +18,10 @@ void battery_poll(void);
 
 /* filtered battery voltage in mV, 0 if not measured yet */
 uint32_t battery_get_mv(void);
+/* battery and station voltage now, also before battery_init (then one
+   reading of its own); false if the ADC could not be read. running: the
+   monitor's filtered reading while the box runs (with its load) */
+bool battery_probe(uint32_t *vbat, uint32_t *vchg, bool *running);
 /* estimated voltage without the amplifier load (for the percentage), 0 if unknown (e.g. charging) */
 uint32_t battery_get_rest_mv(void);
 /* true if the charging station (9V input -> 5V buck) is present */

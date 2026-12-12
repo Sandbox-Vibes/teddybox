@@ -48,6 +48,7 @@ static adc_cali_handle_t cal_vbat;
 static adc_cali_handle_t cal_vchg;
 
 static volatile uint32_t vbat_mv = 0;
+static volatile uint32_t vchg_mv = 0;
 static volatile bool charging = false;
 static volatile battery_state_t state = BATTERY_UNKNOWN;
 /* estimated voltage without the load of the speaker amplifier, for the
@@ -191,6 +192,7 @@ void battery_poll(void)
     {
         uint32_t mv = read_mv(VBAT_CHANNEL, cal_vbat, 1750, VBAT_RATIO_X1000);
         uint32_t chg = read_mv(VCHG_CHANNEL, cal_vchg, 3100, VCHG_RATIO_X1000);
+        vchg_mv = chg;
 
         /* simple IIR filter, initialize with the first value */
         filtered = filtered ? (filtered * 3 + mv) / 4 : mv;
@@ -256,6 +258,48 @@ void battery_init(void)
         }
     }
 
+}
+
+bool battery_probe(uint32_t *vbat, uint32_t *vchg, bool *running)
+{
+    *running = adc_unit != NULL;
+    if (adc_unit)
+    {
+        /* the monitor runs: its readings (filtered, with the load) */
+        *vbat = vbat_mv;
+        *vchg = vchg_mv;
+        return *vbat != 0;
+    }
+    /* before battery_init (charging light, wakes on the station): one
+       reading of its own, the unit is given back afterwards */
+    adc_oneshot_unit_init_cfg_t unit = {.unit_id = ADC_UNIT_1};
+    if (adc_oneshot_new_unit(&unit, &adc_unit) != ESP_OK)
+    {
+        adc_unit = NULL;
+        return false;
+    }
+    adc_oneshot_chan_cfg_t vb = {.atten = ADC_ATTEN_DB_6, .bitwidth = ADC_BITWIDTH_12};
+    adc_oneshot_chan_cfg_t vc = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12};
+    bool ok = adc_oneshot_config_channel(adc_unit, VBAT_CHANNEL, &vb) == ESP_OK &&
+              adc_oneshot_config_channel(adc_unit, VCHG_CHANNEL, &vc) == ESP_OK;
+    if (ok)
+    {
+        adc_cali_handle_t cb = battery_cali(VBAT_CHANNEL, ADC_ATTEN_DB_6);
+        adc_cali_handle_t cc = battery_cali(VCHG_CHANNEL, ADC_ATTEN_DB_12);
+        *vbat = read_mv(VBAT_CHANNEL, cb, 1750, VBAT_RATIO_X1000);
+        *vchg = read_mv(VCHG_CHANNEL, cc, 3100, VCHG_RATIO_X1000);
+        if (cb)
+        {
+            adc_cali_delete_scheme_curve_fitting(cb);
+        }
+        if (cc)
+        {
+            adc_cali_delete_scheme_curve_fitting(cc);
+        }
+    }
+    adc_oneshot_del_unit(adc_unit);
+    adc_unit = NULL;
+    return ok && *vbat != 0;
 }
 
 uint32_t battery_get_mv(void)
