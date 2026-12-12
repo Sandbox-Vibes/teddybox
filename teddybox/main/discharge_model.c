@@ -164,3 +164,51 @@ bool dis_learn_partial(dis_curve_t *c, const dis_sample_t *s, int n)
     c->partial++;
     return true;
 }
+
+void dis_avg_reset(dis_avg_t *a)
+{
+    a->sum = 0;
+    a->t_first = a->t_last = 0;
+    a->cnt = 0;
+}
+
+bool dis_avg_add(dis_avg_t *a, unsigned above, uint32_t t, unsigned *mean, uint32_t *t_mid)
+{
+    if (!a->cnt)
+    {
+        a->t_first = t;
+    }
+    a->sum += above;
+    a->t_last = t;
+    a->cnt++;
+    if (a->cnt < DIS_AVG_N)
+    {
+        return false;
+    }
+    *mean = (a->sum + a->cnt / 2) / a->cnt;
+    *t_mid = a->t_first + (a->t_last - a->t_first) / 2;
+    dis_avg_reset(a);
+    return true;
+}
+
+int dis_note(dis_sample_t *s, int n, uint16_t *step, uint16_t *last, unsigned above, uint32_t t)
+{
+    if (n && *last < above + *step)
+    {
+        return n;
+    }
+    if (n == DIS_MAX_SAMPLES)
+    {
+        /* full: keep every other one, take bigger steps from now on */
+        for (int i = 0; i < DIS_MAX_SAMPLES / 2; i++)
+        {
+            s[i] = s[i * 2];
+        }
+        n = DIS_MAX_SAMPLES / 2;
+        *step *= 2;
+    }
+    s[n].t = t;
+    s[n].above = (uint16_t)above;
+    *last = (uint16_t)above;
+    return n + 1;
+}

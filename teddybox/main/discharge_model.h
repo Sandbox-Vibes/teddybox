@@ -39,6 +39,30 @@ typedef struct
     uint16_t above; /* rest voltage above critical, mV */
 } dis_sample_t;
 
+/* Taking samples. The rest voltage is averaged over DIS_AVG_N readings
+   (2 s apart while awake, so 2 minutes) and a sample is noted when that
+   average fell another step (15 mV at first). Noting the raw reading the
+   first time it was a step lower took the downward dips of its noise: on
+   seven real discharges (Home Assistant voltage) that learned the curve
+   15 mV too low on average (percent about 6 points high); with averages of
+   2 minutes 0.1 mV (tests/host/test_discharge_model.c has a synthetic case). */
+#define DIS_AVG_N 60
+typedef struct
+{
+    uint32_t sum;     /* mV above critical */
+    uint32_t t_first; /* units at the first reading */
+    uint32_t t_last;
+    uint16_t cnt;
+} dis_avg_t;
+void dis_avg_reset(dis_avg_t *a);
+/* adds a reading at units t; true when the window is full: *mean and *t_mid
+   (units in its middle) are set and the window starts again */
+bool dis_avg_add(dis_avg_t *a, unsigned above, uint32_t t, unsigned *mean, uint32_t *t_mid);
+/* notes a sample if above fell at least *step below *last (always the first
+   one); when DIS_MAX_SAMPLES are full every other one is kept and the step
+   doubles. Returns the new count. */
+int dis_note(dis_sample_t *s, int n, uint16_t *step, uint16_t *last, unsigned above, uint32_t t);
+
 /* the curve used until one is learned (the fixed NiMH curve) */
 void dis_curve_default(dis_curve_t *c);
 /* percent for a rest voltage this far above critical */
