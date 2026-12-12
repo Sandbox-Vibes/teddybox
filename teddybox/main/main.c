@@ -587,6 +587,10 @@ void app_main(void)
     discharge_init();
 
     esp_periph_config_t periph_cfg = DEFAULT_ESP_PERIPH_SET_CONFIG();
+    /* only the SD card peripheral runs in it: 2 KB used at most of 4 KB
+       ("stack unused" never below 2068 in 7725 readings); 3 KB keeps 1 KB
+       spare (#88) */
+    periph_cfg.task_stack = 3 * 1024;
     esp_periph_set_handle_t set = esp_periph_set_init(&periph_cfg);
 
     ESP_LOGI(TAG, "Board init");

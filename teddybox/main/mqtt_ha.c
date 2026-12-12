@@ -337,7 +337,7 @@ void mqtt_ha_init(void)
     esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
     /* started by mqtt_ha_task when WiFi is up */
 
-    xTaskCreate(&mqtt_ha_task, "[TB] mqtt_ha", 5120 /* 2.5 KB used incl. discovery */, NULL, 4, NULL);
+    xTaskCreate(&mqtt_ha_task, "[TB] mqtt_ha", 4096 /* 2.6 KB used incl. discovery (never below 2488 of 5120 unused in 19847 readings); #88 */, NULL, 4, NULL);
     ESP_LOGI(TAG, "Home Assistant integration started, topic %s", base_topic);
 }
 

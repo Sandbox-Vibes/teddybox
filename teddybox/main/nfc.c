@@ -561,5 +561,5 @@ void nfc_init()
         return;
     }
 
-    xTaskCreatePinnedToCore(nfc_mainthread, "[TB] NFC", 4608 /* 2.1 KB used */, trf, NFC_TASK_PRIO, NULL, tskNO_AFFINITY);
+    xTaskCreatePinnedToCore(nfc_mainthread, "[TB] NFC", 3584 /* 2.3 KB used (never below 2240 of 4608 unused in 19615 readings); #88 */, trf, NFC_TASK_PRIO, NULL, tskNO_AFFINITY);
 }

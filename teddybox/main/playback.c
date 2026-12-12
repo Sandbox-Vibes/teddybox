@@ -2173,6 +2173,9 @@ void pb_init(esp_periph_set_handle_t set)
     /* DMA buffering: 4 x 512 frames */
     i2s_cfg.chan_cfg.dma_desc_num = 4;
     i2s_cfg.chan_cfg.dma_frame_num = 512;
+    /* 1.2 KB used at most of ADF's 3.5 KB ("stack unused" never below 2416
+       in 13678 readings); 2.5 KB keeps 1.3 KB spare (#88) */
+    i2s_cfg.task_stack = 2560;
 
     i2s_stream_writer = i2s_stream_init(&i2s_cfg);
 
