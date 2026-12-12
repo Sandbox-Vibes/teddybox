@@ -68,6 +68,7 @@ void charge_dv_reset(charge_dv_t *s)
     s->peak_mv = 0;
     s->below = 0;
     s->readings = 0;
+    s->prev_mv = 0;
 }
 
 bool charge_dv_step(charge_dv_t *s, int mv, int dur_min, bool running)
@@ -76,6 +77,13 @@ bool charge_dv_step(charge_dv_t *s, int mv, int dur_min, bool running)
     {
         return false;
     }
+    int prev = s->prev_mv;
+    s->prev_mv = mv;
+    if (!prev)
+    {
+        return false; /* the first one only sets the pair up */
+    }
+    mv = mv < prev ? mv : prev;
     s->readings++;
     if (mv > s->peak_mv)
     {

@@ -65,6 +65,10 @@ typedef struct
     int peak_mv;
     int below;    /* readings in a row at least CHARGE_DV_MV below the peak */
     int readings; /* used readings (asleep) */
+    int prev_mv;  /* the reading before: each value is the lower of two in a
+                     row, so one high reading is no peak (log 20: 4735 mV
+                     once at 18 min, then 4727 for 20 min: "full" at 31 min,
+                     the charger ended at 88) */
 } charge_dv_t;
 void charge_dv_reset(charge_dv_t *s);
 /* one reading of a running charge: true once "full" is seen. Readings taken
