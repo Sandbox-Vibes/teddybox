@@ -68,3 +68,43 @@ int charge_unlocks(long long start_s, long long lock_s, long long now_s)
     long long from = lock_s > start_s && lock_s <= now_s ? lock_s : start_s;
     return now_s - from >= CHARGE_UNLOCK_S;
 }
+
+void charge_dv_reset(charge_dv_t *s)
+{
+    s->peak_mv = 0;
+    s->below = 0;
+    s->readings = 0;
+}
+
+bool charge_dv_step(charge_dv_t *s, int mv, int dur_min, bool running)
+{
+    if (running || mv <= 0)
+    {
+        return false;
+    }
+    s->readings++;
+    if (mv > s->peak_mv)
+    {
+        s->peak_mv = mv;
+        s->below = 0;
+    }
+    else if (s->peak_mv - mv >= CHARGE_DV_MV)
+    {
+        s->below++;
+    }
+    else
+    {
+        s->below = 0;
+    }
+    return s->below >= CHARGE_DV_READINGS && s->readings >= CHARGE_DV_MIN_READINGS &&
+           dur_min >= CHARGE_FULL_SESSION_MIN;
+}
+
+int charge_full_min_from_dv(int start_pct, int full_at_min)
+{
+    if (start_pct < 0 || start_pct > 50 || full_at_min <= 0)
+    {
+        return -1;
+    }
+    return clamp(full_at_min * 100 / (100 - start_pct));
+}

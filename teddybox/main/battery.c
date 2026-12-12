@@ -260,8 +260,9 @@ void battery_init(void)
 
 }
 
-bool battery_probe(uint32_t *vbat, uint32_t *vchg)
+bool battery_probe(uint32_t *vbat, uint32_t *vchg, bool *running)
 {
+    *running = adc_unit != NULL;
     if (adc_unit)
     {
         /* the monitor runs: its readings (filtered, with the load) */
