@@ -137,8 +137,24 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 
     case WIFI_EVENT_STA_WPS_ER_FAILED:
     case WIFI_EVENT_STA_WPS_ER_TIMEOUT:
-        ESP_LOGI(TAG, "WPS failed/timeout, retrying");
-        wps_restart();
+        if (creds_num > 0)
+        {
+            /* known networks: try them again after each WPS window (2 min).
+               It was WPS for good: log 21, the home network went away for
+               a moment at 03:00, the box tried the other stored network,
+               went to WPS and never tried the home network again, without
+               WiFi for the 2 h until the battery was empty. */
+            ESP_LOGI(TAG, "WPS failed/timeout, trying the known networks again");
+            esp_wifi_wps_disable();
+            wps_active = false;
+            creds_idx = 0;
+            connect_next();
+        }
+        else
+        {
+            ESP_LOGI(TAG, "WPS failed/timeout, retrying");
+            wps_restart();
+        }
         break;
 
     default:
