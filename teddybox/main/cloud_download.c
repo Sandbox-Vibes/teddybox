@@ -125,6 +125,11 @@ esp_err_t cloud_content_length_cbr(void *ctx, size_t range_start, size_t total_l
         range_start = req->received;
         resume = true;
     }
+    if (!resume)
+    {
+        /* the file starts anew, maybe with other content (random pool) */
+        req->audio_id = 0;
+    }
     req->received = range_start;
     req->content_length = total_length;
     req->speed_start_us = esp_timer_get_time();
@@ -441,12 +446,25 @@ esp_err_t cloud_process_request(cloud_content_req_t *content_req)
         .ctx = content_req,
         .header_buffer = cloud_header_buffer()};
 
+    /* a resume names the TAF it continues, like the original firmware: without
+       it teddyCloud sends a random pool's next pick whole instead of the rest.
+       The header is in the first 4 KB block, complete once that is written. */
+    if (content_req->received >= TONIEFILE_FRAME_SIZE && !content_req->is_stream && !content_req->audio_id)
+    {
+        content_req->audio_id = pb_file_audio_id(content_req->tmpname);
+    }
+    if (content_req->received)
+    {
+        ESP_LOGI(TAG, "[CDL] Resume at %u, If-Range %u", (unsigned)content_req->received, (unsigned)content_req->audio_id);
+    }
+
     cloud_req_t req = {
         .host = CLOUD_HOST,
         .port = CLOUD_PORT,
         .path = content_req->location,
         .auth = content_req->auth,
         .range_start = content_req->received,
+        .if_range = content_req->received ? content_req->audio_id : 0,
         .data_received_cbr = &http_parser_received_cbr,
         .data_received_ctx = &http_parser_handler_ctx,
         .connection_closed_cbr = &http_parser_closed_cbr,

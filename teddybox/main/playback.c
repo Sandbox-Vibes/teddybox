@@ -555,8 +555,7 @@ TonieboxAudioFileHeader *pb_toniefile_get_header(FILE *fd)
     return taf;
 }
 
-/* audio ID from a TAF header on the card, 0 if there is none (yet) */
-static uint32_t pb_file_audio_id(const char *path)
+uint32_t pb_file_audio_id(const char *path)
 {
     if (!path)
     {
