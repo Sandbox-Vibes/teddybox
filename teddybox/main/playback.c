@@ -555,8 +555,7 @@ TonieboxAudioFileHeader *pb_toniefile_get_header(FILE *fd)
     return taf;
 }
 
-/* audio ID from a TAF header on the card, 0 if there is none (yet) */
-static uint32_t pb_file_audio_id(const char *path)
+uint32_t pb_file_audio_id(const char *path)
 {
     if (!path)
     {
@@ -1183,9 +1182,16 @@ esp_err_t pb_seek_chapter(int32_t chapters)
 /* ********************************************************************************************************************* */
 /* ********************************************************************************************************************* */
 
+/* "/sdcard/CONTENT/XXXXXXXX/YYYYYYYY", byte 0 of the UID first; NULL when
+   there is no memory (callers check, #88) */
 char *pb_build_filename(uint64_t id)
 {
     char *filename = malloc(48);
+    if (!filename)
+    {
+        ESP_LOGE(TAG, "No memory for a file name");
+        return NULL;
+    }
     char *filename_ptr = filename;
 
     filename_ptr += sprintf(filename_ptr, "/sdcard/CONTENT/");
@@ -1652,6 +1658,10 @@ static esp_err_t pb_req_handle_play(pb_req_play_t *req)
     pb_int_stop();
 
     char *filename = pb_build_filename(req->uid);
+    if (!filename)
+    {
+        return ESP_ERR_NO_MEM;
+    }
     /* a complete download that was not renamed yet (power lost) */
     pb_finish_tmp(filename);
     esp_err_t file_state = pb_check_file(filename);
@@ -1679,6 +1689,10 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
     }
 
     char *filename = pb_build_filename(req->uid);
+    if (!filename)
+    {
+        return ESP_ERR_NO_MEM;
+    }
     esp_err_t file_state = pb_check_file(filename);
 
     /* quite unexpected. should not happen, but play anyway */

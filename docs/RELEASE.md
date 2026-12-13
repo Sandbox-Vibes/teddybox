@@ -10,9 +10,15 @@ done when it has passed its test** ([TESTPLAN.md](TESTPLAN.md)).
    `idea`, no code. During a freeze or test phase no idea becomes a PR.
 2. **At most two open feature PRs.** A new one starts only when one is
    merged or closed. Bug fixes are not limited.
-3. **One change at a time.** PRs are tested on hardware one by one (L1)
-   before they are merged; a beta is only built from PRs that passed.
+3. **Features are tested alone, bug fixes in the beta.** A feature PR is
+   tested on hardware on its own (L1) before it is merged. A bug fix goes
+   straight into the next beta and is tested there; the beta's test report
+   names the fixes it contains. A fix that changes behaviour or is risky
+   (power, sleep, memory layout and stacks, battery model, NFC timing) is
+   treated like a feature: tested alone, or moved to the next minor
+   release. The PR says which way and why, in one sentence.
 4. **Every test is written down** as a test report issue (`test-report`).
+   One report per beta is enough; it may collect several days of use.
 5. **Stable is conservative.** New behaviour comes off by default, in the
    beta first, or only in the debug build.
 
@@ -23,12 +29,24 @@ done when it has passed its test** ([TESTPLAN.md](TESTPLAN.md)).
 | Planning | 1 day | pick 1–3 `idea` issues for this cycle | the issues are labelled for the milestone |
 | Development | 1–2 weeks | the picked issues, bug fixes; max. 2 feature PRs | each PR passed L0 and L1 (labels `needs-test` → `tested`) |
 | Feature freeze + beta | – | bug fixes only | `vX.Y.0-beta.N` published as a pre-release |
-| Test phase | at least 1 week | bug fixes only (each one → new beta) | full plan T01–T15 passed, at least one test report on the release build, no open `release-blocker` |
+| Test phase | at least 1 week from the first beta | bug fixes only, collected into the next beta | full plan T01–T15 passed (see below), at least one test report on the release build, no open `release-blocker` |
 | Release | 1 day | – | stable published, release notes with known limitations |
 | Review | 1 day | – | what went wrong, what to change in the plan; then the next cycle starts |
 
 The cycle is a frame, not a deadline: if the test phase finds problems it
 gets longer, the release does not come earlier.
+
+**What a new beta has to repeat.** Tests T01–T14 that passed on an earlier
+beta of the same cycle still count if the later betas did not touch their
+area; the new beta repeats the smoke test and the tests of the areas its
+fixes touch. The 72 h run (T15) is always done on the last beta's release
+build. A fix that comes during that run restarts it, unless it only touches
+an area the run does not use (e.g. a setup page text); then its own test is
+enough.
+
+**Release branch.** While a beta is being prepared, bug fixes are merged into
+its release branch (one release PR, merged once). Each fix still has its own
+PR for review and history; merging the release PR closes them.
 
 ## Channels and versions
 

@@ -12,6 +12,9 @@ typedef struct
     const char *path;
     const char *auth;
     uint32_t range_start;
+    /* with range_start: the TAF's audio id as If-Range, like the original
+       firmware; teddyCloud then resumes the same TAF of a random pool. 0 = none */
+    uint32_t if_range;
     /* optional request body, turns the request into a POST */
     const uint8_t *body;
     size_t body_len;
@@ -81,6 +84,8 @@ typedef struct
     /* automatic resume after a lost connection: number of the attempt, and
        bytes to drop when the server ignored the Range and sends from 0 */
     int resume_attempt;
+    /* audio id of the partial file, for If-Range; 0 = not known yet */
+    uint32_t audio_id;
     /* teddyCloud stream (Content-Length no multiple of 4096): never resumed
        with Range, the .tmp is deleted afterwards */
     bool is_stream;

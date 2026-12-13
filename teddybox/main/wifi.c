@@ -137,8 +137,24 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 
     case WIFI_EVENT_STA_WPS_ER_FAILED:
     case WIFI_EVENT_STA_WPS_ER_TIMEOUT:
-        ESP_LOGI(TAG, "WPS failed/timeout, retrying");
-        wps_restart();
+        if (creds_num > 0)
+        {
+            /* known networks: try them again after each WPS window (2 min).
+               It was WPS for good: log 21, the home network went away for
+               a moment at 03:00, the box tried the other stored network,
+               went to WPS and never tried the home network again, without
+               WiFi for the 2 h until the battery was empty. */
+            ESP_LOGI(TAG, "WPS failed/timeout, trying the known networks again");
+            esp_wifi_wps_disable();
+            wps_active = false;
+            creds_idx = 0;
+            connect_next();
+        }
+        else
+        {
+            ESP_LOGI(TAG, "WPS failed/timeout, retrying");
+            wps_restart();
+        }
         break;
 
     default:
@@ -151,6 +167,9 @@ static void got_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t
     ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
     ESP_LOGI(TAG, "IP Address: " IPSTR, IP2STR(&event->ip_info.ip));
     connected = true;
+    /* a later drop retries this network first, not with the retries an
+       earlier connect attempt used up (same event task as the WiFi events) */
+    retry_num = 0;
 }
 
 bool wifi_is_connected()
@@ -163,28 +182,30 @@ static void slot_key(char *buf, size_t size, const char *prefix, int slot)
     snprintf(buf, size, "%s%d", prefix, slot);
 }
 
-void wifi_load_nvs(void)
+/* reads the stored networks into out[], newest first; returns how many */
+static int read_nvs(wifi_config_t *out, int max, bool log)
 {
-    creds_num = 0;
-    creds_idx = 0;
-
+    int num = 0;
     nvs_handle_t h;
     esp_err_t err = nvs_open(WIFI_NVS_NAMESPACE, NVS_READONLY, &h);
     if (err != ESP_OK)
     {
-        ESP_LOGW(TAG, "No stored WiFi credentials (%s)", esp_err_to_name(err));
-        return;
+        if (log)
+        {
+            ESP_LOGW(TAG, "No stored WiFi credentials (%s)", esp_err_to_name(err));
+        }
+        return 0;
     }
 
     uint8_t index = 0;
     nvs_get_u8(h, "INDEX", &index);
 
     /* newest first: INDEX-1, INDEX-2, ... wrapping around all slots */
-    for (int n = 0; n < WIFI_NVS_SLOTS; n++)
+    for (int n = 0; n < WIFI_NVS_SLOTS && num < max; n++)
     {
         int slot = ((int)index - 1 - n + 2 * WIFI_NVS_SLOTS) % WIFI_NVS_SLOTS;
         char key[8];
-        wifi_config_t *c = &creds[creds_num];
+        wifi_config_t *c = &out[num];
         memset(c, 0, sizeof(*c));
 
         size_t len = sizeof(c->sta.ssid);
@@ -200,11 +221,20 @@ void wifi_load_nvs(void)
             /* open network */
             c->sta.password[0] = 0;
         }
-        ESP_LOGI(TAG, "Slot %d: '%.32s'", slot, (char *)c->sta.ssid);
-        creds_num++;
+        if (log)
+        {
+            ESP_LOGI(TAG, "Slot %d: '%.32s'", slot, (char *)c->sta.ssid);
+        }
+        num++;
     }
     nvs_close(h);
+    return num;
+}
 
+void wifi_load_nvs(void)
+{
+    creds_idx = 0;
+    creds_num = read_nvs(creds, WIFI_NVS_SLOTS, true);
     ESP_LOGI(TAG, "%d stored network(s)", creds_num);
 }
 
@@ -284,7 +314,14 @@ void wifi_save_nvs(void)
     char pw[65] = {0};
     memcpy(ssid, wps_cred.sta.ssid, 32);
     memcpy(pw, wps_cred.sta.password, 64);
-    wifi_store_credentials(ssid, pw);
+    if (wifi_store_credentials(ssid, pw) == ESP_OK)
+    {
+        /* the network from WPS joins the list that is retried after a drop;
+           a box set up by WPS alone had none and went back to WPS for good.
+           It is stored first, so it is creds[0]: the next one to try is 1. */
+        wifi_load_nvs();
+        creds_idx = creds_num > 0 ? 1 : 0;
+    }
 }
 
 void wifi_get_last_ssid(char *ssid, size_t size)
@@ -312,10 +349,9 @@ void wifi_get_last_ssid(char *ssid, size_t size)
 
 int wifi_stored_networks(wifi_config_t *out, int max)
 {
-    wifi_load_nvs();
-    int n = creds_num < max ? creds_num : max;
-    memcpy(out, creds, n * sizeof(wifi_config_t));
-    return n;
+    /* straight from NVS: the list the WiFi event handler works through
+       (and its position) belongs to the event task */
+    return read_nvs(out, max, false);
 }
 
 void wifi_init(void)

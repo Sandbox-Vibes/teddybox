@@ -10,13 +10,14 @@ through the same tests below; the results are written down as a test report
 | Level | When | What | Who |
 |---|---|---|---|
 | **L0 automated** | every PR, before it is reviewed | host tests (`make -C tests/host test`, and `make -C tests/host test-asan` with AddressSanitizer/UBSan), QEMU tests (`tests/qemu`), web tests (`tests/web`), release **and** debug build compile; a PR that changes a parser (`mdns_min.c`, `cloud_http.c`, `mqtt_ha_payload.c` commands, `freshness.c`, `ogg_demux.c`/`ogg_pos.c`, `tonie_names.c`, `settings.c`): its fuzzer for a few minutes (`make -C tests/host/fuzz run-<name>`, needs clang) | author |
-| **L1 PR on hardware** | every PR before merge | the PR **alone** on top of the current base (stable or the beta being prepared), its "How to test" section plus the smoke test S1–S6; changes to power, sleep, NFC, playback or network: at least 2 days of daily use | maintainer, ideally one more tester |
-| **L2 release candidate** | after the feature freeze, on the beta | the full plan T01–T15, including the 72 h run with the **release build** | maintainer + beta testers |
+| **L1 PR on hardware** | every feature PR before merge; bug fixes are tested in the beta instead (RELEASE.md, rule 3), risky ones alone like a feature | the PR **alone** on top of the current base (stable or the beta being prepared), its "How to test" section plus the smoke test S1–S6; changes to power, sleep, NFC, playback or network: at least 2 days of daily use | maintainer, ideally one more tester |
+| **L2 release candidate** | after the feature freeze, on the beta | the full plan T01–T15, including the 72 h run with the **release build**; tests passed on an earlier beta of the cycle count if their area was not touched since (RELEASE.md) | maintainer + beta testers |
 
 Notes:
 
-- **One change at a time.** A PR is tested on its own, so a failure points at
-  one change. A PR that builds on another one is tested only after that one
+- **One feature at a time.** A feature PR is tested on its own, so a failure
+  points at one change. Bug fixes are collected in the beta; its report
+  names them, so a failure there still points at a short list. A PR that builds on another one is tested only after that one
   has passed L1 (its test build then contains both, the report names both).
 - **Release build for the verdict, debug build for diagnosis.** The debug
   build (`sdkconfig.debug`: SD card log, battery test mode) costs RAM and
