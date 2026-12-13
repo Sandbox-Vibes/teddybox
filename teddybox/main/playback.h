@@ -135,6 +135,8 @@ bool pb_finish_tmp(const char *filename);
    never complete, resumed or kept */
 #define PB_IS_STREAM_LENGTH(len) (((len) % 4096) != 0)
 bool pb_file_is_stream(const char *filename);
+/* audio ID from a TAF header on the card, 0 if there is none (yet) */
+uint32_t pb_file_audio_id(const char *path);
 /* uploaded on the setup page ("<filename>.own" exists): teddyCloud's
    freshness check and the nightly update leave it alone */
 bool pb_file_is_own(const char *filename);

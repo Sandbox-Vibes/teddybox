@@ -160,7 +160,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
     }
 
     char auth_line[96] = "";
-    char range_line[40] = "";
+    char range_line[72] = "";
     char *request = b->request;
     char *url = b->url;
 
@@ -170,7 +170,15 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
     }
     if (req->range_start)
     {
-        snprintf(range_line, sizeof(range_line), "Range: bytes=%" PRIu32 "-\r\n", req->range_start);
+        if (req->if_range)
+        {
+            snprintf(range_line, sizeof(range_line), "Range: bytes=%" PRIu32 "-\r\nIf-Range: %" PRIu32 "\r\n",
+                     req->range_start, req->if_range);
+        }
+        else
+        {
+            snprintf(range_line, sizeof(range_line), "Range: bytes=%" PRIu32 "-\r\n", req->range_start);
+        }
     }
     if (snprintf(url, sizeof(b->url), "https://%s:%d%s", req->host, req->port, req->path) >= (int)sizeof(b->url))
     {
