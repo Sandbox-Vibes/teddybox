@@ -85,21 +85,23 @@ static void nfc_set_valid(bool valid)
     taskEXIT_CRITICAL(&nfc_lock);
 }
 
-void nfc_dump(char *buffer, uint8_t *data, uint8_t length)
+/* hex dump into buffer, as many bytes as fit: an answer can be up to 255
+   bytes of noise, the buffer holds 42 */
+static void nfc_dump(char *buffer, size_t size, const uint8_t *data, uint8_t length)
 {
-    int pos = 0;
+    size_t max = (size - 1) / 3;
+    size_t n = length < max ? length : max;
 
-    buffer[pos] = 0;
-
-    for (int pos = 0; pos < length; pos++)
+    buffer[0] = 0;
+    for (size_t pos = 0; pos < n; pos++)
     {
-        sprintf(&buffer[pos * 3], "%02X ", data[pos]);
+        snprintf(&buffer[pos * 3], size - pos * 3, "%02X ", data[pos]);
     }
 }
 
 void nfc_log_dump(const char *title, uint8_t *data, uint8_t length)
 {
-    nfc_dump(dump_buf, data, length);
+    nfc_dump(dump_buf, sizeof(dump_buf), data, length);
     ESP_LOGD(TAG, "%s: %s", title, dump_buf);
 }
 
@@ -466,7 +468,7 @@ void nfc_mainthread(void *arg)
             {
                 uint64_t gone = nfc_get_current_uid();
                 nfc_set_valid(false);
-                nfc_dump(dump_buf, nfc_current_uid_rev, 8);
+                nfc_dump(dump_buf, sizeof(dump_buf), nfc_current_uid_rev, 8);
                 ESP_LOGI(TAG, "Tag disappeared: %s", dump_buf);
                 rtnl_tag_removed(gone);
                 nfc_stop();

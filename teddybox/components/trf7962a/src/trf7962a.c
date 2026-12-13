@@ -319,7 +319,7 @@ esp_err_t trf7962a_read_packet(trf7962a_t ctx, uint8_t *data, uint8_t *length)
         {
             /* hack. we are always reading one less than in buffer because this chip sucks.
                read that remaining byte here, if we already received data. */
-            if (*length)
+            if (*length && *length < TRF7962A_RX_MAX)
             {
                 int avail = 1;
                 trf7962a_read_fifo(ctx, &data[*length], avail);
@@ -363,6 +363,14 @@ esp_err_t trf7962a_read_packet(trf7962a_t ctx, uint8_t *data, uint8_t *length)
                     break;
                 }
 
+                if (avail > 0 && *length + avail > TRF7962A_RX_MAX)
+                {
+                    /* noise that does not end: the length is a uint8_t and
+                       the caller's buffer ends there */
+                    ESP_LOGE(TAG, "Rx longer than %d bytes, dropped", TRF7962A_RX_MAX);
+                    ret = ESP_FAIL;
+                    break;
+                }
                 if (avail > 0)
                 {
                     ret = ESP_OK;

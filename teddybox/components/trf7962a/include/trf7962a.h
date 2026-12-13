@@ -120,6 +120,8 @@ extern "C"
     };
 
 #define TRF7962A_FIFO_SIZE 12
+/* longest answer trf7962a_xmit passes on; rx_data must hold this many bytes */
+#define TRF7962A_RX_MAX 255
 
 #define TRF7962A_INIT_REGS                          \
     {REG_CHIP_STATUS_CONTROL, 0x00, 0x21},          \
