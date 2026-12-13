@@ -338,6 +338,10 @@ static void park_outdated(uint64_t uid)
     }
 
     char *file = pb_build_filename(uid);
+    if (!file)
+    {
+        return;
+    }
     struct stat st;
     if (pb_file_is_own(file))
     {

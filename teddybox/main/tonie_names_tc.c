@@ -118,6 +118,10 @@ static fetch_result_t fetch(uint64_t uid)
         return FETCH_BUSY;
     }
     char *file = pb_build_filename(uid); /* /sdcard/CONTENT/XXXXXXXX/YYYYYYYY */
+    if (!file)
+    {
+        return FETCH_BUSY;
+    }
     char query[32] = "ruid=";
     int q = 5;
     for (const char *p = file + 16; *p && q < 5 + 16; p++)

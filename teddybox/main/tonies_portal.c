@@ -173,6 +173,14 @@ static int collect_uids(uint64_t *uids, int max)
 static void entry_json(char *out, size_t len, uint64_t uid, const char *alias, const char *tc_name)
 {
     char *file = pb_build_filename(uid);
+    if (!file)
+    {
+        /* no memory for the file name: listed without a file ("none") */
+        snprintf(out, len, "{\"uid\":\"%016llX\",\"alias\":\"\",\"tc_name\":\"\",\"state\":\"none\",\"size\":-1,\"tmp\":-1,"
+                 "\"audio_id\":0,\"chapters\":0,\"own\":false,\"bad\":false,\"stream\":false}",
+                 (unsigned long long)uid);
+        return;
+    }
     char p[72];
     long size = file_size(file);
     uint32_t audio_id = 0;
@@ -306,6 +314,10 @@ static esp_err_t delete_handler(httpd_req_t *req)
         return send_msg(req, false, L("Invalid UID", "Ungültige UID"), NULL);
     }
     char *file = pb_build_filename(uid);
+    if (!file)
+    {
+        return send_msg(req, false, L("Out of memory", "Kein Speicher frei"), NULL);
+    }
     remove_all(file, false);
     free(file);
     ESP_LOGI(TAG, "%016llX deleted", (unsigned long long)uid);
@@ -326,6 +338,10 @@ static esp_err_t own_handler(httpd_req_t *req)
         return send_msg(req, false, L("Invalid UID", "Ungültige UID"), NULL);
     }
     char *file = pb_build_filename(uid);
+    if (!file)
+    {
+        return send_msg(req, false, L("Out of memory", "Kein Speicher frei"), NULL);
+    }
     char p[72];
     variant(p, sizeof(p), file, ".own");
     bool ok;
@@ -407,6 +423,10 @@ static esp_err_t upload_handler(httpd_req_t *req)
     }
 
     char *file = pb_build_filename(uid);
+    if (!file)
+    {
+        return send_msg(req, false, L("Out of memory", "Kein Speicher frei"), NULL);
+    }
     char dir[32], upl[72];
     snprintf(dir, sizeof(dir), "%.24s", file); /* /sdcard/CONTENT/XXXXXXXX */
     mkdir(CONTENT_DIR, 0777);
