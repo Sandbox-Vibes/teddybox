@@ -733,6 +733,20 @@ static int pb_read_block(FILE *shared, FILE **own, const char *filename, long of
             *own = fopen(filename, "rb");
         }
         FILE *fd = *own ? *own : shared;
+        if (fd && fd == shared)
+        {
+            /* the download's handle is open for writing, and FatFs makes a
+               file longer when the position is moved past its end: a chapter
+               skip beyond the downloaded part grew the .tmp file to the
+               target (log 25: 15 MB received, 46 MB on the card), and the
+               next resume continued behind a gap of garbage. Past the end
+               there is nothing to read yet anyway. */
+            long end = fseek(fd, 0, SEEK_END) == 0 ? ftell(fd) : -1;
+            if (end >= 0 && offset >= end)
+            {
+                return 0;
+            }
+        }
         if (fd && fseek(fd, offset, SEEK_SET) == 0)
         {
             int n = fread(buf, 1, want, fd);
