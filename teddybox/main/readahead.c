@@ -52,11 +52,15 @@ struct readahead
 static uint8_t *pool[RA_POOL_MAX];
 static bool pool_used[RA_POOL_MAX];
 static int pool_bs;
+/* set by readahead_pool_release(): blocks given back are freed, not kept */
+static bool pool_off;
 static portMUX_TYPE pool_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static uint8_t *block_get(int bs)
 {
     taskENTER_CRITICAL(&pool_mux);
+    /* a read-ahead starts: no download needs the memory any more */
+    pool_off = false;
     for (int i = 0; i < RA_POOL_MAX && bs == pool_bs; i++)
     {
         if (pool[i] && !pool_used[i])
@@ -103,6 +107,11 @@ static void block_put(uint8_t *p)
         if (pool[i] == p)
         {
             pool_used[i] = false;
+            if (pool_off)
+            {
+                pool[i] = NULL;
+                break;
+            }
             taskEXIT_CRITICAL(&pool_mux);
             return;
         }
@@ -301,6 +310,31 @@ void readahead_stats(readahead_t *ra, uint32_t *hits, uint32_t *misses)
     *hits = ra->hits;
     *misses = ra->misses;
     xSemaphoreGive(ra->lock);
+}
+
+void readahead_pool_release(void)
+{
+    uint8_t *f[RA_POOL_MAX];
+    int nf = 0;
+    taskENTER_CRITICAL(&pool_mux);
+    pool_off = true;
+    for (int i = 0; i < RA_POOL_MAX; i++)
+    {
+        if (pool[i] && !pool_used[i])
+        {
+            f[nf++] = pool[i];
+            pool[i] = NULL;
+        }
+    }
+    taskEXIT_CRITICAL(&pool_mux);
+    for (int i = 0; i < nf; i++)
+    {
+        free(f[i]);
+    }
+    if (nf)
+    {
+        ESP_LOGI(TAG, "%d kept block(s) freed for a download", nf);
+    }
 }
 
 void readahead_destroy(readahead_t *ra)
