@@ -31,3 +31,9 @@ void readahead_stats(readahead_t *ra, uint32_t *hits, uint32_t *misses);
 /* does not wait: a task stuck in an SD read ends (and frees everything)
    when the read returns */
 void readahead_destroy(readahead_t *ra);
+
+/* frees the block buffers kept between tonies, and blocks still in use
+   when they are given back, until the next read-ahead starts. For a
+   download during playback: it gets no read-ahead, and the 32 KB the pool
+   keeps are what the decoder task and the TLS record buffer need. */
+void readahead_pool_release(void);

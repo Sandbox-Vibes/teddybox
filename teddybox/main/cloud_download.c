@@ -28,6 +28,22 @@ static const char *TAG = "Cloud";
 /* content downloads queued or running (verify and RTNL step aside for them) */
 static int content_busy = 0;
 
+/* the request the cloud task is serving right now, for cloud_stop(); set and
+   cleared under the lock, cleared before req->done (the requester frees it
+   after done) */
+static cloud_content_req_t *serving;
+static portMUX_TYPE serving_mux = portMUX_INITIALIZER_UNLOCKED;
+
+void cloud_download_abort_current(void)
+{
+    taskENTER_CRITICAL(&serving_mux);
+    if (serving)
+    {
+        serving->abort = true;
+    }
+    taskEXIT_CRITICAL(&serving_mux);
+}
+
 /********************************************************/
 /* content download handler                             */
 /********************************************************/
@@ -703,7 +719,10 @@ static void cloud_fail_request(cloud_content_req_t *req, const char *reason)
 
 bool cloud_download_serve(cloud_content_req_t *req, bool cloud_available)
 {
-        bool connection_failed = false;
+    bool connection_failed = false;
+    taskENTER_CRITICAL(&serving_mux);
+    serving = req;
+    taskEXIT_CRITICAL(&serving_mux);
     if (req->abort)
     {
         cloud_fail_request(req, "aborted");
@@ -725,6 +744,9 @@ bool cloud_download_serve(cloud_content_req_t *req, bool cloud_available)
         cloud_resume_lost(req);
     }
     __atomic_sub_fetch(&content_busy, 1, __ATOMIC_SEQ_CST);
+    taskENTER_CRITICAL(&serving_mux);
+    serving = NULL;
+    taskEXIT_CRITICAL(&serving_mux);
     /* last access to req, the requester frees it after this */
     req->done = true;
     return connection_failed;

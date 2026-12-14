@@ -733,6 +733,20 @@ static int pb_read_block(FILE *shared, FILE **own, const char *filename, long of
             *own = fopen(filename, "rb");
         }
         FILE *fd = *own ? *own : shared;
+        if (fd && fd == shared)
+        {
+            /* the download's handle is open for writing, and FatFs makes a
+               file longer when the position is moved past its end: a chapter
+               skip beyond the downloaded part grew the .tmp file to the
+               target (log 25: 15 MB received, 46 MB on the card), and the
+               next resume continued behind a gap of garbage. Past the end
+               there is nothing to read yet anyway. */
+            long end = fseek(fd, 0, SEEK_END) == 0 ? ftell(fd) : -1;
+            if (end >= 0 && offset >= end)
+            {
+                return 0;
+            }
+        }
         if (fd && fseek(fd, offset, SEEK_SET) == 0)
         {
             int n = fread(buf, 1, want, fd);
@@ -861,6 +875,16 @@ static void pb_ra_free(void *ctx)
 static int pb_try_buffered(pb_toniefile_t *info)
 {
     if (!info->initialized || pb_default_content)
+    {
+        return 0;
+    }
+    /* not while this file is still downloading: its 8 blocks (32 KB) and the
+       download's TLS connection do not fit next to the playback together.
+       TLS could not get its 4.4 KB record buffer, the download broke off
+       after 168 KB and every resume failed the same way (log 23). Reads go
+       through the download's handle as before the read-ahead existed, for
+       this playback; the next time the tonie plays from the card, with it. */
+    if (current_dl_req)
     {
         return 0;
     }
@@ -1732,6 +1756,10 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
     }
 
     ESP_LOGI(TAG, "initiate download");
+    /* the read-ahead's kept blocks from an earlier tonie: this playback
+       reads without them, and the pipeline and TLS need the memory (log 28:
+       decoder task not created, then every TLS read failed, 32 KB short) */
+    readahead_pool_release();
     current_dl_req = cloud_content_download(req->uid, req->token);
 
     if (!pb_default_content && pb_last_nfc_uid != req->uid)
