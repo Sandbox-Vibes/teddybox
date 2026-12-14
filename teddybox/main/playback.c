@@ -1756,6 +1756,10 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
     }
 
     ESP_LOGI(TAG, "initiate download");
+    /* the read-ahead's kept blocks from an earlier tonie: this playback
+       reads without them, and the pipeline and TLS need the memory (log 28:
+       decoder task not created, then every TLS read failed, 32 KB short) */
+    readahead_pool_release();
     current_dl_req = cloud_content_download(req->uid, req->token);
 
     if (!pb_default_content && pb_last_nfc_uid != req->uid)
