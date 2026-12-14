@@ -18,8 +18,35 @@ static void expect(const char *what, uint32_t want)
     fails += !ok;
     printf("%s %-50s rest %u (want %u)\n", ok ? "ok  " : "FAIL", what, rest_mv, want);
 }
+#include <unistd.h>
+#include <sys/wait.h>
+/* a fresh start in its own process: update_rest keeps its state in statics */
+static int boot_scenario(void)
+{
+    /* power on with the rest reading of battery_init (log/HA 14 Dec): 3.82 V
+       at rest; startup sound, WiFi and the tonie pull it to 3.78 V */
+    seed_rest(3820);       expect("power on: rest reading before any load", 3820);
+    step(true, 3780, 2);   expect("startup sound: keep the rest reading", 3820);
+    step(false, 3800, 2);  expect("short pause before the tonie", 3820);
+    step(true, 3780, 6);   expect("tonie starts, settling: rest reading", 3820);
+    step(true, 3780, 20);  expect("tonie settled: sag measured against it", 3820);
+    step(true, 3760, 30);  expect("playing, battery drains 20 mV", 3800);
+
+    return fails;
+}
+
 int main(void)
 {
+    pid_t pid = fork();
+    if (pid == 0)
+    {
+        int r = boot_scenario();
+        fflush(stdout);
+        _exit(r);
+    }
+    int wst = 0;
+    waitpid(pid, &wst, 0);
+    fails += WIFEXITED(wst) ? WEXITSTATUS(wst) : 1;
     /* box starts playing at once: no sag known yet -> loaded value */
     step(true, 3700, 20);  expect("boot while playing, sag unknown", 3700);
     step(false, 3760, 2);  expect("idle, still settling: last estimate", 3700);
