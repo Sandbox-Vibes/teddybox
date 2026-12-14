@@ -561,6 +561,9 @@ static bool cloud_in_step;
 bool cloud_stop(uint32_t wait_ms)
 {
     __atomic_store_n(&cloud_stopping, true, __ATOMIC_SEQ_CST);
+    /* a download is one long step: without this the wait ran out and the
+       card stayed mounted (log 27, power off while a tonie downloaded) */
+    cloud_download_abort_current();
     for (uint32_t t = 0; t < wait_ms; t += 50)
     {
         if (!__atomic_load_n(&cloud_in_step, __ATOMIC_SEQ_CST))

@@ -1131,6 +1131,22 @@ shutdown:
     audio_board_set_timer_wakeup(maint_sleep_us());
     maint_clock_sleep();
     ledman_change("poweroff");
+    /* silent at once, and the playback stops reading the card (and aborts
+       its download) before it is unmounted. Before, a tonie went on playing
+       for the 10 s the cloud wait took, with the LED already off (log 27) */
+    dac3100_set_mute(true);
+    if (pb_is_playing())
+    {
+        pb_stop();
+        for (int t = 0; t < 30 && pb_is_playing(); t++)
+        {
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+        if (pb_is_playing())
+        {
+            ESP_LOGW(TAG, "Playback still running after 3 s, going on");
+        }
+    }
     taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
     /* the cloud task finishes its step (a download its block, a freshness

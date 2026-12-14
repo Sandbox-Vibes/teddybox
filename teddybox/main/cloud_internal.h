@@ -76,6 +76,8 @@ extern int cloud_taskwatch;
 /* cloud_download.c: answers one queued download request (always, also when
    the cloud is not reachable); true if the connection failed */
 bool cloud_download_serve(cloud_content_req_t *req, bool cloud_available);
+/* asks the download being served to stop (power off) */
+void cloud_download_abort_current(void);
 
 /* cloud_claim.c: sends a pending claim when its time has come */
 void cloud_claim_step(bool cloud_available);
