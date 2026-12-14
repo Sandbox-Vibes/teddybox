@@ -144,8 +144,11 @@ static esp_err_t crashlog_delete_handler(httpd_req_t *req)
     {
         crash_touch();
     }
-    bool ok = remove(CRASHLOG_FILE) == 0;
-    ESP_LOGI(TAG, "%s deleted from the setup page", CRASHLOG_FILE);
+    /* file and core dump, like the teddyCloud command: deleting only the
+       file left the dump in flash, and "Last crash" stayed in the log at
+       every start while the page showed nothing (log 22) */
+    bool ok = crashlog_delete();
+    ESP_LOGI(TAG, "Crash log deleted from the setup page: %s", ok ? "done" : "there was none");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, ok ? "{\"ok\":true}" : "{\"ok\":false}");
 }
