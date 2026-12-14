@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include "esp_log.h"
 #include "esp_core_dump.h"
 #include "esp_app_desc.h"
@@ -46,9 +47,6 @@ void crashlog_check(void)
     {
         snprintf(line + n, sizeof(line) - n, " (corrupted)");
     }
-    ESP_LOGW(TAG, "Last crash (%s firmware %.8s): %s", same_app ? "this" : "other", (const char *)s->app_elf_sha256,
-             line);
-
     /* once per crash into a file on the SD card */
     uint32_t id = s->exc_pc ^ (s->exc_bt_info.depth ? s->exc_bt_info.bt[s->exc_bt_info.depth - 1] : 0) ^
                   (uint32_t)strtoul((const char *)s->app_elf_sha256 + 0, NULL, 16);
@@ -58,9 +56,32 @@ void crashlog_check(void)
     }
     nvs_handle_t h;
     uint32_t last = 0;
-    if (nvs_open(CRASHLOG_NVS, NVS_READWRITE, &h) == ESP_OK)
+    bool nvs_ok = nvs_open(CRASHLOG_NVS, NVS_READWRITE, &h) == ESP_OK;
+    if (nvs_ok)
     {
         nvs_get_u32(h, "last", &last);
+    }
+
+    /* written to the file before, and the file is gone (deleted on the setup
+       page, whose button is greyed out once it is empty): the dump is no
+       longer wanted. Only with the card mounted, a missing card is not a
+       deleted file. Without this, firmware older than the button's fix (#144)
+       left the dump in flash and "Last crash" was logged at every start. */
+    struct stat st;
+    if (nvs_ok && last == id && stat("/sdcard/CONTENT", &st) == 0 && stat(CRASHLOG_FILE, &st) != 0)
+    {
+        esp_err_t err = esp_core_dump_image_erase();
+        ESP_LOGI(TAG, "Crash record was deleted, core dump erased too: %s", esp_err_to_name(err));
+        nvs_close(h);
+        free(s);
+        return;
+    }
+
+    ESP_LOGW(TAG, "Last crash (%s firmware %.8s): %s", same_app ? "this" : "other", (const char *)s->app_elf_sha256,
+             line);
+
+    if (nvs_ok)
+    {
         if (last != id)
         {
             FILE *f = fopen(CRASHLOG_FILE, "a");
@@ -71,9 +92,11 @@ void crashlog_check(void)
                         (const char *)s->app_elf_sha256, same_app ? " (this one)" : "", line);
                 fclose(f);
                 ESP_LOGI(TAG, "Written to %s", CRASHLOG_FILE);
+                /* only once it is in the file: "recorded and the file is
+                   gone" above then really means deleted */
+                nvs_set_u32(h, "last", id);
+                nvs_commit(h);
             }
-            nvs_set_u32(h, "last", id);
-            nvs_commit(h);
         }
         nvs_close(h);
     }
