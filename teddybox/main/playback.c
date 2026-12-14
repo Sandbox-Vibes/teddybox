@@ -864,6 +864,16 @@ static int pb_try_buffered(pb_toniefile_t *info)
     {
         return 0;
     }
+    /* not while this file is still downloading: its 8 blocks (32 KB) and the
+       download's TLS connection do not fit next to the playback together.
+       TLS could not get its 4.4 KB record buffer, the download broke off
+       after 168 KB and every resume failed the same way (log 23). Reads go
+       through the download's handle as before the read-ahead existed, for
+       this playback; the next time the tonie plays from the card, with it. */
+    if (current_dl_req)
+    {
+        return 0;
+    }
     int32_t block = info->current_pos / TONIEFILE_FRAME_SIZE;
     int32_t offset = info->current_pos % TONIEFILE_FRAME_SIZE;
     if (block == info->current_block && offset < info->current_block_avail)
