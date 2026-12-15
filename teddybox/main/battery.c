@@ -109,19 +109,6 @@ static void update_rest(uint32_t filtered)
     rest_mv = playing ? filtered + sag_mv : filtered;
 }
 
-/* The reading at start, before the startup sound, WiFi and the tonie load the
-   battery, is the rest voltage. Without it the estimate began with the loaded
-   value: the box plays from the first second, so the first idle -> playing
-   change had no rest value to measure the sag against ("Voltage drop while
-   playing: 0 mV"), and the percent read 20-40 points low for the whole of a
-   short session (Home Assistant, 14 Dec: 76 -> 52, 72 -> 39, 52 -> 35 at
-   each power on). With it, the estimate keeps this value while the voltage
-   settles, and the sag of the first tonie is measured against it. */
-static void seed_rest(uint32_t mv)
-{
-    rest_mv = mv;
-}
-
 static uint32_t read_mv(adc_channel_t ch, adc_cali_handle_t cal, uint32_t full_scale_mv, uint32_t ratio_x1000)
 {
     uint32_t sum = 0;
@@ -263,10 +250,6 @@ void battery_init(void)
     {
         filtered = vbat_mv = mv;
         charging = chg > CHARGER_PRESENT_MV;
-        if (!charging)
-        {
-            seed_rest(mv);
-        }
         if (!charging && mv < s->bat_low_down_mv)
         {
             below_low = LOW_CONFIRM;
