@@ -21,6 +21,35 @@ done when it has passed its test** ([TESTPLAN.md](TESTPLAN.md)).
    One report per beta is enough; it may collect several days of use.
 5. **Stable is conservative.** New behaviour comes off by default, in the
    beta first, or only in the debug build.
+6. **Bug fixes do not wait for the cycle.** Outside a test phase, a bug in
+   the latest stable is fixed in a bug fix release (see below), not in the
+   next feature release. During a test phase it goes into the next beta
+   (rule 3).
+
+## Bug fix releases
+
+A bug fix release is the latest stable plus bug fixes, and nothing else. It
+needs no beta and no 72 h run:
+
+| Step | What |
+|---|---|
+| Fix | own PR, label `bug`, against a branch made from the stable tag (`stable-vX.Y`), because `idf5` may already hold merged features; the same fix also goes into `idf5`. Risky areas (rule 3) are not allowed here, they go into the next feature release |
+| Test | smoke test + the tests of the fixed area (TESTPLAN.md), on the release build; `tools/logcheck.py` over the log shows no new findings |
+| Report | short test report issue (`test-report`) naming the fixes |
+| Release | tag the next patch number, publish as stable ("Latest") |
+
+Version numbers: the next free patch number (`vX.Y.Z+1`; the box's online
+update only knows `vX.Y.Z`). A feature release takes the next free number
+when its stable is published, so milestones name their content and may
+move to a later number.
+
+## Logs
+
+`tools/logfetch.py` downloads the log from the box over the home network
+(the setup page's `/api/log`, debug build), and `tools/logcheck.py` checks
+it: crashes, clean power off, heap minimum, allocation and TLS failures,
+audio gaps, downloads, NFC reads, battery. Its output goes into the test
+report; a finding it reports is a bug or explained there.
 
 ## Cycle (about 4 weeks)
 
@@ -51,8 +80,8 @@ PR for review and history; merging the release PR closes them.
 ## Channels and versions
 
 - **Stable** `vX.Y.Z`: GitHub "Latest" release. Only what went through a
-  full cycle. Bug fix releases (`vX.Y.Z+1`) still need the smoke test and the
-  tests of the fixed area.
+  full cycle. Bug fix releases (`vX.Y.Z+1`, see above) need the smoke test
+  and the tests of the fixed area.
 - **Beta** `vX.Y.0-beta.N`: GitHub pre-release, clearly marked
   experimental. For testers.
 - **Debug build**: attached to betas (`-debug.bin`), only for diagnosis
