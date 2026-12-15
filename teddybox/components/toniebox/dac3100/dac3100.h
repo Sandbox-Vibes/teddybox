@@ -224,6 +224,8 @@ int dac3100_volume_half_db(int percent);
 
 esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length);
 esp_err_t dac3100_beep(uint16_t index, uint32_t length);
+/* a tone of the beep generator; extra_atten_db below the volume's beep level */
+esp_err_t dac3100_tone(uint32_t freq_hz, uint32_t ms, uint8_t extra_atten_db);
 esp_err_t dac3100_dump_reg(enum PAGE page, uint8_t reg);
 uint8_t dac3100_headset_detected(void);
 /* page 0 reg 39, sticky, cleared by reading: bit 7 left DAC overflow, bit 6

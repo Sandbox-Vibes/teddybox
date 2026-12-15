@@ -22,6 +22,7 @@
  *
  */
 
+#include <math.h>
 #include <string.h>
 #include "esp_log.h"
 #include "driver/i2c.h"
@@ -220,6 +221,20 @@ esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length)
     dac3100_write_reg(BEEP_L_GEN, 0x80 | beep_level); /* start */
 
     return ESP_OK;
+}
+
+esp_err_t dac3100_tone(uint32_t freq_hz, uint32_t ms, uint8_t extra_atten_db)
+{
+    /* beep generator: sin/cos of 2 pi f / fs, Q15; Opus plays at 48 kHz */
+    double w = 2.0 * M_PI * (double)freq_hz / SPEAKER_EQ_FS;
+    uint16_t s = (uint16_t)lround(sin(w) * 32767.0);
+    uint16_t c = (uint16_t)lround(cos(w) * 32767.0);
+    uint8_t saved = beep_level;
+    unsigned lvl = beep_level + extra_atten_db;
+    beep_level = lvl > 0x3F ? 0x3F : lvl;
+    esp_err_t err = dac3100_beep_generate(s, c, (uint32_t)(SPEAKER_EQ_FS * ms / 1000));
+    beep_level = saved;
+    return err;
 }
 
 esp_err_t dac3100_beep(uint16_t index, uint32_t length)

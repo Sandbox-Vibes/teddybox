@@ -48,6 +48,7 @@
 #include "settings.h"
 #include "sfx.h"
 #include "battery.h"
+#include "charger_pling.h"
 #include "bootsel.h"
 #include "control.h"
 #include "rtnl.h"
@@ -803,6 +804,17 @@ void app_main(void)
 
         bool ear_big = audio_board_ear_big();
         bool ear_small = audio_board_ear_small();
+
+        {
+            /* TEST BUILD ONLY (#112): pling variants on charger connect */
+            static bool chg_prev;
+            bool chg = battery_is_charging();
+            if (chg && !chg_prev)
+            {
+                charger_pling();
+            }
+            chg_prev = chg;
+        }
 
         if (ear_big && !ear_big_prev)
         {
