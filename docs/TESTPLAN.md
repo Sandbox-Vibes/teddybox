@@ -45,7 +45,7 @@ Notes:
 | T02 | Original firmware | Switch to the original firmware (setup page / Home Assistant) and back (boot slot chooser in the flasher) | both start, tonies and settings unchanged |
 | T03 | Update | Update from the previous stable to the candidate over the setup page | new version runs and is confirmed; settings kept |
 | T04 | Interrupted update | Switch the WiFi off (or the router) during the download of an update | the box keeps running the old version, no broken slot |
-| T05 | NFC | 20 different tonies (incl. custom tags), each placed and removed 3 times; then one tonie 50 times | no missed or wrong read |
+| T05 | NFC | All available tonies (ideally 20 different, incl. custom tags), together at least 60 placements, each tonie at least 3 times; then one tonie 50 times; once a second tag next to the tonie. With fewer than 20 tonies the report says how many | no missed or wrong read |
 | T06 | Playback | Long tonie: skip forward/back, pause by removing, put back; headphones in/out | position kept, volume limits correct, no stutter |
 | T07 | Download | New tonie from teddyCloud; interrupt the download (remove tonie / WiFi off), resume | complete file, plays, checksum ok |
 | T08 | Sleep | 20 sleep/wake cycles (idle power off, ears to wake), at least 5 with a tonie on it | every wake works, no restart loops |
