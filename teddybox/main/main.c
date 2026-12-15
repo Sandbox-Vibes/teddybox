@@ -1135,14 +1135,17 @@ shutdown:
        its download) before it is unmounted. Before, a tonie went on playing
        for the 10 s the cloud wait took, with the LED already off (log 27) */
     dac3100_set_mute(true);
-    if (pb_is_playing())
+    if (pb_is_busy())
     {
         pb_stop();
-        for (int t = 0; t < 30 && pb_is_playing(); t++)
+        /* until the stop is done, not only until playback ended: a finished
+           download is renamed from .tmp to the tonie file during the stop
+           (log 15 Dec: power off right after "Check file '...tmp'") */
+        for (int t = 0; t < 30 && pb_is_busy(); t++)
         {
             vTaskDelay(pdMS_TO_TICKS(100));
         }
-        if (pb_is_playing())
+        if (pb_is_busy())
         {
             ESP_LOGW(TAG, "Playback still running after 3 s, going on");
         }
