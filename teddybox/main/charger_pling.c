@@ -21,10 +21,10 @@ typedef struct
 } pling_t;
 
 static const pling_t variants[] = {
-    {"1000->800 Hz, 200 ms, gap 60 ms", 1000, 800, 200, 60, 1},
-    {"1000->800 Hz, 150 ms, gap 60 ms", 1000, 800, 150, 60, 1},
-    {"1000->800 Hz, 250 ms, gap 60 ms", 1000, 800, 250, 60, 1},
-    {"1000->800 Hz, 200 ms, gap 150 ms", 1000, 800, 200, 150, 1},
+    {"1000->800 Hz, 180 ms, gap 50 ms", 1000, 800, 180, 50, 1},
+    {"1000->800 Hz, 160 ms, gap 50 ms", 1000, 800, 160, 50, 1},
+    {"1000->800 Hz, 140 ms, gap 40 ms", 1000, 800, 140, 40, 1},
+    {"1000->800 Hz, 120 ms, gap 40 ms", 1000, 800, 120, 40, 1},
 };
 #define N_VARIANTS (sizeof(variants) / sizeof(variants[0]))
 
