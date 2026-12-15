@@ -15,6 +15,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	python3 check_mdns.py
 	python3 check_ledman.py
 	python3 test_install.py
+	python3 ../tools/test_tools.py
 	node test_md5.mjs
 	./test_tonie_names
 	./test_ear_gestures
