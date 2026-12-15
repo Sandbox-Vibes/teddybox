@@ -44,6 +44,14 @@ build. A fix that comes during that run restarts it, unless it only touches
 an area the run does not use (e.g. a setup page text); then its own test is
 enough.
 
+**A test the hardware does not allow.** If a test cannot be done because
+the hardware for it is missing (e.g. T01/T02 need the serial connection),
+its result may be taken over from the last stable release, but only if the
+code of its area is unchanged since then. The test report says so
+explicitly, with the reason and the evidence (e.g. an empty
+`git diff vX.Y.Z -- <files>`). The test is repeated before the next minor
+release.
+
 **Release branch.** While a beta is being prepared, bug fixes are merged into
 its release branch (one release PR, merged once). Each fix still has its own
 PR for review and history; merging the release PR closes them.
