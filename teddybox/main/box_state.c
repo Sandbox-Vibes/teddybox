@@ -1,5 +1,6 @@
 #include "box_state.h"
 #include "battery_pct.h"
+#include "esp_attr.h"
 #include "charge_led.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -23,6 +24,9 @@
 #include "taskwatch.h"
 #include "tonie_names.h"
 #include "wifi.h"
+
+/* survives the deep sleep (not a reset): see battery_pct.h */
+static RTC_DATA_ATTR int8_t rtc_battery_pct = -1;
 
 static const char *TAG = "Remote";
 
@@ -55,13 +59,38 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
                   : charge_limit_pct(ha_battery_percent(battery_get_rest_mv(), settings_get()->bat_critical_mv));
     {
         static battery_pct_t smooth;
+        static bool prior_set;
         static int64_t last_us;
         static portMUX_TYPE pct_lock = portMUX_INITIALIZER_UNLOCKED;
         int64_t now = esp_timer_get_time();
+        bool chg = battery_is_charging();
         portENTER_CRITICAL(&pct_lock);
+        if (!prior_set)
+        {
+            /* the value shown before the deep sleep: shown while the start
+               load pulls the voltage down (battery_pct.h) */
+            battery_pct_set_prior(&smooth, rtc_battery_pct);
+            prior_set = true;
+        }
         float dt = last_us ? (now - last_us) / 1e6f : 0;
         last_us = now;
-        st->battery_percent = battery_pct_update(&smooth, raw, dt);
+        if (raw < 0 && !chg && !smooth.valid)
+        {
+            /* not measured yet (first poll still to come) */
+            st->battery_percent = smooth.has_prior ? smooth.prior : -1;
+        }
+        else
+        {
+            st->battery_percent = battery_pct_update(&smooth, raw, dt);
+        }
+        if (st->battery_percent >= 0)
+        {
+            rtc_battery_pct = (int8_t)st->battery_percent;
+        }
+        else if (chg)
+        {
+            rtc_battery_pct = -1; /* charged in between: no prior */
+        }
         portEXIT_CRITICAL(&pct_lock);
     }
     st->charging = battery_is_charging();

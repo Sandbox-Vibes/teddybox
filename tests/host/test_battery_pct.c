@@ -87,5 +87,25 @@ int main(void)
         lo = shown < lo ? shown : lo;
     }
     CHECK("power on: then calm again (within 2 points over 10 min)", shown >= lo && shown - lo <= 2 && lo >= 76);
+
+    /* power on with the value from before the sleep (HA, 15 Dec 06:27):
+       shown 64 before, raw 12 for the first second, ~30 for 20 s, then 43 */
+    battery_pct_t p = {0};
+    battery_pct_set_prior(&p, 64);
+    int first = battery_pct_update(&p, 12, 0), lowest = first;
+    int seq[] = {30, 38, 43, 44, 43, 44, 43, 43, 44, 43, 43, 44, 43, 43};
+    for (unsigned i = 0; i < sizeof(seq) / sizeof(seq[0]); i++)
+    {
+        shown = battery_pct_update(&p, seq[i], bdt);
+        lowest = shown < lowest ? shown : lowest;
+    }
+    printf("     with prior 64: first %d, lowest %d, at 140 s %d (settled raw 43)\n", first, lowest, shown);
+    CHECK("prior: the low start values are not shown", first == 64 && lowest >= 42);
+    CHECK("prior: the settled value takes over", shown >= 42 && shown <= 45);
+    CHECK("prior: unknown (charger) drops it", battery_pct_update(&p, -1, bdt) == -1 && !p.has_prior);
+    CHECK("prior: next start without it shows raw", battery_pct_update(&p, 70, bdt) == 70);
+    battery_pct_t q = {0};
+    battery_pct_set_prior(&q, 150);
+    CHECK("prior out of range ignored", battery_pct_update(&q, 50, 0) == 50);
     return fails != 0;
 }
