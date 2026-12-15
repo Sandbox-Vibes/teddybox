@@ -10,6 +10,7 @@ The report never repeats WiFi names, passwords or IP addresses: quoted
 lines are redacted (see redact()).
 """
 import argparse
+import datetime
 import json
 import re
 import sys
@@ -71,6 +72,8 @@ def parse(paths):
     cur = None
     pre = []  # lines before the first start line of a file (end of an earlier session)
     wall = ""
+    seg = None  # (datetime of the last '---' line, log ms of the line after it)
+    last_ms = None
     for path in paths:
         with open(path, encoding="utf-8", errors="replace") as f:
             for raw in f:
@@ -78,10 +81,27 @@ def parse(paths):
                 m = SEG_RE.match(line)
                 if m:
                     wall = m.group(1)
+                    seg = [datetime.datetime.strptime(wall, "%Y-%m-%d %H:%M:%S"), None]
                     continue
+                lm = LINE_RE.search(line)
+                if lm:
+                    last_ms = int(lm.group(2))
+                    if seg and seg[1] is None:
+                        seg[1] = last_ms
                 m = BOOT_RE.search(line)
                 if m:
-                    cur = Session(m.group(1), int(m.group(2)), wall)
+                    # the '---' stamps come once a minute: estimate the start's
+                    # time from the log milliseconds since the last stamp
+                    when = wall
+                    if seg and len(seg) > 2:
+                        # no stamp since the last start: the box wrote these
+                        # without the time (e.g. charging wakes); order only
+                        when = "after " + wall
+                    elif seg and seg[1] is not None and last_ms is not None and last_ms >= seg[1]:
+                        when = (seg[0] + datetime.timedelta(milliseconds=last_ms - seg[1])).strftime("%Y-%m-%d %H:%M:%S")
+                    if seg and len(seg) == 2:
+                        seg.append(True)
+                    cur = Session(m.group(1), int(m.group(2)), when)
                     # wake cause and last power off are logged before the banner
                     for p in pre[-40:]:
                         if "Wake cause:" in p:
@@ -100,8 +120,8 @@ def parse(paths):
 
 def _is_boot_preamble(line):
     m = LINE_RE.search(line)
-    return bool(m and int(m.group(2)) < 5000 and m.group(3) in ("MEM", "[TB]") and
-                ("boot:" in line or "Wake" in line or "Last power off" in line))
+    return bool(m and m.group(3) in ("MEM", "[TB]") and
+                ("MEM: boot:" in line or "Wake cause:" in line or "Wake:" in line or "Last power off" in line))
 
 
 def check_line(s, line):
