@@ -1264,7 +1264,19 @@ bool pb_file_is_stream(const char *filename)
     return stream;
 }
 
+static bool pb_finish_tmp_ex(const char *filename, bool verify_now);
+
 bool pb_finish_tmp(const char *filename)
+{
+    return pb_finish_tmp_ex(filename, true);
+}
+
+/* verify_now false: the file is played right after, and that start queues
+   the check for the end of the playback. Started here, the check's stack,
+   8 KB buffer and FILE were allocated just before the pipeline and the
+   read-ahead, then freed when it paused: largest free block 8.7 KB for the
+   whole two-hour playback, an RTNL handshake failed (log 15 Dec, 07:27). */
+static bool pb_finish_tmp_ex(const char *filename, bool verify_now)
 {
     char tmp[64];
     struct stat st;
@@ -1280,6 +1292,10 @@ bool pb_finish_tmp(const char *filename)
         return false;
     }
     ESP_LOGI(TAG, "Download complete: '%s'", filename);
+    if (!verify_now)
+    {
+        return true;
+    }
     /* check the new file once in the background */
     FILE *fd = fopen(filename, "rb");
     if (fd)
@@ -1699,7 +1715,7 @@ static esp_err_t pb_req_handle_play(pb_req_play_t *req)
         return ESP_ERR_NO_MEM;
     }
     /* a complete download that was not renamed yet (power lost) */
-    pb_finish_tmp(filename);
+    pb_finish_tmp_ex(filename, false);
     esp_err_t file_state = pb_check_file(filename);
 
     /* right now we cannot play this file, wait for token to download it */
