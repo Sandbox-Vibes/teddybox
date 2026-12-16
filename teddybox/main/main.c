@@ -30,6 +30,7 @@
 #include "board.h"
 #include "playback.h"
 #include "taf_verify.h"
+#include "readahead.h"
 #include "wifi.h"
 #include "accel.h"
 #include "ear_gestures.h"
@@ -1161,11 +1162,18 @@ shutdown:
        again here, it had the cloud wait to finish its stop. Logged before
        the SD log stops, so the reason is in it. */
     bool pb_idle = !pb_is_busy();
-    bool unmount = cloud_idle && pb_idle && verify_idle;
+    /* the read-ahead task of the stopped playback ends on its own once its
+       SD read returns (readahead_destroy does not wait) */
+    for (int t = 0; t < 20 && readahead_busy(); t++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    bool ra_idle = !readahead_busy();
+    bool unmount = cloud_idle && pb_idle && verify_idle && ra_idle;
     if (!unmount)
     {
-        ESP_LOGW(TAG, "SD card not unmounted, still busy:%s%s%s", cloud_idle ? "" : " cloud task", pb_idle ? "" : " playback",
-                 verify_idle ? "" : " file check");
+        ESP_LOGW(TAG, "SD card not unmounted, still busy:%s%s%s%s", cloud_idle ? "" : " cloud task", pb_idle ? "" : " playback",
+                 verify_idle ? "" : " file check", ra_idle ? "" : " read-ahead");
     }
     sdlog_stop();
     if (unmount)

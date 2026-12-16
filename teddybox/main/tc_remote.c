@@ -331,11 +331,21 @@ static bool set_value(const char *key, int v)
     return true;
 }
 
+/* a JSON number as int; outside the range (also nan, inf, 1e99, whose
+   conversion is undefined: found by fuzzing the MQTT commands) dflt */
+static int64_t json_int(const cJSON *j, int64_t min, int64_t max, int64_t dflt)
+{
+    if (!cJSON_IsNumber(j) || !(j->valuedouble >= (double)min && j->valuedouble <= (double)max))
+    {
+        return dflt;
+    }
+    return (int64_t)j->valuedouble;
+}
+
 static void run_command(cJSON *c)
 {
     const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItem(c, "cmd"));
-    cJSON *jv = cJSON_GetObjectItem(c, "value");
-    int v = cJSON_IsNumber(jv) ? (int)jv->valuedouble : 0;
+    int v = (int)json_int(cJSON_GetObjectItem(c, "value"), -1000000, 1000000, 0);
     if (!cmd)
     {
         return;
@@ -419,7 +429,7 @@ static int poll_commands(void)
             cJSON_ArrayForEach(c, cmds)
             {
                 cJSON *jid = cJSON_GetObjectItem(c, "id");
-                int64_t id = cJSON_IsNumber(jid) ? (int64_t)jid->valuedouble : 0;
+                int64_t id = json_int(jid, 0, 1000000000000000LL, 0);
                 if (id > cmd_done && (!next || id < next_id))
                 {
                     next = c;
@@ -432,7 +442,7 @@ static int poll_commands(void)
             }
             const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItem(next, "cmd"));
             cJSON *jts = cJSON_GetObjectItem(next, "ts");
-            bool old = clock_ok && cJSON_IsNumber(jts) && now - (time_t)jts->valuedouble > CMD_MAX_AGE_S;
+            bool old = clock_ok && cJSON_IsNumber(jts) && (double)now - jts->valuedouble > CMD_MAX_AGE_S;
             if (old && cmd && strcmp(cmd, "set") && strcmp(cmd, "crash_clear"))
             {
                 ESP_LOGW(TAG, "Command '%s' is older than %d minutes, skipped", cmd, CMD_MAX_AGE_S / 60);
