@@ -503,7 +503,7 @@ esp_err_t ofw_patch_apply(const char *host, char *err, size_t errlen)
         }
         settings_t *ms = settings_get_mutable();
         snprintf(ms->boxine_ca, sizeof(ms->boxine_ca), "%s", CLOUD_BOXINE_CA_FILE);
-        ESP_LOGI(TAG, "Boxine CA kept in '%s'", CLOUD_BOXINE_CA_FILE);
+        ESP_LOGI(TAG, "Original CA kept in '%s'", CLOUD_BOXINE_CA_FILE);
     }
     free(fl);
 

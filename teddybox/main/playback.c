@@ -605,7 +605,7 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
     }
     else
     {
-        ESP_LOGI(TAG, "Open Toniefile: %s", info->filename);
+        ESP_LOGI(TAG, "Open TAF file: %s", info->filename);
         info->fd = fopen(info->filename, "rb");
         if (!info->fd)
         {
@@ -1123,7 +1123,7 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
            stopped halfway, there the position is kept for the resume. */
         if (!pb_default_content && info->taf && (uint64_t)info->current_pos >= info->taf->num_bytes + TONIEFILE_FRAME_SIZE)
         {
-            ESP_LOGI(TAG, "Tonie played to the end, next time from the start");
+            ESP_LOGI(TAG, "Figure played to the end, next time from the start");
             PB_LAST_SET(pb_last_play_position = 0);
         }
         pb_toniefile_close(info);
@@ -1746,7 +1746,7 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
             taskwatch_feed(pb_taskwatch);
             if (nfc_get_current_uid() != req->uid)
             {
-                ESP_LOGI(TAG, "Tonie taken off while waiting for the network");
+                ESP_LOGI(TAG, "Figure taken off while waiting for the network");
                 free(filename);
                 ledman_change("idle");
                 return ESP_OK;
@@ -1920,7 +1920,7 @@ static void pb_stream_ended(uint32_t received, int64_t end_us)
     }
     if (uid && nfc_get_current_uid() == uid)
     {
-        ESP_LOGI(TAG, "Stream ended after %u bytes, tonie still there: again in %d ms", (unsigned)received,
+        ESP_LOGI(TAG, "Stream ended after %u bytes, figure still there: again in %d ms", (unsigned)received,
                  PB_STREAM_RESTART_DELAY_MS);
         pb_stream_restart_uid = uid;
         pb_stream_restart_at = xTaskGetTickCount() + pdMS_TO_TICKS(PB_STREAM_RESTART_DELAY_MS);

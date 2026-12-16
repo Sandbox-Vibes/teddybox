@@ -497,8 +497,8 @@ static esp_err_t ca_handler(httpd_req_t *req)
     if (boxine && cloud_ca_is_teddycloud(crt.raw.p, crt.raw.len))
     {
         mbedtls_x509_crt_free(&crt);
-        return send_result(req, false, L("This is the CA of teddyCloud. The Boxine one is certs/client/ca.der in teddyCloud.",
-                                         "Das ist die CA von teddyCloud. Die von Boxine ist certs/client/ca.der in teddyCloud."));
+        return send_result(req, false, L("This is the CA of teddyCloud. The manufacturer's one is certs/client/ca.der in teddyCloud.",
+                                         "Das ist die CA von teddyCloud. Die des Herstellers ist certs/client/ca.der in teddyCloud."));
     }
 
     mkdir(CA_DIR, S_IRWXU);
@@ -523,7 +523,7 @@ static esp_err_t ca_handler(httpd_req_t *req)
     {
         snprintf(s->ca_path, sizeof(s->ca_path), "%s", CA_FILE);
     }
-    ESP_LOGI(TAG, "%s CA saved: %s", boxine ? "Boxine" : "teddyCloud", subject);
+    ESP_LOGI(TAG, "%s CA saved: %s", boxine ? "Manufacturer" : "teddyCloud", subject);
 
     cJSON *j = cJSON_CreateObject();
     cJSON_AddBoolToObject(j, "ok", true);
@@ -550,7 +550,7 @@ static esp_err_t ca_delete_handler(httpd_req_t *req)
     unlink(BOXINE_CA_FILE);
     settings_t *s = settings_get_mutable();
     snprintf(s->boxine_ca, sizeof(s->boxine_ca), "%s", "/spiflash/cert/ca.der");
-    ESP_LOGI(TAG, "Boxine CA removed, the one in flash is used");
+    ESP_LOGI(TAG, "Original CA removed, the one in flash is used");
     cJSON *j = cJSON_CreateObject();
     cJSON_AddBoolToObject(j, "ok", true);
     cJSON *ci = cert_info(s->boxine_ca);

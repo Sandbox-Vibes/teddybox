@@ -452,7 +452,7 @@ static void clip_tick(void)
         total++;
         if (seconds++ == 0 || step != last_step || uid != last_uid)
         {
-            ESP_LOGW(TAG, "DAC overflow (%s%s%s) at volume step %d/16, %s, tonie %llX", f & DAC3100_OVF_LEFT ? "L" : "",
+            ESP_LOGW(TAG, "DAC overflow (%s%s%s) at volume step %d/16, %s, figure %llX", f & DAC3100_OVF_LEFT ? "L" : "",
                      f & DAC3100_OVF_RIGHT ? "R" : "", f & DAC3100_OVF_SHIFTER ? " shifter" : "", step + 1,
                      dac3100_get_output() == DAC3100_OUT_HEADPHONE ? "headphones" : "speaker", (unsigned long long)uid);
             summary_at = now + 60000000;

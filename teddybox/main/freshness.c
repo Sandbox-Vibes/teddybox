@@ -324,7 +324,7 @@ static int collect_tonies(TonieFCInfo *infos, int max, int *unreadable)
     closedir(top);
     if (skipped_custom)
     {
-        ESP_LOGI(TAG, "%d tag(s) that are not original tonies left out (Boxine cloud)", skipped_custom);
+        ESP_LOGI(TAG, "%d tag(s) that are not original figures left out (manufacturer cloud)", skipped_custom);
     }
     return n;
 }
@@ -409,11 +409,11 @@ esp_err_t freshness_run(void)
     int n = collect_tonies(infos, FC_MAX_TONIES, &unreadable);
     if (unreadable)
     {
-        ESP_LOGW(TAG, "%d tonie header(s) could not be read", unreadable);
+        ESP_LOGW(TAG, "%d TAF header(s) could not be read", unreadable);
     }
     if (n == FC_MAX_TONIES)
     {
-        ESP_LOGW(TAG, "More than %d tonies on the SD card, only the first %d are checked", FC_MAX_TONIES, FC_MAX_TONIES);
+        ESP_LOGW(TAG, "More than %d figures on the SD card, only the first %d are checked", FC_MAX_TONIES, FC_MAX_TONIES);
     }
     for (int i = 0; i < n; i++)
     {
@@ -430,7 +430,7 @@ esp_err_t freshness_run(void)
     if (n == 0)
     {
         /* nothing to ask for; teddyCloud would also wait for a body that never comes */
-        ESP_LOGI(TAG, "No tonies on the SD card, nothing to check");
+        ESP_LOGI(TAG, "No figures on the SD card, nothing to check");
         ret = ESP_OK;
         goto out;
     }
@@ -448,7 +448,7 @@ esp_err_t freshness_run(void)
     }
     tonie_freshness_check_request__pack(&req, req_buf);
 
-    ESP_LOGI(TAG, "Checking %d tonie(s)", n);
+    ESP_LOGI(TAG, "Checking %d figure(s)", n);
     size_t resp_len = 0;
     if (cloud_post("/v1/freshness-check", req_buf, req_len, resp, FC_RESP_MAX, &resp_len) != ESP_OK)
     {
@@ -463,7 +463,7 @@ esp_err_t freshness_run(void)
         goto out;
     }
 
-    ESP_LOGI(TAG, "%d of %d tonie(s) have new content", marked_count, n);
+    ESP_LOGI(TAG, "%d of %d figure(s) have new content", marked_count, n);
     for (int i = 0; i < marked_count; i++)
     {
         park_outdated(marked[i]);
