@@ -263,13 +263,14 @@ void taf_verify_start(const char *filename, const uint8_t *sha1, size_t sha1_len
     }
 }
 
-void taf_verify_stop(void)
+bool taf_verify_stop(void)
 {
     stop_req = true;
     for (int i = 0; i < 30 && running; i++)
     {
         vTaskDelay(pdMS_TO_TICKS(50));
     }
+    return !running;
 }
 
 void taf_verify_set_playing(const char *filename)
