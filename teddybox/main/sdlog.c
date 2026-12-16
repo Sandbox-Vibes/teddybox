@@ -308,7 +308,9 @@ static esp_err_t log_get_handler(httpd_req_t *req)
 
 static esp_err_t log_info_handler(httpd_req_t *req)
 {
-    touch_page();
+    /* no touch_page(): tools/logfetch.py --watch asks this every 15 s to
+       see whether the box is in setup mode, and kept it there all night
+       (the 15 min without use never ran out). Fetching the log still counts */
     char out[96];
     snprintf(out, sizeof(out), "{\"size\":%ld,\"writing\":%s}", file_size(LOG_FILE) + file_size(LOG_OLD),
              writing && !stopped ? "true" : "false");

@@ -2,6 +2,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <ctype.h>
+#include <inttypes.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -40,6 +41,7 @@
 #include "cloud_check.h"
 #include "discharge_rec.h"
 #include "board.h"
+#include "battery.h"
 #include "charge_led.h"
 
 static const char *TAG = "Setup";
@@ -1351,9 +1353,36 @@ void setup_portal_run(void)
     ota_confirm_running();
 
     bool led_set = false;
+    int bat_tick = 0, bat_low = 0;
     while (!saved)
     {
         vTaskDelay(pdMS_TO_TICKS(500));
+        /* Setup mode runs before the battery monitor, and kept alive by
+           requests it ran the battery flat: 22:02 to 04:18 with logfetch.py
+           --watch polling, down to 2833 mV at rest and a brownout reset
+           (log 5, 16 Dec). Every 10 s off the charger the battery is read;
+           three readings in a row below the critical level (with WiFi on
+           they are a little low) switch the box off like in normal use. */
+        if (++bat_tick >= 20)
+        {
+            bat_tick = 0;
+            uint32_t vbat = 0, vchg = 0;
+            if (!audio_board_charger_present() && battery_probe(&vbat, &vchg) && vbat > 0)
+            {
+                bat_low = vbat < settings_get()->bat_critical_mv ? bat_low + 1 : 0;
+                if (bat_low >= 3)
+                {
+                    ESP_LOGW(TAG, "Battery critical in setup mode (%" PRIu32 " mV), switching off", vbat);
+                    httpd_stop(server);
+                    esp_wifi_stop();
+                    return;
+                }
+            }
+            else
+            {
+                bat_low = 0;
+            }
+        }
         /* the box often stands on the charger here: note the charge, so the
            battery percent afterwards is capped by it (log 13: 14 min in setup
            mode on the charger after a critical shutdown, then 51 % shown) */
