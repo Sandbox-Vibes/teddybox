@@ -1354,9 +1354,46 @@ void setup_portal_run(void)
 
     bool led_set = false;
     int bat_tick = 0, bat_low = 0;
+    /* Both ears pressed briefly switch the box off, as in normal use (the
+       Hackiebox CFW gesture): a way out for who got here by holding an ear
+       by mistake. Armed only once both ears were up, the ear held to get
+       into setup mode must not count. */
+    bool ears_armed = false;
+    int64_t both_since_us = -1;
+    int slow = 0;
     while (!saved)
     {
-        vTaskDelay(pdMS_TO_TICKS(500));
+        vTaskDelay(pdMS_TO_TICKS(50));
+        bool big = audio_board_ear_big(), small = audio_board_ear_small();
+        int64_t now_us = esp_timer_get_time();
+        if (!ears_armed)
+        {
+            ears_armed = !big && !small;
+        }
+        else if (big && small)
+        {
+            if (both_since_us < 0)
+            {
+                both_since_us = now_us;
+            }
+        }
+        else if (both_since_us >= 0 && !big && !small)
+        {
+            int64_t held_ms = (now_us - both_since_us) / 1000;
+            both_since_us = -1;
+            if (held_ms <= 2000)
+            {
+                ESP_LOGW(TAG, "Both ears: leaving setup mode, switching off");
+                httpd_stop(server);
+                esp_wifi_stop();
+                return;
+            }
+        }
+        if (++slow < 10)
+        {
+            continue;
+        }
+        slow = 0;
         /* Setup mode runs before the battery monitor, and kept alive by
            requests it ran the battery flat: 22:02 to 04:18 with logfetch.py
            --watch polling, down to 2833 mV at rest and a brownout reset
