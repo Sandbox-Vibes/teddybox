@@ -181,7 +181,10 @@ blue/green.
 The page has no password: while setup runs, anyone in the home network (or
 in range of the hotspot) can change the settings. Setup mode needs the ear
 at the box or the Home Assistant button, and ends after 15 minutes without
-use. Downloading the backup always needs the small ear at the box.
+use. Downloading the backup always needs the small ear at the box. To leave
+setup mode without saving, press both ears briefly (let go within 2 s): the
+box switches off. Off the charger it also switches off when the battery
+reaches the critical level.
 
 Four tabs:
 
@@ -662,7 +665,7 @@ several boxes use the same gestures:
 | ear briefly | volume up / down | original |
 | slap on the side | next / previous chapter | original |
 | tilt (out of the upright position) | wind forward / back while tilted; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
-| both ears pressed, let go within 2 s | power off (tonie position kept); `ears_poweroff = 0` or setup page switches it off | Hackiebox CFW |
+| both ears pressed, let go within 2 s | power off (tonie position kept); `ears_poweroff = 0` or setup page switches it off. In setup mode it always works and leaves it without saving | Hackiebox CFW |
 | slap upside down, either side | start the tonie over | Hackiebox CFW (original: one chapter) |
 | upside down, both ears 10 s, let go | restart (beep at 10 s) | original |
 | upside down, both ears 20 s, let go | original firmware (LED blinks blue, beep) | TeddyBox only |

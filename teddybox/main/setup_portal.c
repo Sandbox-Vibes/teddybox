@@ -2,6 +2,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <ctype.h>
+#include <inttypes.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -40,6 +41,7 @@
 #include "cloud_check.h"
 #include "discharge_rec.h"
 #include "board.h"
+#include "battery.h"
 #include "charge_led.h"
 
 static const char *TAG = "Setup";
@@ -1351,9 +1353,73 @@ void setup_portal_run(void)
     ota_confirm_running();
 
     bool led_set = false;
+    int bat_tick = 0, bat_low = 0;
+    /* Both ears pressed briefly switch the box off, as in normal use (the
+       Hackiebox CFW gesture): a way out for who got here by holding an ear
+       by mistake. Armed only once both ears were up, the ear held to get
+       into setup mode must not count. */
+    bool ears_armed = false;
+    int64_t both_since_us = -1;
+    int slow = 0;
     while (!saved)
     {
-        vTaskDelay(pdMS_TO_TICKS(500));
+        vTaskDelay(pdMS_TO_TICKS(50));
+        bool big = audio_board_ear_big(), small = audio_board_ear_small();
+        int64_t now_us = esp_timer_get_time();
+        if (!ears_armed)
+        {
+            ears_armed = !big && !small;
+        }
+        else if (big && small)
+        {
+            if (both_since_us < 0)
+            {
+                both_since_us = now_us;
+            }
+        }
+        else if (both_since_us >= 0 && !big && !small)
+        {
+            int64_t held_ms = (now_us - both_since_us) / 1000;
+            both_since_us = -1;
+            if (held_ms <= 2000)
+            {
+                ESP_LOGW(TAG, "Both ears: leaving setup mode, switching off");
+                httpd_stop(server);
+                esp_wifi_stop();
+                return;
+            }
+        }
+        if (++slow < 10)
+        {
+            continue;
+        }
+        slow = 0;
+        /* Setup mode runs before the battery monitor, and kept alive by
+           requests it ran the battery flat: 22:02 to 04:18 with logfetch.py
+           --watch polling, down to 2833 mV at rest and a brownout reset
+           (log 5, 16 Dec). Every 10 s off the charger the battery is read;
+           three readings in a row below the critical level (with WiFi on
+           they are a little low) switch the box off like in normal use. */
+        if (++bat_tick >= 20)
+        {
+            bat_tick = 0;
+            uint32_t vbat = 0, vchg = 0;
+            if (!audio_board_charger_present() && battery_probe(&vbat, &vchg) && vbat > 0)
+            {
+                bat_low = vbat < settings_get()->bat_critical_mv ? bat_low + 1 : 0;
+                if (bat_low >= 3)
+                {
+                    ESP_LOGW(TAG, "Battery critical in setup mode (%" PRIu32 " mV), switching off", vbat);
+                    httpd_stop(server);
+                    esp_wifi_stop();
+                    return;
+                }
+            }
+            else
+            {
+                bat_low = 0;
+            }
+        }
         /* the box often stands on the charger here: note the charge, so the
            battery percent afterwards is capped by it (log 13: 14 min in setup
            mode on the charger after a critical shutdown, then 51 % shown) */
