@@ -166,7 +166,18 @@ void box_diag_collect(box_diag_t *b)
         char tmp[112];
         snprintf(b->reset, sizeof(b->reset), "%s", reset_reason_text(esp_reset_reason(), tmp, sizeof(tmp)));
     }
-    /* learned battery curve (discharge_rec.c) */
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    b->d = (ha_diag_t){
+        .free_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+        .min_free_kb = (int)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+        .boot_iso = b->boot,
+        .reset = b->reset,
+        .slot = running ? running->label : "",
+        .update = b->update,
+    };
+    /* learned battery curve (discharge_rec.c). After the assignment above:
+       set before it, these fields were reset to 0 and Home Assistant always
+       showed no learned curve and an empty last discharge */
     {
         const dis_curve_t *c = discharge_curve();
         unsigned crit = settings_get()->bat_critical_mv;
@@ -185,15 +196,6 @@ void box_diag_collect(box_diag_t *b)
         b->d.last_idle_h10 = l ? (int)(l->idle_s / 360) : 0;
         b->d.last_sleep_h10 = l ? (int)(l->sleep_s / 360) : 0;
     }
-    const esp_partition_t *running = esp_ota_get_running_partition();
-    b->d = (ha_diag_t){
-        .free_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-        .min_free_kb = (int)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
-        .boot_iso = b->boot,
-        .reset = b->reset,
-        .slot = running ? running->label : "",
-        .update = b->update,
-    };
 }
 
 void box_cmd_exec(ha_cmd_t cmd, int value, const char *who)
