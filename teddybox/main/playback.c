@@ -1852,6 +1852,7 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
 
     bool proceed = false;
     bool waiting = true;
+    bool aborted = false;
     uint32_t start_pos = (pb_default_content ? 0 : pb_last_play_position) + PB_MIN_DL_BLOCKS;
     /* cloud unreachable or no time sync yet: do not block the playback thread forever */
     int connect_wait = PB_DL_CONNECT_TIMEOUT_MS / 100;
@@ -1876,6 +1877,13 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
             break;
 
         case CC_STATE_ABORTED:
+            /* asked to stop from outside (power off: cloud_stop): waiting on
+               would never end, and no error sound is wanted */
+            ESP_LOGI(TAG, "Download aborted");
+            waiting = false;
+            proceed = false;
+            aborted = true;
+            pb_int_abort_dl();
             break;
 
         case CC_STATE_CONNECTED:
@@ -1916,6 +1924,11 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         }
     }
 
+    if (aborted)
+    {
+        free(filename);
+        return ESP_ERR_INVALID_STATE;
+    }
     if (!proceed)
     {
         ESP_LOGE(TAG, "...could not download the file");
@@ -1944,7 +1957,11 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         return ESP_ERR_NOT_FOUND;
     }
 
-    return pb_int_play_file(filename, req->uid);
+    /* pb_int_play_file copies what it keeps: 48 bytes were lost with every
+       download that started */
+    esp_err_t ret = pb_int_play_file(filename, req->uid);
+    free(filename);
+    return ret;
 }
 
 static esp_err_t pb_req_handle_stop(pb_req_stop_t *req)
