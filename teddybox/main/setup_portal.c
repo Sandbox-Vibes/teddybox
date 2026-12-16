@@ -57,6 +57,9 @@ static char mdns_host[24] = ""; /* "teddybox-xxxx" */
 #define CA_FILE CA_DIR "/ca.der"
 #define BOXINE_CA_FILE CLOUD_BOXINE_CA_FILE
 #define MAX_BODY 4096
+/* receive timeouts in a row before a request body is given up (a browser
+   that stalls kept the HTTP server busy for good, #143); as the tonie upload */
+#define RECV_TIMEOUTS_MAX 10
 #define MAX_SCAN 20
 
 extern const uint8_t setup_html_start[] asm("_binary_setup_html_gz_start");
@@ -95,10 +98,11 @@ static char *read_body(httpd_req_t *req, size_t *len_out)
         return NULL;
     }
     size_t got = 0;
+    int timeouts = 0;
     while (got < req->content_len)
     {
         int r = httpd_req_recv(req, buf + got, req->content_len - got);
-        if (r == HTTPD_SOCK_ERR_TIMEOUT)
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= RECV_TIMEOUTS_MAX)
         {
             continue;
         }
@@ -904,16 +908,23 @@ static esp_err_t firmware_handler(httpd_req_t *req)
     uint8_t *buf = malloc(BUF);
     if (!buf)
     {
-        return send_result(req, false, "Kein Speicher frei");
+        return send_result(req, false, L("Out of memory", "Kein Speicher frei"));
     }
 
     size_t total = req->content_len;
+    if (total == 0)
+    {
+        /* nothing came: it was reported as installed and the box restarted */
+        free(buf);
+        return send_result(req, false, L("Empty file", "Leere Datei"));
+    }
     size_t got = 0;
     const char *err = NULL;
     bool needs_pd = false;
     ota_session_t ota;
     bool begun = false;
 
+    int timeouts = 0;
     while (got < total && !err)
     {
         /* fill the buffer completely, the first block must contain the whole header */
@@ -922,15 +933,16 @@ static esp_err_t firmware_handler(httpd_req_t *req)
         while (fill < want)
         {
             int r = httpd_req_recv(req, (char *)buf + fill, want - fill);
-            if (r == HTTPD_SOCK_ERR_TIMEOUT)
+            if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= RECV_TIMEOUTS_MAX)
             {
                 continue;
             }
             if (r <= 0)
             {
-                err = "Verbindung abgebrochen";
+                err = r == HTTPD_SOCK_ERR_TIMEOUT ? L("Timeout", "Zeitüberschreitung") : L("Connection lost", "Verbindung abgebrochen");
                 break;
             }
+            timeouts = 0;
             fill += r;
         }
         if (err)
@@ -973,17 +985,19 @@ static esp_err_t firmware_handler(httpd_req_t *req)
         ESP_LOGE(TAG, "Firmware upload failed: %s", err);
         /* drain the rest so the browser gets the answer */
         char tmp[256];
+        int drain_timeouts = 0;
         while (got < total)
         {
             int r = httpd_req_recv(req, tmp, sizeof(tmp));
-            if (r <= 0 && r != HTTPD_SOCK_ERR_TIMEOUT)
+            if (r == HTTPD_SOCK_ERR_TIMEOUT && ++drain_timeouts <= RECV_TIMEOUTS_MAX)
+            {
+                continue;
+            }
+            if (r <= 0)
             {
                 break;
             }
-            if (r > 0)
-            {
-                got += r;
-            }
+            got += r;
         }
         cJSON *j = cJSON_CreateObject();
         cJSON_AddBoolToObject(j, "ok", false);
