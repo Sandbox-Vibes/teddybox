@@ -583,6 +583,12 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
 
     /* while downloading, the data is in the .tmp file (reopened after an SD error) */
     info->filename = strdup(current_dl_req ? current_dl_req->tmpname : filepath);
+    if (!info->filename)
+    {
+        /* fopen(NULL) below would crash */
+        ESP_LOGE(TAG, "No memory for the file name");
+        return ESP_ERR_NO_MEM;
+    }
 
     if (current_dl_req)
     {
@@ -901,6 +907,15 @@ static int pb_try_buffered(pb_toniefile_t *info)
         if (c)
         {
             c->filename = strdup(info->filename);
+        }
+        if (c && !c->filename)
+        {
+            /* no memory: read without the read-ahead (it would fopen(NULL)) */
+            free(c);
+            c = NULL;
+        }
+        if (c)
+        {
             uint32_t limit = 1 + (info->taf->num_bytes + TONIEFILE_FRAME_SIZE - 1) / TONIEFILE_FRAME_SIZE;
             info->ra = readahead_create(PB_READAHEAD_BLOCKS, TONIEFILE_FRAME_SIZE, limit, pb_ra_read, c, pb_ra_free,
                                         PB_READAHEAD_PRIO, tskNO_AFFINITY);
@@ -1342,9 +1357,20 @@ esp_err_t pb_check_file(const char *filename)
     return ret;
 }
 
+/* The requests are small heap blocks freed by the playback thread. With the
+   heap nearly used up (#148: minimum 72 bytes seen) malloc can fail, and the
+   writes below crashed the box. A failed request is dropped with a log line;
+   a stop has a static one, it must never get lost (tonie removed, power off). */
+static pb_req_stop_t pb_stop_static = {.hdr.type = PB_REQ_TYPE_STOP};
+
 esp_err_t pb_play_default(uint32_t id)
 {
     pb_req_default_t *req = malloc(sizeof(pb_req_default_t));
+    if (!req)
+    {
+        ESP_LOGE(TAG, "No memory for the request (sound %08" PRIX32 ")", id);
+        return ESP_ERR_NO_MEM;
+    }
 
     req->hdr.type = PB_REQ_TYPE_DEFAULT;
     req->voiceline = id;
@@ -1371,6 +1397,11 @@ esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 esp_err_t pb_play_content(uint64_t nfc_uid)
 {
     pb_req_play_t *req = malloc(sizeof(pb_req_play_t));
+    if (!req)
+    {
+        ESP_LOGE(TAG, "No memory for the request (play %016llX)", (unsigned long long)nfc_uid);
+        return ESP_ERR_NO_MEM;
+    }
 
     req->hdr.type = PB_REQ_TYPE_PLAY;
     req->uid = nfc_uid;
@@ -1382,6 +1413,11 @@ esp_err_t pb_play_content(uint64_t nfc_uid)
 esp_err_t pb_stop()
 {
     pb_req_stop_t *req = malloc(sizeof(pb_req_stop_t));
+    if (!req)
+    {
+        /* never freed by the playback thread (see pb_stop_static) */
+        req = &pb_stop_static;
+    }
 
     req->hdr.type = PB_REQ_TYPE_STOP;
 
@@ -2058,7 +2094,10 @@ void pb_mainthread(void *arg)
             default:
                 break;
             }
-            free(req);
+            if (req != (pb_req_t *)&pb_stop_static)
+            {
+                free(req);
+            }
         }
 
         audio_event_iface_msg_t msg;
