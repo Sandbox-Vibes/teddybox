@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("unclean power off reported", "power off not clean: SD card unmount FAILED" in out)
     check("clean power off counted", "| 2 / 1 |" in out)
     check("panic reset reported", "reset reason 4 (panic)" in out)
-    check("NFC reads per tonie", "2 / 0 (2 tonie(s))" in out)
+    check("NFC reads per figure", "2 / 0 (2 figure(s))" in out)
     check("download counters", "| 1 / 0 / 1 |" in out)
     check("no WiFi name in the report", "MyHomeNet" not in out)
     check("no IP address in the report", "192.168" not in out)

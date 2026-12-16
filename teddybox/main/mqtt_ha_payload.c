@@ -19,13 +19,13 @@ typedef struct
 static const ha_entity_t entities[] = {
     {"sensor", "status", "Status", "Status",
      "\"value_template\":\"{{ value_json.status }}\",\"icon\":\"mdi:play-pause\""},
-    {"sensor", "tonie", "Tonie", "Tonie",
-     "\"value_template\":\"{{ value_json.tonie if value_json.tonie else 'kein Tonie' }}\",\"icon\":\"mdi:nfc-variant\""},
-    {"sensor", "tonie_name", "Tonie name", "Tonie-Name",
-     "\"value_template\":\"{{ value_json.tonie_name if value_json.tonie_name else (value_json.tonie if value_json.tonie else 'kein Tonie') }}\","
+    {"sensor", "tonie", "Figure", "Figur",
+     "\"value_template\":\"{{ value_json.tonie if value_json.tonie else 'keine Figur' }}\",\"icon\":\"mdi:nfc-variant\""},
+    {"sensor", "tonie_name", "Figure name", "Figurenname",
+     "\"value_template\":\"{{ value_json.tonie_name if value_json.tonie_name else (value_json.tonie if value_json.tonie else 'keine Figur') }}\","
      "\"icon\":\"mdi:account-music\""},
     {"sensor", "audio_id", "Audio ID", "Audio-ID",
-     "\"value_template\":\"{{ value_json.audio_id if value_json.audio_id else 'kein Tonie' }}\",\"icon\":\"mdi:identifier\","
+     "\"value_template\":\"{{ value_json.audio_id if value_json.audio_id else 'keine Figur' }}\",\"icon\":\"mdi:identifier\","
      "\"entity_category\":\"diagnostic\""},
     {"sensor", "chapter", "Chapter", "Kapitel",
      "\"value_template\":\"{{ value_json.chapter if value_json.chapters else 0 }}\",\"icon\":\"mdi:book-open-page-variant\""},
@@ -216,7 +216,7 @@ int ha_discovery(const ha_ctx_t *ctx, int idx, char *topic, size_t topic_size, c
     /* the table holds the German texts of templates and options */
     if (!text_de)
     {
-        bool ok = replace_all(extra, sizeof(extra), "'kein Tonie'", "'no tonie'");
+        bool ok = replace_all(extra, sizeof(extra), "'keine Figur'", "'no figure'");
         for (int i = 0; i < HA_SPEAKER_EQ_COUNT; i++)
         {
             char from[40], to[40];
@@ -244,7 +244,7 @@ int ha_discovery(const ha_ctx_t *ctx, int idx, char *topic, size_t topic_size, c
                  "{\"name\":\"%s\",\"unique_id\":\"%s_%s\",\"default_entity_id\":\"%s.%s_%s\",%s"
                  "\"availability_topic\":\"%s/availability\",%s,"
                  "\"device\":{\"identifiers\":[\"%s\"],\"name\":\"TeddyBox\",\"manufacturer\":\"toniebox-reverse-engineering\","
-                 "\"model\":\"Toniebox ESP32 (TeddyBox)\",\"sw_version\":\"%s\"%s%s%s},"
+                 "\"model\":\"TeddyBox (ESP32-S3)\",\"sw_version\":\"%s\"%s%s%s},"
                  "\"origin\":{\"name\":\"TeddyBox\",\"sw_version\":\"%s\",\"url\":\"https://github.com/toniebox-reverse-engineering/teddybox\"}}",
                  text_de ? e->name_de : e->name, ctx->device_id, e->object, e->component, ctx->device_id, e->object, state_topic,
                  ctx->base_topic, extra,

@@ -398,7 +398,7 @@ void nfc_mainthread(void *arg)
                 /* two tags at once: the current one is (most likely) still there */
                 if (++nfc_odd >= 2 && !nfc_together)
                 {
-                    ESP_LOGW(TAG, "Answers collide: another tag next to the tonie, it keeps playing");
+                    ESP_LOGW(TAG, "Answers collide: another tag next to the figure, it keeps playing");
                     nfc_together = true;
                 }
                 nfc_retry = 0;

@@ -37,7 +37,7 @@ W, H = 390, 860
 CONFIG = {
     "wifi_ssid": "HomeNet", "cloud_host": "teddycloud.local", "cloud_port": 443, "tc_web_port": 80, "ca_custom": True,
     "ca": {"name": "TeddyCloud Root CA", "until": "2045-01-01", "flash": False, "teddycloud": True},
-    "boxine_ca": {"name": "Boxine CA", "until": "2040-12-31", "flash": True, "teddycloud": False},
+    "boxine_ca": {"name": "Manufacturer CA", "until": "2040-12-31", "flash": True, "teddycloud": False},
     "mqtt_host": "", "mqtt_port": 1883, "mqtt_user": "", "mqtt_pass_set": False,
     "lang_id": 1, "volume_max": 75, "volume_max_hdp": 50, "volume_min_db": -20, "tc_box_settings": True,
     "idle_timeout": 180, "speaker_eq": "tuned", "led_brightness": 2, "slap": 3, "slap_reverse": False,
