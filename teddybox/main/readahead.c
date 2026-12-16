@@ -55,6 +55,13 @@ static int pool_bs;
 /* set by readahead_pool_release(): blocks given back are freed, not kept */
 static bool pool_off;
 static portMUX_TYPE pool_mux = portMUX_INITIALIZER_UNLOCKED;
+/* read-ahead tasks still running (one may be in an SD read after destroy) */
+static int ra_live;
+
+bool readahead_busy(void)
+{
+    return __atomic_load_n(&ra_live, __ATOMIC_SEQ_CST) > 0;
+}
 
 static uint8_t *block_get(int bs)
 {
@@ -228,6 +235,7 @@ static void ra_task(void *arg)
     }
 
     ra_free(ra);
+    __atomic_sub_fetch(&ra_live, 1, __ATOMIC_SEQ_CST);
     vTaskDelete(NULL);
 }
 
@@ -263,9 +271,15 @@ readahead_t *readahead_create(int blocks, int block_size, uint32_t limit, readah
         ra->slot_buf[i] = block_get(block_size);
         ok = ra->slot_buf[i] != NULL;
     }
-    if (ok && xTaskCreatePinnedToCore(ra_task, "[TB] readahead", RA_TASK_STACK, ra, prio, &ra->task, core) != pdPASS)
+    if (ok)
     {
-        ok = false;
+        /* counted before the task can end */
+        __atomic_add_fetch(&ra_live, 1, __ATOMIC_SEQ_CST);
+        if (xTaskCreatePinnedToCore(ra_task, "[TB] readahead", RA_TASK_STACK, ra, prio, &ra->task, core) != pdPASS)
+        {
+            __atomic_sub_fetch(&ra_live, 1, __ATOMIC_SEQ_CST);
+            ok = false;
+        }
     }
     if (!ok)
     {

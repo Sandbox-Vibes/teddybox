@@ -31,6 +31,9 @@ void readahead_stats(readahead_t *ra, uint32_t *hits, uint32_t *misses);
 /* does not wait: a task stuck in an SD read ends (and frees everything)
    when the read returns */
 void readahead_destroy(readahead_t *ra);
+/* a read-ahead task still runs (also one destroyed but still in an SD
+   read): the power off keeps the card mounted then */
+bool readahead_busy(void);
 
 /* frees the block buffers kept between tonies, and blocks still in use
    when they are given back, until the next read-ahead starts. For a
