@@ -39,6 +39,24 @@ I (491) [TB]: Last power off: SD card unmount FAILED
 === TeddyBox v0.7.7-beta.7 start, reset reason 4 ===
 """
 
+# a nightly wake that then showed the charging light for 21 h; the stamp is
+# followed by a cut line; a stack line cut and joined with the next line
+LOG2 = """--- 2026-12-16 22:26:02, 924 ms since start
+I (485) [TB]: Wake cause: timer (nightly update)
+=== TeddyBox v0.7.7-beta.7 start, reset reason 8 ===
+I (1260) [TB]: Nightly update
+I (7940) Maint: Next update 17.12. 22:14
+--- 2026-12-17 20:08:09, 77981760 ms since start
+--- about 2621 bytes of log lost (RAM buffer full or little stack in the logging task)
+Charge: Charging 468 min: battery 4682 mV, station 4986 mV
+I (18736485) Charge: Charging 486 min: battery 4682 mV, station 4984 mV
+I (77981485) Charge: Charged for 1487 min
+I (77981485) [TB]: Wake cause: timer (nightly update)
+=== TeddyBox v0.7.7-beta.7 start, reset reason 8 ===
+I (77990000) MEM: stack unused: main 1688, IDLE0 752, [TB] Playback 15I (77991000) [PB]: Set target chapter 1
+I (77991430) [TB]: Restarting into setup mode (Home Assistant)
+"""
+
 fails = 0
 
 
@@ -82,6 +100,15 @@ with tempfile.TemporaryDirectory() as tmp:
         f.write("=== TeddyBox v0.7.7 start, reset reason 3 ===\nI (5000) MEM: status: free 60000 (min 50000) largest 31744\n")
     rc, out = run(os.path.join(TOOLS, "logcheck.py"), clean)
     check("clean log gives exit code 0", rc == 0 and "no findings" in out)
+
+    log2 = os.path.join(tmp, "log2.txt")
+    with open(log2, "w") as f:
+        f.write(LOG2)
+    rc, out = run(os.path.join(TOOLS, "logcheck.py"), log2)
+    check("start time from the stamp's own ms (cut line after it)", "| 2026-12-17 20:08:09 |" in out)
+    check("runtime stops at the power off line", "| 7 s |" in out)
+    check("runtime counted from the start, not from the wake", "| 9 s |" in out)
+    check("cut stack line: no bogus stack finding", "Set target chapter" not in out and "Playback: 15" not in out)
 
     # a fake box with the setup page's log API
     state = {"log": LOG.encode(), "deleted": False}
