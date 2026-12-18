@@ -11,7 +11,7 @@ through the same tests below; the results are written down as a test report
 |---|---|---|---|
 | **L0 automated** | every PR, before it is reviewed | host tests (`make -C tests/host test`, and `make -C tests/host test-asan` with AddressSanitizer/UBSan), QEMU tests (`tests/qemu`), web tests (`tests/web`), release **and** debug build compile; a PR that changes a parser (`mdns_min.c`, `cloud_http.c`, `mqtt_ha_payload.c` commands, `freshness.c`, `ogg_demux.c`/`ogg_pos.c`, `tonie_names.c`, `settings.c`): its fuzzer for a few minutes (`make -C tests/host/fuzz run-<name>`, needs clang) | author |
 | **L1 PR on hardware** | every feature PR before merge; bug fixes are tested in the beta instead (RELEASE.md, rule 3), risky ones alone like a feature | the PR **alone** on top of the current base (stable or the beta being prepared), its "How to test" section plus the smoke test S1–S6; changes to power, sleep, NFC, playback or network: at least 2 days of daily use | maintainer, ideally one more tester |
-| **L2 release candidate** | after the feature freeze, on the beta | the full plan T01–T15, including the 72 h run with the **release build**; tests passed on an earlier beta of the cycle count if their area was not touched since (RELEASE.md) | maintainer + beta testers |
+| **L2 release candidate** | after the feature freeze, on the beta | the full plan T01–T15, including the 72 h run with the **release build**; tests passed on an earlier beta of the cycle count if their area was not touched since; a test the hardware does not allow may be taken over from the last stable release if its code is unchanged (RELEASE.md) | maintainer + beta testers |
 
 Notes:
 
@@ -45,7 +45,7 @@ Notes:
 | T02 | Original firmware | Switch to the original firmware (setup page / Home Assistant) and back (boot slot chooser in the flasher) | both start, tonies and settings unchanged |
 | T03 | Update | Update from the previous stable to the candidate over the setup page | new version runs and is confirmed; settings kept |
 | T04 | Interrupted update | Switch the WiFi off (or the router) during the download of an update | the box keeps running the old version, no broken slot |
-| T05 | NFC | 20 different tonies (incl. custom tags), each placed and removed 3 times; then one tonie 50 times | no missed or wrong read |
+| T05 | NFC | All available tonies (ideally 20 different, incl. custom tags), together at least 60 placements, each tonie at least 3 times; then one tonie 50 times; once a second tag next to the tonie. With fewer than 20 tonies the report says how many | no missed or wrong read |
 | T06 | Playback | Long tonie: skip forward/back, pause by removing, put back; headphones in/out | position kept, volume limits correct, no stutter |
 | T07 | Download | New tonie from teddyCloud; interrupt the download (remove tonie / WiFi off), resume | complete file, plays, checksum ok |
 | T08 | Sleep | 20 sleep/wake cycles (idle power off, ears to wake), at least 5 with a tonie on it | every wake works, no restart loops |

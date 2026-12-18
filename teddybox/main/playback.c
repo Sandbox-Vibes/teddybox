@@ -583,6 +583,12 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
 
     /* while downloading, the data is in the .tmp file (reopened after an SD error) */
     info->filename = strdup(current_dl_req ? current_dl_req->tmpname : filepath);
+    if (!info->filename)
+    {
+        /* fopen(NULL) below would crash */
+        ESP_LOGE(TAG, "No memory for the file name");
+        return ESP_ERR_NO_MEM;
+    }
 
     if (current_dl_req)
     {
@@ -901,6 +907,15 @@ static int pb_try_buffered(pb_toniefile_t *info)
         if (c)
         {
             c->filename = strdup(info->filename);
+        }
+        if (c && !c->filename)
+        {
+            /* no memory: read without the read-ahead (it would fopen(NULL)) */
+            free(c);
+            c = NULL;
+        }
+        if (c)
+        {
             uint32_t limit = 1 + (info->taf->num_bytes + TONIEFILE_FRAME_SIZE - 1) / TONIEFILE_FRAME_SIZE;
             info->ra = readahead_create(PB_READAHEAD_BLOCKS, TONIEFILE_FRAME_SIZE, limit, pb_ra_read, c, pb_ra_free,
                                         PB_READAHEAD_PRIO, tskNO_AFFINITY);
@@ -1264,7 +1279,19 @@ bool pb_file_is_stream(const char *filename)
     return stream;
 }
 
+static bool pb_finish_tmp_ex(const char *filename, bool verify_now);
+
 bool pb_finish_tmp(const char *filename)
+{
+    return pb_finish_tmp_ex(filename, true);
+}
+
+/* verify_now false: the file is played right after, and that start queues
+   the check for the end of the playback. Started here, the check's stack,
+   8 KB buffer and FILE were allocated just before the pipeline and the
+   read-ahead, then freed when it paused: largest free block 8.7 KB for the
+   whole two-hour playback, an RTNL handshake failed (log 15 Dec, 07:27). */
+static bool pb_finish_tmp_ex(const char *filename, bool verify_now)
 {
     char tmp[64];
     struct stat st;
@@ -1280,6 +1307,10 @@ bool pb_finish_tmp(const char *filename)
         return false;
     }
     ESP_LOGI(TAG, "Download complete: '%s'", filename);
+    if (!verify_now)
+    {
+        return true;
+    }
     /* check the new file once in the background */
     FILE *fd = fopen(filename, "rb");
     if (fd)
@@ -1342,9 +1373,20 @@ esp_err_t pb_check_file(const char *filename)
     return ret;
 }
 
+/* The requests are small heap blocks freed by the playback thread. With the
+   heap nearly used up (#148: minimum 72 bytes seen) malloc can fail, and the
+   writes below crashed the box. A failed request is dropped with a log line;
+   a stop has a static one, it must never get lost (tonie removed, power off). */
+static pb_req_stop_t pb_stop_static = {.hdr.type = PB_REQ_TYPE_STOP};
+
 esp_err_t pb_play_default(uint32_t id)
 {
     pb_req_default_t *req = malloc(sizeof(pb_req_default_t));
+    if (!req)
+    {
+        ESP_LOGE(TAG, "No memory for the request (sound %08" PRIX32 ")", id);
+        return ESP_ERR_NO_MEM;
+    }
 
     req->hdr.type = PB_REQ_TYPE_DEFAULT;
     req->voiceline = id;
@@ -1356,14 +1398,37 @@ esp_err_t pb_play_default(uint32_t id)
 /* when being called with the token, it depends on the play state what to do */
 esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 {
-    pb_req_play_token_t *req = malloc(sizeof(pb_req_play_token_t));
+    /* all zeros: the tag memory could not be read (NFC, seen twice in the
+       logs). Still asked for (teddyCloud may have the file), but not stored:
+       it replaced the good token the nightly update downloads with, and not
+       sent as a claim */
+    bool have_token = false;
+    for (int i = 0; i < 32 && !have_token; i++)
+    {
+        have_token = token[i] != 0;
+    }
+    if (have_token)
+    {
+        /* for the nightly update, which downloads without the tonie on the box */
+        maint_token_save(nfc_uid, token);
+        cloud_claim(nfc_uid, token);
+    }
+    else
+    {
+        /* nfc.c logs a failed read itself; mostly the tag just has no
+           token (all zero, e.g. a tag with own content): no warning */
+        ESP_LOGI(TAG, "Tag without token: not stored, no claim");
+    }
 
+    pb_req_play_token_t *req = malloc(sizeof(pb_req_play_token_t));
+    if (!req)
+    {
+        ESP_LOGE(TAG, "No memory for the request (download %016llX)", (unsigned long long)nfc_uid);
+        return ESP_ERR_NO_MEM;
+    }
     req->hdr.type = PB_REQ_TYPE_PLAY_TOKEN;
     req->uid = nfc_uid;
     memcpy(req->token, token, 32);
-    /* for the nightly update, which downloads without the tonie on the box */
-    maint_token_save(nfc_uid, token);
-    cloud_claim(nfc_uid, token);
     xQueueSend(playback_queue, &req, portMAX_DELAY);
     return ESP_OK;
 }
@@ -1371,6 +1436,11 @@ esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 esp_err_t pb_play_content(uint64_t nfc_uid)
 {
     pb_req_play_t *req = malloc(sizeof(pb_req_play_t));
+    if (!req)
+    {
+        ESP_LOGE(TAG, "No memory for the request (play %016llX)", (unsigned long long)nfc_uid);
+        return ESP_ERR_NO_MEM;
+    }
 
     req->hdr.type = PB_REQ_TYPE_PLAY;
     req->uid = nfc_uid;
@@ -1382,6 +1452,11 @@ esp_err_t pb_play_content(uint64_t nfc_uid)
 esp_err_t pb_stop()
 {
     pb_req_stop_t *req = malloc(sizeof(pb_req_stop_t));
+    if (!req)
+    {
+        /* never freed by the playback thread (see pb_stop_static) */
+        req = &pb_stop_static;
+    }
 
     req->hdr.type = PB_REQ_TYPE_STOP;
 
@@ -1520,12 +1595,23 @@ static esp_err_t pb_int_abort_dl()
     return ESP_OK;
 }
 
+/* set while pb_int_stop() runs: pb_playing is already false then, but the
+   stop still closes the file and, for a finished download, renames the .tmp
+   to the tonie file (pb_finish_tmp). The shutdown waits for both. */
+static volatile bool pb_stopping;
+
+bool pb_is_busy(void)
+{
+    return pb_playing || pb_stopping;
+}
+
 static void pb_int_stop()
 {
     if (!pb_playing)
     {
         return;
     }
+    pb_stopping = true;
     audio_pipeline_pause(pipeline);
     audio_pipeline_stop(pipeline);
     audio_pipeline_wait_for_stop(pipeline);
@@ -1544,6 +1630,7 @@ static void pb_int_stop()
     pb_toniefile_close(&pb_toniefile_info);
     /* in case there is a download, also stop that one */
     pb_int_abort_dl();
+    pb_stopping = false;
 }
 
 /* after a failed start (see pipeline_reset.h) */
@@ -1687,7 +1774,7 @@ static esp_err_t pb_req_handle_play(pb_req_play_t *req)
         return ESP_ERR_NO_MEM;
     }
     /* a complete download that was not renamed yet (power lost) */
-    pb_finish_tmp(filename);
+    pb_finish_tmp_ex(filename, false);
     esp_err_t file_state = pb_check_file(filename);
 
     /* right now we cannot play this file, wait for token to download it */
@@ -1783,6 +1870,7 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
 
     bool proceed = false;
     bool waiting = true;
+    bool aborted = false;
     uint32_t start_pos = (pb_default_content ? 0 : pb_last_play_position) + PB_MIN_DL_BLOCKS;
     /* cloud unreachable or no time sync yet: do not block the playback thread forever */
     int connect_wait = PB_DL_CONNECT_TIMEOUT_MS / 100;
@@ -1807,6 +1895,13 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
             break;
 
         case CC_STATE_ABORTED:
+            /* asked to stop from outside (power off: cloud_stop): waiting on
+               would never end, and no error sound is wanted */
+            ESP_LOGI(TAG, "Download aborted");
+            waiting = false;
+            proceed = false;
+            aborted = true;
+            pb_int_abort_dl();
             break;
 
         case CC_STATE_CONNECTED:
@@ -1847,6 +1942,11 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         }
     }
 
+    if (aborted)
+    {
+        free(filename);
+        return ESP_ERR_INVALID_STATE;
+    }
     if (!proceed)
     {
         ESP_LOGE(TAG, "...could not download the file");
@@ -1875,7 +1975,11 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         return ESP_ERR_NOT_FOUND;
     }
 
-    return pb_int_play_file(filename, req->uid);
+    /* pb_int_play_file copies what it keeps: 48 bytes were lost with every
+       download that started */
+    esp_err_t ret = pb_int_play_file(filename, req->uid);
+    free(filename);
+    return ret;
 }
 
 static esp_err_t pb_req_handle_stop(pb_req_stop_t *req)
@@ -2046,7 +2150,10 @@ void pb_mainthread(void *arg)
             default:
                 break;
             }
-            free(req);
+            if (req != (pb_req_t *)&pb_stop_static)
+            {
+                free(req);
+            }
         }
 
         audio_event_iface_msg_t msg;

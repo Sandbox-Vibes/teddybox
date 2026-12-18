@@ -21,5 +21,6 @@ void taf_verify_file_closed(const char *filename);
 /* is "filename" open for playback right now (set by the playback) */
 void taf_verify_set_playing(const char *filename);
 
-/* power off: stop a running check (waits up to 1.5 s), start no new one */
-void taf_verify_stop(void);
+/* power off: stop a running check (waits up to 1.5 s), start no new one;
+   false if it still runs (it may still read the card) */
+bool taf_verify_stop(void);

@@ -77,7 +77,10 @@ static void log_curve(const char *what)
 
 void discharge_init(void)
 {
-    if (dr.magic != MAGIC)
+    /* the sample count is checked too: kept in RTC memory, a value past the
+       array (layout moved by an update, memory not cleared) would let
+       dis_note() write behind dr.s[] */
+    if (dr.magic != MAGIC || dr.n > DIS_MAX_SAMPLES)
     {
         memset(&dr, 0, sizeof(dr));
         dr.magic = MAGIC;

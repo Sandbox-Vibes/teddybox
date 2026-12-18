@@ -30,6 +30,7 @@
 #include "board.h"
 #include "playback.h"
 #include "taf_verify.h"
+#include "readahead.h"
 #include "wifi.h"
 #include "accel.h"
 #include "ear_gestures.h"
@@ -506,6 +507,65 @@ static void apply_board_settings(void)
     audio_board_set_charge_display(s->charge_led);
     charge_set_battery_test(s->battery_test);
     audio_board_set_battery_test(s->battery_test);
+}
+
+/* Before the box powers off or restarts: playback, file check, cloud task
+   and read-ahead stop using the SD card, settings are saved, the SD log
+   ends and the card is unmounted (kept mounted if something still reads
+   it). Also before the restarts into setup mode and into the original
+   firmware: those restarted after a fixed 300 ms, with a download, the
+   file check or the .tmp rename of a finished download possibly still
+   writing (log 6, 17 Dec: check started right before the restart). */
+static void storage_stop(void)
+{
+    if (pb_is_busy())
+    {
+        pb_stop();
+        /* until the stop is done, not only until playback ended: a finished
+           download is renamed from .tmp to the tonie file during the stop
+           (log 15 Dec: power off right after "Check file '...tmp'") */
+        for (int t = 0; t < 30 && pb_is_busy(); t++)
+        {
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+        if (pb_is_busy())
+        {
+            ESP_LOGW(TAG, "Playback still running after 3 s, going on");
+        }
+    }
+    bool verify_idle = taf_verify_stop(); /* a background check reading the card ends first */
+    settings_save_now();
+    /* the cloud task finishes its step (a download its block, a freshness
+       check its request) and starts no new one before the card goes away */
+    bool cloud_idle = cloud_stop(10000);
+    /* Anything still reading the card keeps it mounted: power off without
+       unmounting is better than the crash an unmount under it causes, which
+       restarts the box instead of switching it off. The playback is asked
+       again here, it had the cloud wait to finish its stop. Logged before
+       the SD log stops, so the reason is in it. */
+    bool pb_idle = !pb_is_busy();
+    /* the read-ahead task of the stopped playback ends on its own once its
+       SD read returns (readahead_destroy does not wait) */
+    for (int t = 0; t < 20 && readahead_busy(); t++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    bool ra_idle = !readahead_busy();
+    bool unmount = cloud_idle && pb_idle && verify_idle && ra_idle;
+    if (!unmount)
+    {
+        ESP_LOGW(TAG, "SD card not unmounted, still busy:%s%s%s%s", cloud_idle ? "" : " cloud task", pb_idle ? "" : " playback",
+                 verify_idle ? "" : " file check", ra_idle ? "" : " read-ahead");
+    }
+    sdlog_stop();
+    if (unmount)
+    {
+        sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
+    }
+    else
+    {
+        sd_unmount_result = SD_UNMOUNT_FAILED;
+    }
 }
 
 void app_main(void)
@@ -1057,22 +1117,25 @@ void app_main(void)
         if (ctrl_take_flag(&ctrl_setup_request))
         {
             ESP_LOGW(TAG, "Restarting into setup mode (Home Assistant)");
-            settings_save_now();
-            pb_stop();
+            dac3100_set_mute(true);
+            storage_stop();
             rtc_checksum_update();
             setup_request_magic = SETUP_REQUEST_MAGIC;
-            vTaskDelay(pdMS_TO_TICKS(300));
+            vTaskDelay(pdMS_TO_TICKS(100));
             esp_restart();
         }
         if (ctrl_take_flag(&ctrl_boot_original_request))
         {
             ESP_LOGW(TAG, "Switching to the original firmware");
-            settings_save_now();
-            pb_stop();
+            dac3100_set_mute(true);
+            storage_stop();
             rtc_checksum_update();
             bootsel_boot_original();
-            /* only returns on error */
+            /* only returns on error; the card is unmounted by now, so
+               start TeddyBox again instead of running on without it */
             ledman_change("failed");
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            esp_restart();
         }
 
         battery_state_t bat = battery_get_state();
@@ -1081,12 +1144,20 @@ void app_main(void)
             ESP_LOGW(TAG, "Battery critical (%lu mV), shutting down", (unsigned long)battery_get_mv());
             discharge_critical();
             ledman_set_system(LED_SYSTEM_EMPTY); /* red until off */
+            /* no new cloud step: with the tonie stopped the freshness check
+               started next to the announcement (log 8, 18 Dec: TLS failed
+               for lack of memory) */
+            cloud_stop(0);
             pb_play_default(CONTENT_DEFAULT_LOW_BATTERY_SHUTDOWN);
-            /* give the announcement time to start and finish */
-            vTaskDelay(1000 / portTICK_PERIOD_MS);
-            for (int i = 0; i < 80 && pb_is_playing(); i++)
+            /* Give the announcement time to start and finish: until the
+               playback was quiet for 2 s, at most 12 s. A fixed 1 s and then
+               "while playing" cut it after 0.4 s when its first start failed
+               and the retry came 1.2 s later (log 8, #84). */
+            int quiet_ms = 0;
+            for (int t = 0; t < 12000 && quiet_ms < 2000; t += 100)
             {
                 vTaskDelay(100 / portTICK_PERIOD_MS);
+                quiet_ms = pb_is_busy() ? 0 : quiet_ms + 100;
             }
             break;
         }
@@ -1135,35 +1206,7 @@ shutdown:
        its download) before it is unmounted. Before, a tonie went on playing
        for the 10 s the cloud wait took, with the LED already off (log 27) */
     dac3100_set_mute(true);
-    if (pb_is_playing())
-    {
-        pb_stop();
-        for (int t = 0; t < 30 && pb_is_playing(); t++)
-        {
-            vTaskDelay(pdMS_TO_TICKS(100));
-        }
-        if (pb_is_playing())
-        {
-            ESP_LOGW(TAG, "Playback still running after 3 s, going on");
-        }
-    }
-    taf_verify_stop(); /* a background check reading the card ends first */
-    settings_save_now();
-    /* the cloud task finishes its step (a download its block, a freshness
-       check its request) and starts no new one before the card goes away;
-       if it does not end in time the card stays mounted: power off without
-       unmounting is better than the crash an unmount under it causes */
-    bool cloud_idle = cloud_stop(10000);
-    sdlog_stop();
-    if (cloud_idle)
-    {
-        sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
-    }
-    else
-    {
-        ESP_LOGW(TAG, "Cloud task still busy after 10 s, SD card not unmounted");
-        sd_unmount_result = SD_UNMOUNT_FAILED;
-    }
+    storage_stop();
     rtc_checksum_update();
 
     ESP_LOGI(TAG, "Poweroff");

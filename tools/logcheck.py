@@ -10,6 +10,7 @@ The report never repeats WiFi names, passwords or IP addresses: quoted
 lines are redacted (see redact()).
 """
 import argparse
+import datetime
 import json
 import re
 import sys
@@ -56,11 +57,16 @@ class Session:
         self.heap_min_line = ""
         self.largest_min = None
         self.last_ms = 0
+        self.start_ms = 0  # uptime at the banner: a wake that showed the
+        # charging light for hours counts from where the firmware started
         self.power_off = False
         self.findings = []  # (level, text, line)
         self.c = Counter()
         self.nfc_uids = Counter()
         self.stack_min = {}
+        # set at the power off / restart lines: what follows until the next
+        # start (charging light lines of the next wake) is not runtime
+        self.closed = False
 
     def add(self, level, text, line=""):
         self.findings.append((level, text, redact(line)))
@@ -71,6 +77,8 @@ def parse(paths):
     cur = None
     pre = []  # lines before the first start line of a file (end of an earlier session)
     wall = ""
+    seg = None  # [datetime of the last '---' line, its "ms since start"(, True once a start followed)]
+    last_ms = None
     for path in paths:
         with open(path, encoding="utf-8", errors="replace") as f:
             for raw in f:
@@ -78,10 +86,29 @@ def parse(paths):
                 m = SEG_RE.match(line)
                 if m:
                     wall = m.group(1)
+                    # the stamp's own milliseconds: the line after it can be cut
+                    # ("... bytes of log lost") and the next full one hours later
+                    # (log 6: a start estimated 16 h late)
+                    seg = [datetime.datetime.strptime(wall, "%Y-%m-%d %H:%M:%S"), int(m.group(2))]
                     continue
+                lm = LINE_RE.search(line)
+                if lm:
+                    last_ms = int(lm.group(2))
                 m = BOOT_RE.search(line)
                 if m:
-                    cur = Session(m.group(1), int(m.group(2)), wall)
+                    # the '---' stamps come once a minute: estimate the start's
+                    # time from the log milliseconds since the last stamp
+                    when = wall
+                    if seg and len(seg) > 2:
+                        # no stamp since the last start: the box wrote these
+                        # without the time (e.g. charging wakes); order only
+                        when = "after " + wall
+                    elif seg and seg[1] is not None and last_ms is not None and last_ms >= seg[1]:
+                        when = (seg[0] + datetime.timedelta(milliseconds=last_ms - seg[1])).strftime("%Y-%m-%d %H:%M:%S")
+                    if seg and len(seg) == 2:
+                        seg.append(True)
+                    cur = Session(m.group(1), int(m.group(2)), when)
+                    cur.start_ms = cur.last_ms = last_ms or 0
                     # wake cause and last power off are logged before the banner
                     for p in pre[-40:]:
                         if "Wake cause:" in p:
@@ -100,8 +127,8 @@ def parse(paths):
 
 def _is_boot_preamble(line):
     m = LINE_RE.search(line)
-    return bool(m and int(m.group(2)) < 5000 and m.group(3) in ("MEM", "[TB]") and
-                ("boot:" in line or "Wake" in line or "Last power off" in line))
+    return bool(m and m.group(3) in ("MEM", "[TB]") and
+                ("MEM: boot:" in line or "Wake cause:" in line or "Wake:" in line or "Last power off" in line))
 
 
 def check_line(s, line):
@@ -111,7 +138,11 @@ def check_line(s, line):
             s.add("error", "crash in the live log", line)
         return
     lvl, ms, tag, msg = m.group(1), int(m.group(2)), m.group(3), m.group(4)
-    s.last_ms = max(s.last_ms, ms)
+    if not s.closed:
+        s.last_ms = max(s.last_ms, ms)
+    if ("Maint: Next update" in line or "Restarting into setup mode" in line or
+            "Settings saved, restarting" in line or "Switching to the original firmware" in line):
+        s.closed = True
     if lvl == "E" and not tag.startswith("TB-ESP32"):
         s.c["E:" + tag] += 1
 
@@ -123,7 +154,15 @@ def check_line(s, line):
         if s.largest_min is None or largest < s.largest_min:
             s.largest_min = largest
     if "stack unused:" in msg:
-        for name, val in STACK_RE.findall(msg.split("stack unused:", 1)[1]):
+        # long stack lines are cut by the SD log and the next line follows
+        # on the same line ("... [TB] Playback 15I (9374936) [PB]: Set target
+        # chapter 1"): only up to where the next log line starts
+        tail = re.split(r"[IWEDV] \(\d+\)", msg.split("stack unused:", 1)[1])[0]
+        cut = tail != msg.split("stack unused:", 1)[1]
+        pairs = STACK_RE.findall(tail)
+        if cut and pairs:
+            pairs = pairs[:-1]  # the last number may be cut off too
+        for name, val in pairs:
             name = name.strip()
             v = int(val)
             if name and (name not in s.stack_min or v < s.stack_min[name]):
@@ -240,7 +279,7 @@ def report(sessions, out):
     for s in sessions:
         nf = len([f for f in s.findings if f[0] != "info"])
         w("| %s | %s | %s | %s | %d s | %s | %s | %s |\n" % (
-            s.wall or "?", s.version, s.wake or "?", RESET.get(s.reason, s.reason), s.last_ms // 1000,
+            s.wall or "?", s.version, s.wake or "?", RESET.get(s.reason, s.reason), (s.last_ms - s.start_ms) // 1000,
             s.heap_min if s.heap_min is not None else "–",
             s.largest_min if s.largest_min is not None else "–",
             nf or ""))
@@ -299,7 +338,7 @@ def main():
     if a.json:
         json.dump({"verdict": verdict(sessions), "sessions": [{
             "start": s.wall, "version": s.version, "reset": s.reason, "wake": s.wake,
-            "runtime_s": s.last_ms // 1000, "heap_min": s.heap_min, "largest_min": s.largest_min,
+            "runtime_s": (s.last_ms - s.start_ms) // 1000, "heap_min": s.heap_min, "largest_min": s.largest_min,
             "findings": [{"level": f[0], "text": f[1], "line": f[2]} for f in s.findings],
             "counters": dict(s.c)} for s in sessions]}, sys.stdout, indent=1, ensure_ascii=False)
         print()
