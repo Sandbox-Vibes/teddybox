@@ -1082,12 +1082,20 @@ void app_main(void)
             ESP_LOGW(TAG, "Battery critical (%lu mV), shutting down", (unsigned long)battery_get_mv());
             discharge_critical();
             ledman_set_system(LED_SYSTEM_EMPTY); /* red until off */
+            /* no new cloud step: with the tonie stopped the freshness check
+               started next to the announcement (log 8, 18 Dec: TLS failed
+               for lack of memory) */
+            cloud_stop(0);
             pb_play_default(CONTENT_DEFAULT_LOW_BATTERY_SHUTDOWN);
-            /* give the announcement time to start and finish */
-            vTaskDelay(1000 / portTICK_PERIOD_MS);
-            for (int i = 0; i < 80 && pb_is_playing(); i++)
+            /* Give the announcement time to start and finish: until the
+               playback was quiet for 2 s, at most 12 s. A fixed 1 s and then
+               "while playing" cut it after 0.4 s when its first start failed
+               and the retry came 1.2 s later (log 8, #84). */
+            int quiet_ms = 0;
+            for (int t = 0; t < 12000 && quiet_ms < 2000; t += 100)
             {
                 vTaskDelay(100 / portTICK_PERIOD_MS);
+                quiet_ms = pb_is_busy() ? 0 : quiet_ms + 100;
             }
             break;
         }
