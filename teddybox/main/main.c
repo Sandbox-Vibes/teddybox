@@ -1135,33 +1135,45 @@ shutdown:
        its download) before it is unmounted. Before, a tonie went on playing
        for the 10 s the cloud wait took, with the LED already off (log 27) */
     dac3100_set_mute(true);
-    if (pb_is_playing())
+    if (pb_is_busy())
     {
         pb_stop();
-        for (int t = 0; t < 30 && pb_is_playing(); t++)
+        /* until the stop is done, not only until playback ended: a finished
+           download is renamed from .tmp to the tonie file during the stop
+           (log 15 Dec: power off right after "Check file '...tmp'") */
+        for (int t = 0; t < 30 && pb_is_busy(); t++)
         {
             vTaskDelay(pdMS_TO_TICKS(100));
         }
-        if (pb_is_playing())
+        if (pb_is_busy())
         {
             ESP_LOGW(TAG, "Playback still running after 3 s, going on");
         }
     }
-    taf_verify_stop(); /* a background check reading the card ends first */
+    bool verify_idle = taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
     /* the cloud task finishes its step (a download its block, a freshness
-       check its request) and starts no new one before the card goes away;
-       if it does not end in time the card stays mounted: power off without
-       unmounting is better than the crash an unmount under it causes */
+       check its request) and starts no new one before the card goes away */
     bool cloud_idle = cloud_stop(10000);
+    /* Anything still reading the card keeps it mounted: power off without
+       unmounting is better than the crash an unmount under it causes, which
+       restarts the box instead of switching it off. The playback is asked
+       again here, it had the cloud wait to finish its stop. Logged before
+       the SD log stops, so the reason is in it. */
+    bool pb_idle = !pb_is_busy();
+    bool unmount = cloud_idle && pb_idle && verify_idle;
+    if (!unmount)
+    {
+        ESP_LOGW(TAG, "SD card not unmounted, still busy:%s%s%s", cloud_idle ? "" : " cloud task", pb_idle ? "" : " playback",
+                 verify_idle ? "" : " file check");
+    }
     sdlog_stop();
-    if (cloud_idle)
+    if (unmount)
     {
         sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
     }
     else
     {
-        ESP_LOGW(TAG, "Cloud task still busy after 10 s, SD card not unmounted");
         sd_unmount_result = SD_UNMOUNT_FAILED;
     }
     rtc_checksum_update();

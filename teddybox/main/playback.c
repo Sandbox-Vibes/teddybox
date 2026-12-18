@@ -1520,12 +1520,23 @@ static esp_err_t pb_int_abort_dl()
     return ESP_OK;
 }
 
+/* set while pb_int_stop() runs: pb_playing is already false then, but the
+   stop still closes the file and, for a finished download, renames the .tmp
+   to the tonie file (pb_finish_tmp). The shutdown waits for both. */
+static volatile bool pb_stopping;
+
+bool pb_is_busy(void)
+{
+    return pb_playing || pb_stopping;
+}
+
 static void pb_int_stop()
 {
     if (!pb_playing)
     {
         return;
     }
+    pb_stopping = true;
     audio_pipeline_pause(pipeline);
     audio_pipeline_stop(pipeline);
     audio_pipeline_wait_for_stop(pipeline);
@@ -1544,6 +1555,7 @@ static void pb_int_stop()
     pb_toniefile_close(&pb_toniefile_info);
     /* in case there is a download, also stop that one */
     pb_int_abort_dl();
+    pb_stopping = false;
 }
 
 /* after a failed start (see pipeline_reset.h) */

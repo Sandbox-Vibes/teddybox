@@ -77,7 +77,10 @@ static void log_curve(const char *what)
 
 void discharge_init(void)
 {
-    if (dr.magic != MAGIC)
+    /* the sample count is checked too: kept in RTC memory, a value past the
+       array (layout moved by an update, memory not cleared) would let
+       dis_note() write behind dr.s[] */
+    if (dr.magic != MAGIC || dr.n > DIS_MAX_SAMPLES)
     {
         memset(&dr, 0, sizeof(dr));
         dr.magic = MAGIC;
@@ -169,9 +172,16 @@ const discharge_stats_t *discharge_last(void)
     return dr.last.wall_s ? &dr.last : NULL;
 }
 
+/* a stay on the charger shorter than this does not end a discharge: the
+   box put on the station for a moment (log 8, 18 Dec: 0 min at 06:44)
+   ended a discharge from full after 6.5 h, the rest of it down to
+   critical 7 h later was not recorded */
+#define SHORT_CHARGE_MIN 5
+
 void discharge_tick(void)
 {
     static int64_t next;
+    static int64_t charging_since; /* awake on the charger since (s), 0 = not */
     int64_t t = esp_timer_get_time();
     if (t < next)
     {
@@ -180,14 +190,31 @@ void discharge_tick(void)
     next = t + 2000000;
     int64_t now = now_s();
     bool full;
-    if (charge_take_ended(&full))
+    int charged_min;
+    if (charge_take_ended(&full, &charged_min))
     {
+        charging_since = 0;
+        if (dr.active && !full && charged_min < SHORT_CHARGE_MIN)
+        {
+            /* only a moment on the charger: the discharge goes on, the time
+               on the charger does not count as used */
+            ESP_LOGI(TAG, "Short charge (%d min): discharge continues", charged_min);
+            dr.last_s = now;
+            dis_avg_reset(&dr.avg);
+            return;
+        }
         /* charged while switched off (charging light): the discharge before
            ended on the charger */
-        if (dr.active && dis_learn_partial(&curve, dr.s, dr.n))
+        if (dr.active)
         {
-            save();
-            log_curve("Learned from a partial discharge");
+            if (dis_learn_partial(&curve, dr.s, dr.n))
+            {
+                save();
+                log_curve("Learned from a partial discharge");
+            }
+            /* also the "last discharge" of the setup page and Home Assistant:
+               it was not set on this path and kept showing 0 h */
+            stop("charger");
         }
         /* a new discharge; from a charge that was not full nothing can be learned */
         memset(dr.s, 0, sizeof(dr.s));
@@ -211,7 +238,18 @@ void discharge_tick(void)
     }
     if (battery_is_charging())
     {
-        /* back on the charger before critical: the upper part of the curve */
+        /* back on the charger before critical: the upper part of the curve,
+           once it stays there (a moment on the station goes on) */
+        if (!charging_since)
+        {
+            charging_since = now;
+        }
+        dr.last_s = now; /* the time on the charger is not used */
+        if (now - charging_since < SHORT_CHARGE_MIN * 60)
+        {
+            return;
+        }
+        charging_since = 0;
         if (dis_learn_partial(&curve, dr.s, dr.n))
         {
             save();
@@ -219,6 +257,12 @@ void discharge_tick(void)
         }
         stop("charger");
         return;
+    }
+    if (charging_since)
+    {
+        ESP_LOGI(TAG, "Short charge (%lld min): discharge continues", (long long)((now - charging_since) / 60));
+        charging_since = 0;
+        dis_avg_reset(&dr.avg);
     }
     int64_t dt = now - dr.last_s;
     dr.last_s = now;
