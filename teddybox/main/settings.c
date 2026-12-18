@@ -104,15 +104,15 @@ int settings_save_ini(const char *path)
                      "# teddyCloud, cloud is off while cloud_host is empty\n"
                      "cloud_host = %s\n"
                      "cloud_port = %u\n"
-                     "# teddyCloud's web interface (HTTP) for the names of the tonies, 0 = do not ask\n"
+                     "# teddyCloud's web interface (HTTP) for the names of the figures, 0 = do not ask\n"
                      "tc_web_port = %u\n"
                      "ca_path = %s\n"
                      "%s"
                      "\n"
-                     "# Boxine cloud directly when teddyCloud is missing or down (box certificate could be blocked)\n"
+                     "# manufacturer cloud directly when teddyCloud is missing or down (box certificate could be blocked)\n"
                      "boxine_fallback = %d\n"
                      "boxine_host = %s\n"
-                     "# CA of the Boxine cloud; on a box patched for teddyCloud the original one\n"
+                     "# CA of the manufacturer cloud; on a box patched for teddyCloud the original one\n"
                      "# (teddyCloud: certs/client/ca.der) on the SD card\n"
                      "boxine_ca = %s\n"
                      "# original firmware user agent instead of toniebox-esp32-teddybox\n"
@@ -145,7 +145,7 @@ int settings_save_ini(const char *path)
                      "# learned charging time has passed (estimate, the battery cannot be measured there), 1 on, 0 off\n"
                      "charge_led = %u\n"
                      "# battery test (smart plug on the station, see README): when the station loses power the box\n"
-                     "# starts by itself and plays the tonie on it; 1 on, 0 off\n"
+                     "# starts by itself and plays the figure on it; 1 on, 0 off\n"
                      "battery_test = %u\n"
                      "# slap on the side for the next/previous chapter: 0 (off), 1 (firm) to 5 (light), 3 like the original\n"
                      "slap = %u\n"
@@ -154,28 +154,28 @@ int settings_save_ini(const char *path)
                      "tilt = %u\n"
                      "# memory lines in the serial log (diagnostics): 1 on, 0 off\n"
                      "mem_log = %u\n"
-                     "# nightly update of the tonies (new versions, unfinished downloads): hour 0-23, -1 off\n"
+                     "# nightly update of the figures (new versions, unfinished downloads): hour 0-23, -1 off\n"
                      "update_hour = %d\n"
                      "# nightly update on battery from this charge (10-100 %%), -1 = only on the charger\n"
                      "update_battery = %d\n"
                      "# local time (POSIX TZ), default Germany/Central Europe\n"
                      "timezone = %s\n"
-                     "# report placed tonies to teddyCloud like the original box; off: teddyCloud forwards them to the Boxine cloud\n"
-                     "# if its cloud access is on (\"Forward claim\"), and Home Assistant shows the tonie anyway\n"
+                     "# report placed figures to teddyCloud like the original box; off: teddyCloud forwards them to the manufacturer cloud\n"
+                     "# if its cloud access is on (\"Forward claim\"), and Home Assistant shows the figure anyway\n"
                      "claim = %u\n"
                      "# Opus decoder: celt (default, libopus CELT only, like the original firmware) or adf (ESP-ADF, also SILK/hybrid files)\n"
                      "decoder = %s\n"
                      "# CPU clock in MHz: 160 (default, about 34 %% of one core for decoding) or 240; decoder = adf always uses 240\n"
                      "cpu_mhz = %u\n"
-                     "# download speed while a tonie plays in KiB/s (playback needs about 12), 0 = unlimited (default, about 300; decoder = adf: max 96);\n"
+                     "# download speed while a figure plays in KiB/s (playback needs about 12), 0 = unlimited (default, about 300; decoder = adf: max 96);\n"
                      "# without playback (nightly update, idle box) always unlimited\n"
                      "download_playing = %u\n"
-                     "# read the next 32 KB of a tonie ahead (against SD card hangs), 0 only for diagnosis\n"
+                     "# read the next 32 KB of a figure ahead (against SD card hangs), 0 only for diagnosis\n"
                      "readahead = %u\n"
                      "# take over box settings changed in teddyCloud (max volume speaker/headphones, LED, slap): 1 on, 0 off\n"
                      "tc_box_settings = %u\n"
-                     "# send box events (tonie, playback, volume, ears, slap, tilt, charger) to teddyCloud like the original\n"
-                     "# firmware (RTNL; only to teddyCloud, never to Boxine): 1 on, 0 off\n"
+                     "# send box events (figure, playback, volume, ears, slap, tilt, charger) to teddyCloud like the original\n"
+                     "# firmware (RTNL; only to teddyCloud, never to the manufacturer): 1 on, 0 off\n"
                      "rtnl = %u\n",
                      s->cloud_host, s->cloud_port, s->tc_web_port, s->ca_path,
                      (s->cloud_host[0] && !s->cloud_enabled) ? "cloud_enabled = 0\n" : "",
@@ -190,8 +190,8 @@ int settings_save_ini(const char *path)
                      speaker_eq_name(s->speaker_eq), s->led_brightness, s->ears_poweroff ? 1 : 0, s->charge_led ? 1 : 0, s->battery_test ? 1 : 0,
                      s->slap_level, s->slap_reverse ? 1 : 0, s->tilt_level, s->mem_log ? 1 : 0, s->update_hour, s->update_battery, s->timezone, s->claim ? 1 : 0, s->decoder_celt ? "celt" : "adf", s->cpu_mhz, s->dl_playing_kib_s, s->readahead ? 1 : 0, s->tc_box_settings ? 1 : 0, s->rtnl ? 1 : 0) > 0;
     ok = fprintf(f,
-                 "# freshness check with teddyCloud (new tonie versions, box settings): every n minutes while\n"
-                 "# nothing plays and after a tonie was removed (at most every 15 minutes), 15-720\n"
+                 "# freshness check with teddyCloud (new figure versions, box settings): every n minutes while\n"
+                 "# nothing plays and after a figure was removed (at most every 15 minutes), 15-720\n"
                  "freshness_interval = %u\n",
                  s->freshness_min) > 0 &&
          ok;
@@ -684,7 +684,7 @@ void settings_load_ini(void)
     }
     if (settings.boxine_fallback || settings.user_agent_original)
     {
-        ESP_LOGW(TAG, "INI: Boxine fallback %s (%s, CA %s), original user agent %s",
+        ESP_LOGW(TAG, "INI: manufacturer-cloud fallback %s (%s, CA %s), original user agent %s",
                  settings.boxine_fallback ? "ON" : "off", settings.boxine_host, settings.boxine_ca,
                  settings.user_agent_original ? "ON" : "off");
     }

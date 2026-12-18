@@ -21,7 +21,7 @@ strings; that would need disassembly.
 | ota_2 | 0x5c0000 | 2176K | `toniebox-esp32-eu` v5.235.0 (identical to ota_1) |
 | coredump | 0x7e0000 | 128K | empty: the original never crashed on this box |
 
-The bootloader is Boxine's own (IDF 5.0.1); settings of our bootloader build
+The bootloader is the manufacturer's own (IDF 5.0.1); settings of our bootloader build
 have no effect.
 
 ## NVS (namespaces and keys)
@@ -42,7 +42,7 @@ erased entries); TeddyBox avoids NVS writes.
 
 ## The production firmware (`toniebox-esp32-pd`, ota_0)
 
-Factory firmware: registers the box and writes tonies (`/v1/pd/register`,
+Factory firmware: registers the box and writes figures (`/v1/pd/register`,
 `/v1/pd/tagging`, `/v1/pd/tagging/secret`, `/v1/pd/content/`,
 `/v1/pd/pass`, `/v1/certificate`, host `fcs.tbs.toys`), hardware test mode
 (`HWTEST`, `MSG_TEST_MODE`), uses `ISO15693_WriteSingleBlock`. Not useful
@@ -68,7 +68,7 @@ Source files named in the binary:
   own task, decoupled from decoding by double buffers.
 - audio: `CO3100.c` (DAC3100), `pcm_handler.c`, `sfx.c`, and a bundled
   libopus with **only the CELT part** (`celt/*.c` + `src/opus_decoder.c`, no
-  SILK): tonie files are CELT only.
+  SILK): the figures' audio files are CELT only.
 - sensors: `mems.c` with **`LIS3DH.c` and `MMA8451.c`**: there are box
   variants with an MMA8451 accelerometer (TeddyBox supports LIS3DH only).
 - NFC: `trf7962a.c`, `iso15693.c`, `nxp_icode_slix.c`
@@ -83,13 +83,13 @@ Source files named in the binary:
 hosts `prod.de.tbs.toys`, `rtnl.bxcl.de` (RTNL live log). teddyCloud
 implements all of them (`handleCloudClaim`, `handleCloudLog`, RTNL decoding).
 
-`/v1/claim/<ruid>` is sent when a tonie is placed; teddyCloud marks the tonie
+`/v1/claim/<ruid>` is sent when a figure is placed; teddyCloud marks the figure
 "claimed" and keeps its cloud auth. TeddyBox did not send it before.
 
 ## SD card layout of the original
 
 - `content/<dir>/<file>.tmp`: downloads go to a `.tmp` file that is renamed
-  when complete, so a partial download never looks like a tonie
+  when complete, so a partial download never looks like a figure
 - `trashcan/`: removed content
 - `badblock`: list of bad SD blocks
 - `update/sfx.bin`: system sounds update from the SD card
@@ -102,8 +102,8 @@ implements all of them (`handleCloudClaim`, `handleCloudLog`, RTNL decoding).
 - certificates from the assets
 - `.tmp` downloads (since this analysis)
 - `/v1/claim` implemented but off by default (`claim = 1`): teddyCloud
-  forwards claims to the Boxine cloud when its cloud access is on, which
-  would report every placed tonie; Home Assistant shows the tonie anyway
+  forwards claims to the manufacturer cloud when its cloud access is on, which
+  would report every placed figure; Home Assistant shows the figure anyway
 - SD read-ahead in an own task (`main/readahead.c`, 8 blocks), after SD hangs right after a long download interrupted the sound (2026-11)
 - CELT-only decoder (`decoder = celt`, default since 2026-11 after a listening test on the box; ESP-ADF stays as `decoder = adf` fallback). With CELT the box runs at 160 MHz by default (33.8 % of one core while downloading); ADF forces 240 MHz
 

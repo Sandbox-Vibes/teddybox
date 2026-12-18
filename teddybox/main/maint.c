@@ -765,7 +765,7 @@ void maint_run(void)
     }
     else if (!failed)
     {
-        finish(no_token ? L("%d tonie(s) updated, %d without token", "%d Tonie(s) aktualisiert, %d ohne Token") : L("%d tonie(s) updated", "%d Tonie(s) aktualisiert"), done, no_token);
+        finish(no_token ? L("%d figure(s) updated, %d without token", "%d Figur(en) aktualisiert, %d ohne Token") : L("%d figure(s) updated", "%d Figur(en) aktualisiert"), done, no_token);
     }
     else
     {

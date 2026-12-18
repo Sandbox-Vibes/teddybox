@@ -31,9 +31,9 @@ Notes:
 | ID | Steps | Pass |
 |---|---|---|
 | S1 | Install the build (setup page, System, Firmware) | box restarts into the new version, setup page shows it, no crash log entry |
-| S2 | Place 3 different tonies one after the other | each plays within 3 s |
+| S2 | Place 3 different figures one after the other | each plays within 3 s |
 | S3 | Ears: volume up/down, skip chapter | works, no stutter |
-| S4 | Leave it idle until it powers off, wake it with an ear | powers off after `idle_timeout`, starts again, the tonie continues |
+| S4 | Leave it idle until it powers off, wake it with an ear | powers off after `idle_timeout`, starts again, the figure continues |
 | S5 | Home Assistant | entities update, one command (volume) works |
 | S6 | Setup page, System | crash log empty, free heap in the usual range |
 
@@ -42,16 +42,16 @@ Notes:
 | ID | Area | Steps | Pass |
 |---|---|---|---|
 | T01 | Install | Fresh install with the web flasher on a box with the original firmware (backup first) | first start confirms the firmware, original firmware still bootable |
-| T02 | Original firmware | Switch to the original firmware (setup page / Home Assistant) and back (boot slot chooser in the flasher) | both start, tonies and settings unchanged |
+| T02 | Original firmware | Switch to the original firmware (setup page / Home Assistant) and back (boot slot chooser in the flasher) | both start, figures and settings unchanged |
 | T03 | Update | Update from the previous stable to the candidate over the setup page | new version runs and is confirmed; settings kept |
 | T04 | Interrupted update | Switch the WiFi off (or the router) during the download of an update | the box keeps running the old version, no broken slot |
-| T05 | NFC | All available tonies (ideally 20 different, incl. custom tags), together at least 60 placements, each tonie at least 3 times; then one tonie 50 times; once a second tag next to the tonie. With fewer than 20 tonies the report says how many | no missed or wrong read |
-| T06 | Playback | Long tonie: skip forward/back, pause by removing, put back; headphones in/out | position kept, volume limits correct, no stutter |
-| T07 | Download | New tonie from teddyCloud; interrupt the download (remove tonie / WiFi off), resume | complete file, plays, checksum ok |
-| T08 | Sleep | 20 sleep/wake cycles (idle power off, ears to wake), at least 5 with a tonie on it | every wake works, no restart loops |
+| T05 | NFC | All available figures (ideally 20 different, incl. custom tags), together at least 60 placements, each figure at least 3 times; then one figure 50 times; once a second tag next to the figure. With fewer than 20 figures the report says how many | no missed or wrong read |
+| T06 | Playback | Long figure: skip forward/back, pause by removing, put back; headphones in/out | position kept, volume limits correct, no stutter |
+| T07 | Download | New figure from teddyCloud; interrupt the download (remove figure / WiFi off), resume | complete file, plays, checksum ok |
+| T08 | Sleep | 20 sleep/wake cycles (idle power off, ears to wake), at least 5 with a figure on it | every wake works, no restart loops |
 | T09 | Charging | Switched off on the station for a full charge; Home Assistant "Charging" | charges, LED as documented, state correct |
 | T10 | Battery | Run until low battery and shutdown (or use a run from the battery test) | warning once, clean shutdown at critical, starts again after charging |
-| T11 | WiFi | Restart the router while the box is on; take the box out of range for 5 min | reconnects by itself; offline LED; SD tonies keep playing |
+| T11 | WiFi | Restart the router while the box is on; take the box out of range for 5 min | reconnects by itself; offline LED; SD figures keep playing |
 | T12 | Home Assistant | Restart Home Assistant / the MQTT broker | entities come back, commands work |
 | T13 | Setup page | Change and save settings in every tab; restart the box | values kept, `teddybox.ini` valid |
 | T14 | Crash log | After all tests | `tb_crash.txt` empty (or every entry explained in an issue) |

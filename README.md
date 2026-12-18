@@ -2,9 +2,12 @@
 
 Custom firmware for the ESP32-S3 based Toniebox, for use with
 [teddyCloud](https://github.com/toniebox-reverse-engineering/teddycloud).
-It runs in the OTA slots next to the original Boxine firmware (`toniebox-esp32-eu`),
+It runs in the OTA slots next to the original firmware (`toniebox-esp32-eu`),
 which is never touched and can be booted again at any time: box upside down,
 hold both ears for 20 seconds, let go (or a button on the setup page).
+
+In this README a *figure* is one of the NFC figures (or other NFC tags) that
+are placed on the box to play their audio content.
 
 Built with ESP-IDF 5.5 and ESP-ADF 2.8. Tested on one box (ESP32-S3, 8 MB
 flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
@@ -13,7 +16,7 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 > **Unofficial project.** TeddyBox is not affiliated with, endorsed or
 > supported by tonies GmbH (formerly Boxine GmbH). See "Disclaimer" below.
 
-## Which Toniebox do I have?
+## Which box do I have?
 
 TeddyBox runs **only on the ESP32 based Toniebox** (the fourth generation,
 ESP32-S3). The older boxes use a Texas Instruments chip and can not run it.
@@ -28,7 +31,7 @@ Check before you buy or open a box:
    - **No MAC printed** → most likely an old CC3200 box (the first boxes
      had none).
 2. **Packaging / place of production:** boxes made in China (from about
-   2024) are likely ESP32 based. Only a hint: tonies still builds boxes with
+   2024) are likely ESP32 based. Only a hint: the manufacturer still builds boxes with
    the older chips and reuses older boards, so a new box can have an old chip.
 
 | Chip | Generation | Firmware options |
@@ -38,14 +41,14 @@ Check before you buy or open a box:
 | CC3200 (TI) | v1/v2 | [HackieboxNG bootloader](https://tonies-wiki.revvox.de/docs/custom-firmware/cc3200/hackieboxng-bl/) and the [Hackiebox custom firmware](https://tonies-wiki.revvox.de/docs/custom-firmware/cc3200/hackiebox-cfw) (proof of concept), or the original firmware with teddyCloud |
 
 teddyCloud itself works with all three; see the
-[Toniebox hacking wiki](https://tonies-wiki.revvox.de/docs/faq/) for how to
+[community wiki](https://tonies-wiki.revvox.de/docs/faq/) for how to
 identify a box and the setup guides for each chip.
 
 > [!WARNING]
 > **Back up the whole flash before the first install** (`esptool.py read_flash
 > 0x0 0x800000 backup.bin`, or step 2 of the browser installer, see "Install").
 > It holds the box's own certificate and key (`client.der`, `private.der`),
-> which exist nowhere else: without them neither teddyCloud nor the Tonies
+> which exist nowhere else: without them neither teddyCloud nor the manufacturer
 > cloud accept the box. Keep it safe and never share it, it contains the
 > private key.
 
@@ -61,52 +64,52 @@ issues (templates "Idea", "Test report").
 
 | | Original firmware (`toniebox-esp32-eu` v5.235) | TeddyBox |
 |---|---|---|
-| Content source | Boxine cloud, or teddyCloud with a patched CA | teddyCloud only; Boxine cloud as optional fallback (`boxine_fallback`, off) |
-| Talks to Boxine | yes: content, time, claim, log upload (`/v1/log`), firmware checks (`/v1/ota`), live log (`rtnl.bxcl.de`) | no (teddyCloud may, if its own cloud access is on) |
+| Content source | manufacturer cloud, or teddyCloud with a patched CA | teddyCloud only; manufacturer cloud as optional fallback (`boxine_fallback`, off) |
+| Talks to the manufacturer | yes: content, time, claim, log upload (`/v1/log`), firmware checks (`/v1/ota`), live log (`rtnl.bxcl.de`) | no (teddyCloud may, if its own cloud access is on) |
 | Telemetry, logs to the cloud | yes | none |
-| New tonie, never played before | loaded from the Boxine cloud | loaded through teddyCloud, which needs cloud access for it; a hint sound if that fails |
-| Tonie placed is reported (claim) | always | off by default (`claim = 1`) |
+| New figure, never played before | loaded from the manufacturer cloud | loaded through teddyCloud, which needs cloud access for it; a hint sound if that fails |
+| Figure placed is reported (claim) | always | off by default (`claim = 1`) |
 | Freshness check (new episodes, changed content) | yes | yes, same protocol |
 | Downloads | to `.tmp`, renamed when complete | the same; plus SHA-1 check of every file against its header, damaged files are downloaded again |
 | Nightly content update | — | optional, at a set hour, on the charger or from 30 % battery (adjustable) |
 | Opus decoder | libopus, CELT only | the same (libopus 1.5.2, CELT only, fixed point), ESP-ADF as fallback |
 | SD card hangs during playback | own SD task with double buffers | own read-ahead task, 32 KB (about 2.7 s) |
-| Setup | Tonies app, hotspot `Toniebox-XXXX` | own setup page, hotspot `TeddyBox-XXXX` (big ear while switching on); WiFi of the original is used as is |
-| Settings | Tonies app / cloud | setup page, `teddybox.ini` on the SD card, Home Assistant; max volume (speaker/headphones), LED and slap also from teddyCloud |
-| Live events (RTNL: tonie, playback, volume, ears, slap, tilt, charger) | to Boxine (`rtnl.bxcl.de`), or to teddyCloud with a patched CA | to teddyCloud only (`rtnl`, on) |
-| Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, tonie, chapters, progress, volume, battery, settings, diagnostics, buttons |
+| Setup | manufacturer's app, hotspot `Toniebox-XXXX` | own setup page, hotspot `TeddyBox-XXXX` (big ear while switching on); WiFi of the original is used as is |
+| Settings | manufacturer's app / cloud | setup page, `teddybox.ini` on the SD card, Home Assistant; max volume (speaker/headphones), LED and slap also from teddyCloud |
+| Live events (RTNL: figure, playback, volume, ears, slap, tilt, charger) | to the manufacturer (`rtnl.bxcl.de`), or to teddyCloud with a patched CA | to teddyCloud only (`rtnl`, on) |
+| Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
 | Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent) |
 | System sounds | yes | the same sounds, read from the box's assets |
-| Firmware updates | from Boxine, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
+| Firmware updates | from the manufacturer, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
 | Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant; back to TeddyBox: boot slot switch in the plugin's installer |
-| Remote control | Tonies app | Home Assistant, or the teddyCloud plugin (no Home Assistant needed) |
+| Remote control | manufacturer's app | Home Assistant, or the teddyCloud plugin (no Home Assistant needed) |
 | Gestures | ears, slap, tilt; upside down both ears 10 s: restart | the same, plus as Hackiebox CFW: both ears briefly = off, upside-down slap = start over; see "Gestures" |
-| Sleep timer | — (Toniebox 2 / app only) | small ear held 2 s (30 min) or Home Assistant; quieter at the end, then off |
+| Sleep timer | — (the newer box generation / app only) | small ear held 2 s (30 min) or Home Assistant; quieter at the end, then off |
 | Certificate / flash backup | — | on the setup page (needs a press on the box) |
-| Own content without a server | — | TAF upload or audio files converted in the browser, per tonie on the setup page, protected from updates |
-| Tonie names | in the app | from teddyCloud or own names: setup page and Home Assistant |
-| Crash diagnostics | crash logs to Boxine | `tb_crash.txt` on the SD card, shown on the setup page; task watchdog |
-| Tags | tonies (ICODE SLIX/SLIX2 with privacy mode) | the same, plus ISO 15693 tags without privacy mode (self-made tonies) |
+| Own content without a server | — | TAF upload or audio files converted in the browser, per figure on the setup page, protected from updates |
+| Figure names | in the app | from teddyCloud or own names: setup page and Home Assistant |
+| Crash diagnostics | crash logs to the manufacturer | `tb_crash.txt` on the SD card, shown on the setup page; task watchdog |
+| Tags | figures (ICODE SLIX/SLIX2 with privacy mode) | the same, plus ISO 15693 tags without privacy mode (self-made figures) |
 | MMA8451 accelerometer (some boxes) | yes | no, LIS3DH only (detected and named; no tilt/slap, ear gestures work upright, updates not rolled back for it) |
-| Tonies app pairing | yes | no |
+| manufacturer's app pairing | yes | no |
 
 ## What works
 
-- Playback of tonie content (TAF files) from the SD card, seeking, chapters
-- NFC (TRF7962A): tonies (NXP ICODE SLIX/SLIX2, privacy mode unlocked with
-  the tonie passwords) and other ISO 15693 tags without privacy mode
-  (self-made tonies; content by UID from teddyCloud or uploaded). NFC
+- Playback of the figures' audio content (TAF files) from the SD card, seeking, chapters
+- NFC (TRF7962A): figures (NXP ICODE SLIX/SLIX2, privacy mode unlocked with
+  the figures' privacy passwords) and other ISO 15693 tags without privacy mode
+  (self-made figures; content by UID from teddyCloud or uploaded). NFC
   stickers and cards after ISO 14443 (NTAG, MIFARE) cannot be read by the
   chip.
-- Two tags at once (a second tonie next to the playing one, a tag lying next
-  to the box; their answers collide): the playing tonie keeps playing. A tag
+- Two tags at once (a second figure next to the playing one, a tag lying next
+  to the box; their answers collide): the playing figure keeps playing. A tag
   that was there together with it starts only after it was taken off once,
-  so a tag lying next to the box never starts by itself; a tonie swapped for
+  so a tag lying next to the box never starts by itself; a figure swapped for
   another one starts right away as before (`tests/host/nfc_sim`, `sim2`).
 - Ears for volume, headphone detection, LEDs, accelerometer (slap and tilt
   for chapters)
-- **WiFi from the original firmware**: networks stored by the Tonies app
+- **WiFi from the original firmware**: networks stored by the manufacturer's app
   (NVS `TB_WIFI`, `SSID0..6`/`PW0..6`) are used directly, newest first.
   WPS push button as fallback, credentials are stored in the same format.
 - **System sounds from the box itself**: `fw/sfx.bin` of the assets partition
@@ -124,7 +127,7 @@ issues (templates "Idea", "Test report").
   - **critical** below `BAT_CRITICAL` (3.60 V) for 30 s: announcement, then
     the box switches off
   - never while on the charger. The confirmation times keep the short dip
-    when a tonie starts (amplifier, WiFi, download; ~100 mV for half a
+    when a figure starts (amplifier, WiFi, download; ~100 mV for half a
     minute) from counting as low
 - **Charging light while switched off** (`charge_led`, setup page Box →
   "Ladeanzeige", **off by default, still being tested**): on the charging
@@ -188,7 +191,7 @@ reaches the critical level.
 
 Four tabs:
 
-![Setup page: tabs Connection, Box, Tonies and System](docs/images/setup-light.png)
+![Setup page: tabs Connection, Box, Figures and System](docs/images/setup-light.png)
 
 <details><summary>Dark mode (follows the phone or PC setting)</summary>
 
@@ -199,12 +202,12 @@ Four tabs:
 - **Verbindung**: WiFi (with network scan); teddyCloud (address, port, web
   port, CA upload as DER or PEM, connection check, and the switches for the
   plugin's remote control, taking over teddyCloud's box settings, reporting
-  placed tonies, RTNL events); Home Assistant (MQTT, topic and discovery
-  prefix folded away); Tonies cloud (Boxine) fallback and user agent, folded
+  placed figures, RTNL events); Home Assistant (MQTT, topic and discovery
+  prefix folded away); manufacturer cloud fallback and user agent, folded
   away
 - **Box**: volume (max. speaker and headphones, volume at the first start,
   lowest step), sound, LED and gestures, power off time, languages
-- **Tonies**: the tonie files on the SD card; "Tonie bespielen" takes a TAF
+- **Figures**: the content files of the figures on the SD card; "Figur bespielen" takes a TAF
   file (uploaded as it is) or audio files (converted in the browser, one
   chapter each), see below; updates (nightly update, battery, freshness
   check, time zone, download speed while playing)
@@ -239,14 +242,14 @@ Saving (tabs Connection and Box) writes `teddybox.ini`, stores the WiFi in
 the original firmware's format and restarts. Unused for 15 minutes, the box
 switches off. Cloud, MQTT and NFC do not run in setup mode.
 
-### Tonies (setup page)
+### Figures (setup page)
 
-Lists every tonie on the SD card with its state (complete, incomplete
+Lists every figure on the SD card with its state (complete, incomplete
 download, damaged, new version waiting, stream), size, chapters and audio
 id, and whether the file came from teddyCloud or was uploaded. For each:
 
 - **Upload file** / **Replace file**: a finished TAF file (from teddyCloud, TonieToolbox,
-  teddy …) for this tonie. The box checks the header, that the length fits
+  teddy …) for this figure. The box checks the header, that the length fits
   and the SHA-1 of the audio data before it replaces anything; a damaged or
   incomplete file is refused and the old one stays.
 - **Protect from teddyCloud / Remove protection**: a protected file
@@ -255,34 +258,34 @@ id, and whether the file came from teddyCloud or was uploaded. For each:
   never replaces it.
 - **Delete**: the file and its leftovers (`.tmp`, `.old`, `.bad`).
 - **Give a name / Rename**: an own name shown instead of the UID (named
-  tonies first, sorted by name). Kept in `tb_alias.txt` on the SD card
+  figures first, sorted by name). Kept in `tb_alias.txt` on the SD card
   (`UID=name` per line), also after deleting the file. Without an own name
   the name from teddyCloud is shown (badge "Name from teddyCloud").
 
 Names from teddyCloud: while teddyCloud is the backend in use, the box asks
 its web interface (`http://<cloud_host>:<tc_web_port>/api/getTagInfo`,
 plain HTTP, port 80 by default, field "Web port" on the setup page) for
-series and episode of each tonie from teddyCloud's `tonies.json` (or
-`tonies.custom.json`): the tonie on the box first, then the others on the
-card one every 2 s, each once per start (while a tonie downloads and
+series and episode of each figure from teddyCloud's `tonies.json` (or
+`tonies.custom.json`): the figure on the box first, then the others on the
+card one every 2 s, each once per start (while a figure downloads and
 plays, memory is too short for the request: the box then asks again 30 s
 later). They are kept in `tb_names.txt`
-and also go to Home Assistant as "Tonie name". If teddyCloud's web
+and also go to Home Assistant as "Figure name". If teddyCloud's web
 interface needs a login, no names are fetched (log line once). Only the
 default content folder of teddyCloud is asked (no per-box overlay). QEMU
 test `tests/qemu/mkqnames.sh run`.
 
-A tonie that is not on the card yet: pick it from "recently placed" (the
-last 8 tags placed on the box, kept in NVS) or type its UID. A large tonie
+A figure that is not on the card yet: pick it from "recently placed" (the
+last 8 tags placed on the box, kept in NVS) or type its UID. A large figure
 can take a few minutes over the hotspot. QEMU test
 `tests/qemu/mkqtonies.sh run`.
 
-**Audio files to a tonie**: the same field as for a TAF file ("Tonie
+**Audio files to a figure**: the same field as for a TAF file ("Figur
 bespielen", one field for both). A single `.taf` is uploaded as it is;
 otherwise choose MP3, M4A, WAV, OGG, Opus, FLAC … (whatever the browser can
 decode), each file becomes a chapter (sorted by name, order can be
 changed). A TAF together with audio files is refused (a TAF already is a
-whole tonie). Browser test `tests/web/tonie_upload.py`. The conversion runs in
+whole figure). Browser test `tests/web/tonie_upload.py`. The conversion runs in
 the browser, the box only gets the finished TAF through the normal upload
 (checked and protected like any upload). Works in hotspot mode too, no
 internet needed:
@@ -292,7 +295,7 @@ internet needed:
   (`main/www/opusenc.js` from [opus-recorder](https://github.com/chris-rudmin/opus-recorder)
   8.0.5, MIT; libopus 1.3.1, BSD). WebCodecs or `crypto.subtle` would need
   HTTPS, the setup page is plain HTTP; SHA-1 is computed in the worker.
-- Opus like original tonies: CELT only (the box decodes nothing else),
+- Opus like original figures: CELT only (the box decodes nothing else),
   60 ms frames, 48 kHz stereo, 96 kbit/s VBR.
 - TAF layout: 4 KB protobuf header (SHA-1, length, audio id = current time,
   chapter pages), OpusHead and OpusTags filling the first 4 KB of the
@@ -334,8 +337,8 @@ with teddyCloud if the box is patched, as teddyCloud's ESP32 patch does it.
 The System tab can do that on the box:
 
 - teddyCloud's CA (the one in `ca_path`) replaces `/spiflash/cert/ca.der`;
-  the original Boxine CA is saved first as `/sdcard/teddybox/boxine-ca.der`
-  (also used by the Boxine fallback from then on). Nothing is copied if the
+  the original CA is saved first as `/sdcard/teddybox/boxine-ca.der`
+  (also used by the manufacturer-cloud fallback from then on). Nothing is copied if the
   CA in flash already is teddyCloud's.
 - In the original app, `prod.de.tbs.toys` and `rtnl.bxcl.de` are replaced by
   the address entered (zero padded). Up to 12 characters both are replaced;
@@ -346,7 +349,7 @@ The System tab can do that on the box:
 - The image checksum and SHA-256 are computed anew and the image is
   verified. Every changed position is stored in NVS; "Undo" writes the
   original names back (byte for byte the image from before, also after an
-  interrupted run) and the Boxine CA back into flash. If TeddyBox took its
+  interrupted run) and the original CA back into flash. If TeddyBox took its
   teddyCloud CA from flash, it is moved to `/sdcard/teddybox/ca.der` first.
 - Released like the backup (small ear). Back up the flash image first: a
   power loss while a sector is rewritten can leave the original firmware
@@ -363,11 +366,11 @@ Written by the setup page; all keys are optional.
 | Key | Default | |
 |---|---|---|
 | `cloud_host`, `cloud_port` | empty, 443 | teddyCloud; the cloud stays off while `cloud_host` is empty |
-| `tc_web_port` | 80 | teddyCloud's web interface (plain HTTP) for the tonie names, 0 = do not ask |
+| `tc_web_port` | 80 | teddyCloud's web interface (plain HTTP) for the figure names, 0 = do not ask |
 | `ca_path` | `/spiflash/cert/ca.der` | CA of teddyCloud (`certs/server/ca.der`); the CA in flash only works if it was replaced by the teddyCloud patch, otherwise put it on the SD card |
 | `cloud_enabled` | on with a host | `0` forces the cloud off |
 | `boxine_fallback`, `boxine_host` | 0, `prod.de.tbs.toys` | see below |
-| `boxine_ca` | `/spiflash/cert/ca.der` | CA of the Boxine cloud for the fallback; on a box patched for teddyCloud the original one on the SD card, see below |
+| `boxine_ca` | `/spiflash/cert/ca.der` | CA of the manufacturer cloud for the fallback; on a box patched for teddyCloud the original one on the SD card, see below |
 | `user_agent_original` | 0 | see below |
 | `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass` | empty, 1883 | Home Assistant; off while `mqtt_host` is empty |
 | `mqtt_topic`, `ha_discovery_prefix` | `teddybox/<mac>`, `homeassistant` | |
@@ -375,7 +378,7 @@ Written by the setup page; all keys are optional.
 | `volume_max`, `volume_default` | 100, 50 | percent |
 | `volume_max_hdp` | 100 | percent, with headphones plugged in |
 | `volume_min_db` | -20 | lowest volume step in dB (speaker and headphones): -20 as the original, down to -40 (lower is taken as -40), -64 = lowest step silent, the others as the original; the steps up to the middle one (50 %) are spread evenly down to it, the upper ones stay. Setup page: Box, "Lowest step" |
-| `tc_box_settings` | 1 | take over the Toniebox settings changed in teddyCloud (max. volume, LED, slap, as for the original firmware), see below; independent of the TeddyBox plugin |
+| `tc_box_settings` | 1 | take over the box settings changed in teddyCloud (max. volume, LED, slap, as for the original firmware), see below; independent of the TeddyBox plugin |
 | `tc_remote` | 1 | remote control through the teddyCloud plugin: status, commands, crash log (needs `tc_web_port`), see "teddyCloud plugin" |
 | `tc_log`, `tc_firmware` | 0, 0 | reserved: whole log to teddyCloud, firmware updates from teddyCloud (not implemented yet) |
 | `idle_timeout` | 60 | seconds until power off |
@@ -387,10 +390,10 @@ Written by the setup page; all keys are optional.
 | `update_battery` | 30 | nightly update without the charger from this battery charge (10–100 %), -1 only on the charger |
 | `freshness_interval` | 60 | minutes between freshness checks (15-720), see below |
 | `timezone` | `CET-1CEST,M3.5.0,M10.5.0/3` | POSIX TZ |
-| `claim` | 0 | report placed tonies to teddyCloud |
+| `claim` | 0 | report placed figures to teddyCloud |
 | `decoder` | `celt` | `celt` or `adf` |
 | `cpu_mhz` | 160 | 160 or 240 (`decoder = adf` always uses 240) |
-| `download_playing` | 0 | KiB/s while a tonie plays, 0 = unlimited |
+| `download_playing` | 0 | KiB/s while a figure plays, 0 = unlimited |
 | `readahead` | 1 | 0 only for diagnosis |
 | `ears_poweroff` | 1 | both ears pressed briefly switch the box off |
 | `text_language` | en | language of texts from the box: Home Assistant entity names and values, nightly update result, error messages on the setup page; `en` or `de` (setup page: Box tab) |
@@ -398,21 +401,21 @@ Written by the setup page; all keys are optional.
 | `mem_log` | 1 | memory lines in the serial log |
 
 The cloud is off by default on purpose: the box certificate would otherwise
-be used against the Boxine cloud by a non-original firmware.
+be used against the manufacturer cloud by a non-original firmware.
 
-### Optional: Boxine fallback and original user agent
+### Optional: manufacturer-cloud fallback and original user agent
 
 Both are off by default and can be switched on in the setup page
 ("Advanced") or in `teddybox.ini`.
 
-- With `boxine_fallback`, the box tries teddyCloud first and uses the Boxine
-  cloud only if teddyCloud does not answer; every 5 minutes it checks whether
-  teddyCloud is back. Without `cloud_host` the Boxine cloud is the only
-  backend. Boxine connections send SNI and verify the server name, like the
+- With `boxine_fallback`, the box tries teddyCloud first and uses the manufacturer cloud
+  only if teddyCloud does not answer; every 5 minutes it checks whether
+  teddyCloud is back. Without `cloud_host` the manufacturer cloud is the only
+  backend. Connections to the manufacturer cloud send SNI and verify the server name, like the
   original firmware.
 - The CA for these connections is `boxine_ca`, by default
   `/spiflash/cert/ca.der` in the assets partition. That file is the original
-  Boxine CA only on a box that was not patched for teddyCloud; the patch
+  original CA only on a box that was not patched for teddyCloud; the patch
   replaces it with teddyCloud's.
   - Box not patched: when the fallback is switched on (setup page or
     `teddybox.ini`, checked at every start), the box copies the CA from flash
@@ -424,24 +427,24 @@ Both are off by default and can be switched on in the setup page
   - If the configured CA is teddyCloud's ("TeddyCloud Root CA", or the same
     file as for teddyCloud), the box logs an error at start and leaves the
     fallback off.
-- The Boxine fallback has only been tested against a local server, never
-  against the real Boxine cloud.
-- Behind the Boxine cloud the box has no tonie names, no box settings from
+- The manufacturer-cloud fallback has only been tested against a local server, never
+  against the real manufacturer cloud.
+- Behind the manufacturer cloud the box has no figure names, no box settings from
   teddyCloud, no RTNL events and no claim; content goes to the SD card only,
   not into teddyCloud's library.
-- Tags that are not original tonies are never asked for at Boxine, by the
+- Tags that are not original figures are never asked for at the manufacturer, by the
   same rules as teddyCloud (`cloud.markCustomTagByUid` / `ByPass`): the UID
   does not start with `E0:04:03`, or the token read from the tag is all
-  zeros. Such a tag gets no download from Boxine (error sound, as for an
-  unknown tonie), and the freshness check sent to Boxine leaves it out
-  (also tonies without a token saved on the SD card).
-- teddyCloud passes the box's user agent on to Boxine. Without
+  zeros. Such a tag gets no download from the manufacturer (error sound, as for an
+  unknown figure), and the freshness check sent to the manufacturer leaves it out
+  (also figures without a token saved on the SD card).
+- teddyCloud passes the box's user agent on to the manufacturer. Without
   `user_agent_original`, Boxine therefore sees `toniebox-esp32-teddybox/...`
   whenever teddyCloud fetches content for TeddyBox.
 - The user agent is not the only difference: TLS handshake (mbedTLS 3.6 from
   IDF 5.5 instead of the original's IDF 5.0, TLS 1.2 only) and behaviour (no
-  log upload, no firmware checks) differ as well. If Boxine blocks the box
-  certificate, the Boxine cloud stops working for the original firmware and
+  log upload, no firmware checks) differ as well. If the manufacturer blocks the box
+  certificate, the manufacturer cloud stops working for the original firmware and
   teddyCloud too.
 
 ## teddyCloud
@@ -456,30 +459,30 @@ for resuming. teddyCloud identifies it as an ESP32 box by the user agent
 - the box certificates known to teddyCloud (`certs/client/<mac>/`), as for
   the original firmware
 
-A tonie that teddyCloud does not have yet can only be loaded if teddyCloud
-may fetch it from the Boxine cloud (`cloud.enabled` and content v2 in
+A figure that teddyCloud does not have yet can only be loaded if teddyCloud
+may fetch it from the manufacturer cloud (`cloud.enabled` and content v2 in
 teddyCloud). Otherwise teddyCloud closes the connection without an answer;
 the box logs that and plays the original's network error sound. Placing the
-tonie again loads it once teddyCloud has it.
+figure again loads it once teddyCloud has it.
 
 ### Freshness check
 
 After boot (as soon as teddyCloud is reachable), every hour
-(`freshness_interval`, 15 to 720 minutes) and after a tonie was removed (at
+(`freshness_interval`, 15 to 720 minutes) and after a figure was removed (at
 most every 15 minutes), always only while nothing plays, the box
-sends UID and `audio_id` of every tonie on the SD card to
-`POST /v1/freshness-check`. teddyCloud answers with the tonies that have new
-content: a newer version in its library, a newer version in the Boxine
-cloud (if cloud access is enabled in teddyCloud) or live content. Those
-files are renamed to `<file>.old`; the next time the tonie is placed (or in
+sends UID and `audio_id` of every figure on the SD card to
+`POST /v1/freshness-check`. teddyCloud answers with the figures that have new
+content: a newer version in its library, a newer version in the manufacturer cloud
+(if cloud access is enabled in teddyCloud) or live content. Those
+files are renamed to `<file>.old`; the next time the figure is placed (or in
 the nightly update) the new version is downloaded. If that fails, the `.old`
 version is played instead. `.old` files are removed once the new version is
-complete. A tonie that is playing during the check is handled next time.
-Up to 128 tonies per check.
+complete. A figure that is playing during the check is handled next time.
+Up to 128 figures per check.
 
 The answer also carries the box settings from teddyCloud (*Settings →
-Toniebox*, per box in the overlay; with "override cloud" off the values from
-the Tonie app). TeddyBox takes over the ones that **changed there** since
+box*, per box in the overlay; with "override cloud" off the values from
+the manufacturer's app). TeddyBox takes over the ones that **changed there** since
 the last check, so a setting changed on the box itself (setup page, INI,
 Home Assistant) stays until it is changed in teddyCloud again. The first
 check after the update only stores the values. `tc_box_settings = 0` ignores
@@ -495,15 +498,15 @@ them.
 Log: `TCSET: Applying <n> box setting(s) changed in teddyCloud`. QEMU test
 `tests/qemu/mkqtcset.sh run`.
 
-### Claim (tonie placed)
+### Claim (figure placed)
 
-Like the original box, TeddyBox can report a placed tonie to teddyCloud with
-`GET /v1/claim/<rUID>` and the tonie's token (5 s after placing). teddyCloud
-shows it as the box's last tonie and marks it as claimed. It is never sent
-to the Boxine fallback; but teddyCloud itself forwards claims to the Boxine
-cloud if its cloud access and "Forward claim" are enabled, so every placed
-tonie would reach Boxine. Therefore it is off by default; `claim = 1` turns
-it on. Home Assistant shows the current tonie anyway.
+Like the original box, TeddyBox can report a placed figure to teddyCloud with
+`GET /v1/claim/<rUID>` and the figure's token (5 s after placing). teddyCloud
+shows it as the box's last figure and marks it as claimed. It is never sent
+to the manufacturer-cloud fallback; but teddyCloud itself forwards claims to the manufacturer cloud
+if its cloud access and "Forward claim" are enabled, so every placed
+figure would reach the manufacturer. Therefore it is off by default; `claim = 1` turns
+it on. Home Assistant shows the current figure anyway.
 
 ### Live events (RTNL)
 
@@ -511,15 +514,15 @@ Like the original firmware, TeddyBox sends box events over RTNL (4 byte
 length + protobuf `TonieRtnlRPC`, on teddyCloud's API port with the box
 certificate). teddyCloud shows them live in its web interface and passes
 them to its own MQTT / Home Assistant integration; it does not forward them
-to Boxine. Sent: tonie placed and removed, audio id, playback starting /
+to the manufacturer. Sent: figure placed and removed, audio id, playback starting /
 started / stopped, volume (level and dB as the original), ears, slap
 (knock), tilt chapter, charger on/off, and the firmware version
 (`TeddyBox <version>`) after connecting. Only while teddyCloud is the
-backend in use, never to the Boxine fallback; events while it is not
+backend in use, never to the manufacturer-cloud fallback; events while it is not
 reachable are dropped. The connection is closed after a minute without
 events (it costs RAM). `rtnl = 0` switches it off.
 
-teddyCloud reads the tonie UID with a sign-extension bug: a UID whose lower
+teddyCloud reads the figure UID with a sign-extension bug: a UID whose lower
 half is `0x80000000` or more shows up with `FFFFFFFF` in front in its event
 view (the same happens with the original box).
 
@@ -528,28 +531,28 @@ QEMU test `tests/qemu/mkqrtnl.sh run` (checks teddyCloud's `/api/sse`).
 ## Downloads
 
 - As in the original firmware, a download is written to `<file>.tmp` and only
-  renamed to the tonie file when it is complete and valid, so a partial
-  download never looks like a tonie. An interrupted download continues from
+  renamed to the final content file when it is complete and valid, so a partial
+  download never looks like a figure. An interrupted download continues from
   the `.tmp` the next time. Tested in QEMU against teddyCloud
   (`tests/qemu/qemu_dl_test.c`).
-- Full speed also while a tonie plays (about 300 KiB/s; the decoder then
+- Full speed also while a figure plays (about 300 KiB/s; the decoder then
   needs about 40 % of one core at 160 MHz). `download_playing = <KiB/s>`
   limits it. With `decoder = adf` at most 96 KiB/s.
 - **Hash check** (`main/taf_verify.c`): after each download and once per start
-  for every tonie played, a background task compares the SHA-1 of the audio
+  for every figure played, a background task compares the SHA-1 of the audio
   data with the one in the TAF header (`Verify: Audio hash OK` / `MISMATCH`,
   about 30 s for 30 MB). It does not read the card next to the playback:
-  a check asked for while a tonie plays (the latest one) starts when the
-  playback ends, and a tonie placed during a check pauses it the same way
+  a check asked for while a figure plays (the latest one) starts when the
+  playback ends, and a figure placed during a check pauses it the same way
   (every burst of SD timeouts in #89 began with a check next to the
   playback); power off stops it. A damaged file is renamed to `<file>.bad`
   and downloaded again next time (`tests/qemu/qemu_verify_test.c`).
 - A failed download (teddyCloud unreachable or without the content) plays
-  the original's network error sound. A tonie that needs a download first
+  the original's network error sound. A figure that needs a download first
   waits up to 30 s for WiFi and teddyCloud (right after power on they need
   a few seconds) instead of failing at once; taken off meanwhile, nothing
   happens.
-- The start jingle plays to the end, as on the original: a tonie on the box
+- The start jingle plays to the end, as on the original: a figure on the box
   at power on (or placed during the jingle) starts after it, at most 10 s
   later.
 
@@ -558,7 +561,7 @@ QEMU test `tests/qemu/mkqrtnl.sh run` (checks teddyCloud's `/api/sse`).
 Once a day at `update_hour` (local time, `timezone`; default 3 o'clock plus
 0-29 minutes) the box wakes from deep sleep by timer, without sound or LED
 and without reading NFC. It waits for the freshness check against teddyCloud
-and then downloads every tonie that has a new version (`<file>.old`) or an
+and then downloads every figure that has a new version (`<file>.old`) or an
 unfinished download, one after another.
 
 - On the charger always, on battery from `update_battery` (default 30 %,
@@ -566,11 +569,11 @@ unfinished download, one after another.
   `update_battery = -1` only on the charger.
 - A pressed ear stops it and starts the box normally; a download without
   progress for 2 minutes, low battery or 45 minutes in total stop it, the
-  rest continues the next night or when the tonie is placed.
-- Downloading without the tonie on the box needs its token. It is stored when
-  a tonie is placed (`/sdcard/TOKENS/<dir>/<file>`, same names as in
-  `CONTENT`, 32 bytes, only written when it changes). Tonies not placed since
-  this version are skipped. **The tokens give access to the tonie's content in
+  rest continues the next night or when the figure is placed.
+- Downloading without the figure on the box needs its token. It is stored when
+  a figure is placed (`/sdcard/TOKENS/<dir>/<file>`, same names as in
+  `CONTENT`, 32 bytes, only written when it changes). Figures not placed since
+  this version are skipped. **The tokens give access to the figure's content in
   the cloud: whoever has the SD card has them.** Delete the `TOKENS` folder to
   remove them.
 - Planned when the box goes to sleep, at least one hour after the last run.
@@ -612,11 +615,11 @@ folder into teddyCloud's `plugins` folder; details in its README.
 
 The box and the page exchange files in teddyCloud's library
 (`teddybox/<mac>/`), over teddyCloud's web port (`tc_web_port`, plain HTTP,
-as for the tonie names):
+as for the figure names):
 
 - The box writes `status.json` at start, every 30 s, on changes and before it
   goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`.
-- It polls `cmd.json` every 5 s while it is awake (10 s while a tonie plays)
+- It polls `cmd.json` every 5 s while it is awake (10 s while a figure plays)
   and runs each command once (the last id is kept in NVS). Like the RTNL
   connection it waits during downloads, TLS handshakes and the check of a
   new file, the tight spots for the RAM. Its buffers (about 9 KB with the
@@ -633,10 +636,10 @@ English ones; with `text_language = de` Home Assistant gets them in German.
 
 | Entities | |
 |---|---|
-| Status, Tonie, Chapter, Chapters total | playing / idle, UID of the current tonie, chapter |
-| Tonie name | name of the current tonie: own name from the setup page, else teddyCloud's ("series – episode"), else the UID |
+| Status, Figure, Chapter, Chapters total | playing / idle, UID of the current figure, chapter |
+| Figure name | name of the current figure: own name from the setup page, else teddyCloud's ("series – episode"), else the UID |
 | Audio ID | of the content playing (hex, as in the log and in teddyCloud), diagnostic |
-| Progress, Chapter progress, Played, Total duration | progress in % and minutes (from the Ogg granule positions), at most every 10 s. While a tonie plays as it downloads, its length is unknown (progress by position in the file, no total duration); once the download is complete the duration is read from the file and shown |
+| Progress, Chapter progress, Played, Total duration | progress in % and minutes (from the Ogg granule positions), at most every 10 s. While a figure plays as it downloads, its length is unknown (progress by position in the file, no total duration); once the download is complete the duration is read from the file and shown |
 | Download | % of a running download |
 | Volume | number, limited by `volume_max` |
 | Battery (estimated), Battery voltage, Charging, Battery low | charge estimated from the voltage (learned NiMH curve, smoothed, unknown while charging). The amplifier load is meant to be added back while playing; at the moment the box mostly measures a drop of 0 mV, so it is not (#108), see "Power" |
@@ -665,8 +668,8 @@ several boxes use the same gestures:
 | ear briefly | volume up / down | original |
 | slap on the side | next / previous chapter | original |
 | tilt (out of the upright position) | wind forward / back while tilted; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
-| both ears pressed, let go within 2 s | power off (tonie position kept); `ears_poweroff = 0` or setup page switches it off. In setup mode it always works and leaves it without saving | Hackiebox CFW |
-| slap upside down, either side | start the tonie over | Hackiebox CFW (original: one chapter) |
+| both ears pressed, let go within 2 s | power off (figure position kept); `ears_poweroff = 0` or setup page switches it off. In setup mode it always works and leaves it without saving | Hackiebox CFW |
+| slap upside down, either side | start the figure over | Hackiebox CFW (original: one chapter) |
 | upside down, both ears 10 s, let go | restart (beep at 10 s) | original |
 | upside down, both ears 20 s, let go | original firmware (LED blinks blue, beep) | TeddyBox only |
 | small ear alone 2 s | sleep timer 30 min on / off | TeddyBox only |
@@ -690,14 +693,14 @@ battery low or an error, red = WiFi problem); brightness: `led_brightness`.
 | LED | Meaning | Original firmware |
 |---|---|---|
 | white → blue → violet → green | starting | similar |
-| green | ready, or a tonie plays | green: ready, WiFi connected |
-| blue/green, fast | tonie placed, being checked or loaded | blue blinking fast: download |
+| green | ready, or a figure plays | green: ready, WiFi connected |
+| blue/green, fast | figure placed, being checked or loaded | blue blinking fast: download |
 | blue/green, slow | plays while the rest still downloads | – |
 | orange | battery low: right from the start if the battery is below `BAT_LOW_LEVEL_D` at rest when the box is switched on, otherwise after 60 s below it (see "Power") | orange: battery low |
 | red | battery empty: during the announcement, until the box switches off | red: battery empty |
 | blue/orange | as the two above, battery low | – |
-| orange blinking | the tonie cannot be played (no content, download failed, not enough memory) | orange blinking: error |
-| red pulsing slowly (idle) | no WiFi for more than 30 s; tonies on the SD card still play (green) | red blinking: WiFi problem |
+| orange blinking | the figure cannot be played (no content, download failed, not enough memory) | orange blinking: error |
+| red pulsing slowly (idle) | no WiFi for more than 30 s; figures on the SD card still play (green) | red blinking: WiFi problem |
 | blue/green, slow (setup) | setup page / setup mode | blue pulsing: connection mode; green blinking: not set up |
 | blue blinking | ears held for power off / original firmware, backup | – |
 | dim orange (switched off, on the station) | charging, see "Charging light while switched off" under "What works" | – |
@@ -765,7 +768,7 @@ read from the flash dump):
 `decoder = celt` (default): libopus 1.5.2, fixed point, only the CELT part,
 like the original firmware's decoder (`components/opus_celt`, symbols
 prefixed with `tb_` because ESP-ADF links its own libopus), with an own Ogg
-demuxer (`main/ogg_demux.c`). Tonie files are CELT only (also teddyCloud's
+demuxer (`main/ogg_demux.c`). The figures' audio files are CELT only (also teddyCloud's
 encodes); a SILK/hybrid packet is skipped with a log hint to use
 `decoder = adf` (ESP-ADF's esp_audio_codec, full Opus, kept as fallback).
 
@@ -791,11 +794,11 @@ encodes); a SILK/hybrid packet is skipped with a log hint to use
 
 ### Resume position
 
-- Taking a tonie off keeps its position (also through deep sleep, in RTC
+- Taking a figure off keeps its position (also through deep sleep, in RTC
   memory); put on again, it continues there. Played to the end, it starts
   from the beginning next time.
 - The position belongs to the content (audio ID of the file): a new episode
-  on the same tonie starts from the beginning. A download that continues an
+  on the same figure starts from the beginning. A download that continues an
   unfinished `.tmp` of the same content keeps the position; any other
   download starts from the beginning instead of waiting for blocks far into
   the file.
@@ -807,20 +810,20 @@ often right after a long download.
 
 - **Read-ahead** (`main/readahead.c`, like the original's separate SD task):
   an own task reads the next 8 blocks (32 KiB, about 2.7 s of audio, kept
-  in a pool between tonies) of a tonie, so a hanging card does not interrupt the sound. At the end of a
-  tonie the log shows `Read-ahead: <n> blocks from the buffer, <m> read
+  in a pool between figures) of a figure, so a hanging card does not interrupt the sound. At the end of a
+  figure the log shows `Read-ahead: <n> blocks from the buffer, <m> read
   directly`. QEMU test `tests/qemu/qemu_ra_test.c` (simulated hangs, seek, a
   file that grows while it is read, ending while the task hangs).
   `readahead = 0` switches it off for diagnosis.
-- Playback reopens and retries failed reads. While the tonie is still
+- Playback reopens and retries failed reads. While the figure is still
   downloading it waits up to 3 s for data instead of treating it as the end.
 - Downloads are written in 4 KiB blocks aligned to the file offset. A failed
   write reopens the file and retries up to 3 times. `received` only counts
   data that reached the card, so a resume continues at the right place.
 - A download that loses its connection midway is resumed automatically
-  with `Range` while the tonie stays on the box and keeps playing what is
+  with `Range` while the figure stays on the box and keeps playing what is
   there: up to 6 attempts after 2, 4, 8, 15, 30 and 30 s, counted again
-  after every attempt that brought data. Boxine's CDN sometimes drops
+  after every attempt that brought data. the manufacturer's CDN sometimes drops
   connections that teddyCloud passes through slowly (teddycloud#585). If a
   server ignores the `Range`, the part already on the card is skipped
   instead of overwritten. Log: `[CDL] Connection lost at <x> of <y> bytes,
@@ -834,13 +837,13 @@ often right after a long download.
   update does not try to complete them (it also deletes left-over stream
   files). Log: `[CDL] teddyCloud stream (up to <n> bytes): not resumed, not
   kept`. A file that still arrives **completely** is no stream, even with
-  such a length (some real tonies end with a short page): it is kept like
-  any tonie (`[CDL] Complete file with a length that is no multiple of 4096:
+  such a length (some real figures end with a short page): it is kept like
+  any figure (`[CDL] Complete file with a length that is no multiple of 4096:
   kept, no stream`). QEMU test `tests/qemu/mkqstream.sh`.
 - A stream that **ends by itself** (teddyCloud closed the connection: a
   live channel was switched (teddycloud#617), teddyCloud restarted, or
   `stream_max_size` was reached) is requested again after 1 s while its
-  tonie stays on the box, so endless streams keep playing. If it ends three
+  figure stays on the box, so endless streams keep playing. If it ends three
   times in a row before 64 KB arrived, the box gives up with the network
   error sound. Log: `Stream ended after <n> bytes, tonie still there`.
   Not when the transfer had ended more than 20 s before the playback did:
@@ -851,7 +854,7 @@ often right after a long download.
 ### Diagnostics in the log
 
 - `Decoder <adf|celt> at <MHz> MHz: <x> % CPU (of one core)` after 10 s of a
-  tonie, then every 30 s
+  figure, then every 30 s
 - `[PB]: Audio: ...`: the output did not get its 192000 B/s over 5 s
 - `Audio gap near m:ss: decoder late n x (longest x ms), output late n x
   (longest x ms)`: a 5 ms monitor; decoder late = PCM buffer empty, output
@@ -864,13 +867,13 @@ often right after a long download.
 ## Power
 
 - The NFC reader's RF field (70-130 mA while on) is only switched on for the
-  moments a tag is queried: every 250 ms without a tonie, every 500 ms with
-  one. A tonie returns to privacy mode without field, so each check unlocks
+  moments a tag is queried: every 250 ms without a figure, every 500 ms with
+  one. A figure returns to privacy mode without field, so each check unlocks
   it again with the password that worked before. Simulated with a virtual
-  tonie (`tests/host/nfc_sim`): field on about 4 % of the time instead of
-  65-100 %, tonie removal noticed after about 0.7 s.
+  figure (`tests/host/nfc_sim`): field on about 4 % of the time instead of
+  65-100 %, figure removal noticed after about 0.7 s.
 - Tags of other makers without the NXP commands and without privacy mode
-  (self-made tonies) are found too: every second search also sends a plain
+  (self-made figures) are found too: every second search also sends a plain
   INVENTORY (`./sim plain` in the simulation). The original firmware needs a
   patch for such tags (hackiebox_cfw_ng OFW patches).
 - Peripheral power and SD card power are held off during deep sleep
@@ -906,7 +909,7 @@ often right after a long download.
   stays 3 points higher for 5 minutes; the raw value jumped by 8–9 points
   within 10 minutes (30 mV of jitter under load, flat middle of the curve).
   The first 90 s after power on follow the raw value both ways: the start
-  load (startup sound, WiFi, tonie) reads up to 30 points low for ~30 s.
+  load (startup sound, WiFi, figure) reads up to 30 points low for ~30 s.
   For an hour after a charge that did not count as full, the percent is
   capped by what the charge can have added (start level + charged time's
   share of a full charge): a NiMH battery shows a raised voltage after
@@ -948,7 +951,7 @@ often right after a long download.
 
   Test file for a full discharge: `node tests/battery/make_discharge_taf.mjs
   out.taf [hours]` makes a 12 h TAF (72 chapters of 10 min, speech-like
-  story and music at the loudness of tonies, about -18 dBFS RMS) with the
+  story and music at the loudness of the original figures' content, about -18 dBFS RMS) with the
   box's own encoder; upload it to a spare tag on the setup page.
 
   **Battery test with a switchable plug** (the station on a smart plug,
@@ -959,7 +962,7 @@ often right after a long download.
   removed). `battery_test` (setup page System, Diagnose
   "Akkutest-Modus", or the Home Assistant switch "Akkutest-Modus") makes the
   box check the station every 60 s while it sleeps on it; when the station
-  has lost its power the box starts by itself and plays the tonie on it from
+  has lost its power the box starts by itself and plays the figure on it from
   the start. `tests/battery/home_assistant_battery_test.yaml` is a Home
   Assistant package that runs the cycles: plug on for 5 h, plug off, the box
   plays until it switches off at critical, plug on again. Every second charge
@@ -990,8 +993,8 @@ builds a firmware with the options of `sdkconfig.debug` (menu "TeddyBox" in
 - `CONFIG_TEDDYBOX_BATTERY_TEST`: battery test mode, see "Power".
 - `CONFIG_TEDDYBOX_DAC_CLIP_LOG`: once a second during playback the DAC3100
   overflow flags (page 0 reg 39) are read; a clip is logged with volume step,
-  output and tonie, then a summary per minute. Shows whether the loudest
-  volume steps clip loud tonies (#93).
+  output and figure, then a summary per minute. Shows whether the loudest
+  volume steps clip loud content (#93).
 
 ## Crash dumps
 
@@ -1025,7 +1028,7 @@ In setup mode in the home network the box also serves the setup page,
 answers mDNS for `teddybox-xxxx.local`, and on "Install vX.Y.Z" downloads
 that release from github.com. The page in the browser asks api.github.com
 for the latest release (from the browser, not the box). Checked with a packet capture in QEMU (Ethernet instead of
-WiFi). Note that teddyCloud itself contacts the Boxine cloud if its
+WiFi). Note that teddyCloud itself contacts the manufacturer cloud if its
 `cloud.enabled` is on.
 
 ## Watchdog
@@ -1178,7 +1181,7 @@ setup mode is started at the box (big ear while switching on) or with the
 - **Upload**: choose a `teddybox-*.bin` from a release (or your own build).
 
 - The image is checked before anything is written: ESP32-S3 image with
-  project name `teddybox` (original Boxine apps are refused), fits the slot,
+  project name `teddybox` (original firmware apps are refused), fits the slot,
   SHA-256 verified at the end.
 - The first update needs the slot of the PD app (stock layout: PD,
   TeddyBox, EU app); the page asks before using it. After that TeddyBox
@@ -1231,11 +1234,11 @@ Notes on the IDF 5 port:
 - WiFi, lwIP, heap and FreeRTOS functions stay in flash, not IRAM: about
   70 KiB more heap at start (330 instead of 260 KiB).
 - Task watchdog panics (reboot) if an idle task is starved for 5 s.
-- Memory while a tonie plays and downloads is the tight spot (8-15 KB free
+- Memory while a figure plays and downloads is the tight spot (8-15 KB free
   before). The big buffers are taken once and kept: the cloud task's
   request, receive, header and SD write buffers (7.7 KB, at the first
   request), the read-ahead blocks (pool of 8 x 4 KB) and the CELT decoder
-  buffers (about 25 KB, from the first tonie on). Ears, accelerometer and
+  buffers (about 25 KB, from the first figure on). Ears, accelerometer and
   battery share one task (`[TB] io`, 50 ms tick, 3.5 KB stack) instead of
   three (8.5 KB).
 - Task stacks are sized from the box's own measurements (`MEM: stack
@@ -1256,18 +1259,18 @@ compiler): `env -i HOME=$HOME PATH=/usr/local/bin:/usr/bin:/bin make -C tests/ho
 
 The fuzzers (`tests/host/fuzz/`) cover the parsers that read data from
 outside: mDNS, HTTP responses, Home Assistant commands, the freshness check,
-Ogg pages, the tonie names file and `teddybox.ini`. Each runs
+Ogg pages, the figure names file and `teddybox.ini`. Each runs
 `FUZZ_SECONDS` (default 60) from a small seed corpus (`corpus/<name>`, made
-up data, no tonie audio); one alone with `run-mdns` etc. A crash leaves
+up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 `crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails
 the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
 
-QEMU tests (decoder, downloads, read-ahead, hash check, setup and tonies
+QEMU tests (decoder, downloads, read-ahead, hash check, setup and figures
 pages, nightly update, a playback start after a failed pipeline start, ...):
 see `tests/qemu/README.md`. The TAF encoder of
 the setup page: `tests/web/run.sh` (Chrome via Playwright, decoded with the
 box's own decoder).
-The plugin's installer page: `tests/web/flash_ui.py`; the Tonies upload
+The plugin's installer page: `tests/web/flash_ui.py`; the Figures upload
 field (TAF or audio): `tests/web/tonie_upload.py`. The screenshots in
 `docs/images/` (made-up data, no box needed): `tests/web/screenshots.py`;
 both need the plugin served by a local teddyCloud.
@@ -1286,7 +1289,7 @@ GmbH). "Toniebox", "Tonie", "tonies" and related names and logos are
 trademarks of tonies GmbH; all rights to them, to the original firmware and
 to the tonie content remain with tonies GmbH and the respective rights
 holders. The names are used here only to describe what the firmware works
-with.
+with; apart from that, this README uses neutral terms ("the box", "figure").
 
 This repository contains no original firmware, no audio content of tonies
 and no keys or certificates of any box. The system sounds and the
