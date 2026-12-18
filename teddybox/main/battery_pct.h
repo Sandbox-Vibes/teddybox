@@ -15,6 +15,12 @@
  * about 30 s; that first value must not stick. Raw for 45 s, then a short
  * average of the settled readings becomes the start of the average. The
  * learning of the curve uses the raw values.
+ *
+ * Those first 45 s still showed the low raw value at every power on (Home
+ * Assistant, 14/15 Dec: the voltage read 40-120 mV low for 10-30 s, the
+ * percent fell by 10-50 points and climbed back). With a prior, the value
+ * shown before the box went to sleep, that value is shown for those 45 s
+ * instead; the settled average takes over after them.
  */
 typedef struct
 {
@@ -23,6 +29,8 @@ typedef struct
     int shown;
     float up_for_s;
     float age_s;
+    bool has_prior;
+    int prior;
 } battery_pct_t;
 
 #define BATTERY_PCT_TAU_S 120.0f
@@ -31,6 +39,10 @@ typedef struct
 #define BATTERY_PCT_WARMUP_S 90.0f
 #define BATTERY_PCT_WARMUP_RAW_S 45.0f
 #define BATTERY_PCT_WARMUP_TAU_S 20.0f
+
+/* the value shown before sleeping (0-100), before the first update; a
+   value out of range is ignored */
+void battery_pct_set_prior(battery_pct_t *s, int pct);
 
 /* raw: 0-100 or -1 (unknown); dt_s: seconds since the last call */
 int battery_pct_update(battery_pct_t *s, int raw, float dt_s);
