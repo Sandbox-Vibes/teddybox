@@ -36,7 +36,7 @@ typedef enum
 
 /* once after a charge ended: true, and whether it lasted the learned time
    for a full charge (discharge_rec.c starts a discharge from it) */
-bool charge_take_ended(bool *full);
+bool charge_take_ended(bool *full, int *minutes);
 
 /* runs the light until something happens; until_timer_us = 0: no timer */
 charge_display_result_t charge_display(uint64_t until_timer_us);
