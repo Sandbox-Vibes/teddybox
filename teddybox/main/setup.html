@@ -884,8 +884,12 @@ $('bxcafile').onchange=async()=>{
 };
 // online update: only in the home network; the page asks GitHub for the
 // latest release, the box downloads and checks it itself
-const ver=v=>{const m=/^v?(\d+)\.(\d+)\.(\d+)(-\d+-g)?/.exec(v||'');return m?{n:[+m[1],+m[2],+m[3]],dev:!!m[4]}:null;};
-const cmpv=(a,b)=>{for(let i=0;i<3;i++)if(a.n[i]!==b.n[i])return a.n[i]-b.n[i];return 0;};
+/* v1.2.3, v1.2.3-beta.4 (pre: before v1.2.3), v1.2.3-5-gabc (dev: after
+   v1.2.3), v1.2.3-beta.4-5-gabc (pre and dev: still before v1.2.3). The
+   pre-release mark was ignored, so a beta counted as the release of the
+   same number and the update to it was not offered */
+const ver=v=>{const m=/^v?(\d+)\.(\d+)\.(\d+)(-[A-Za-z][0-9A-Za-z.]*)?(-\d+-g)?/.exec(v||'');return m?{n:[+m[1],+m[2],+m[3]],pre:!!m[4],dev:!!m[5]}:null;};
+const cmpv=(a,b)=>{for(let i=0;i<3;i++)if(a.n[i]!==b.n[i])return a.n[i]-b.n[i];return (a.pre?0:1)-(b.pre?0:1);};
 let olTag='',olDev=false;
 async function online(){
   if(cfg.net_mode!=='lan'||!cfg.update_repo)return;

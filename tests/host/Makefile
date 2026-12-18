@@ -18,6 +18,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	python3 ../tools/test_tools.py
 	node test_md5.mjs
 	python3 check_page_js.py
+	node test_setup_version.mjs
 	./test_tonie_names
 	./test_ear_gestures
 	./test_sleep_timer
