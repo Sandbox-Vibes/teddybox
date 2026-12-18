@@ -623,7 +623,7 @@ static void cloud_task(void *ctx)
                 backend_since = xTaskGetTickCount();
                 if (active_backend == BACKEND_BOXINE)
                 {
-                    ESP_LOGW(TAG, "Using the Boxine cloud directly (fallback)");
+                    ESP_LOGW(TAG, "Using the manufacturer cloud directly (fallback)");
                 }
                 if (active_backend != previous)
                 {
@@ -787,12 +787,12 @@ bool cloud_boxine_ca_keep(void)
     free(ca);
     if (!ok)
     {
-        ESP_LOGW(TAG, "Could not copy the Boxine CA to the SD card, the one in flash is used");
+        ESP_LOGW(TAG, "Could not copy the original CA to the SD card, the one in flash is used");
         unlink(CLOUD_BOXINE_CA_FILE);
         return false;
     }
     snprintf(s->boxine_ca, sizeof(s->boxine_ca), "%s", CLOUD_BOXINE_CA_FILE);
-    ESP_LOGI(TAG, "Boxine CA from flash copied to '%s'", CLOUD_BOXINE_CA_FILE);
+    ESP_LOGI(TAG, "Original CA from flash copied to '%s'", CLOUD_BOXINE_CA_FILE);
     return true;
 }
 
@@ -825,7 +825,7 @@ void cloud_init(void)
         const cloud_backend_t *tc = &backends[BACKEND_TEDDYCLOUD];
         if (cloud_load_cert(ca, &bx->ca, &bx->ca_len) != ESP_OK)
         {
-            ESP_LOGE(TAG, "Boxine fallback off: no CA in '%s'", ca);
+            ESP_LOGE(TAG, "Manufacturer-cloud fallback off: no CA in '%s'", ca);
             bx->host = NULL;
         }
         else if (cloud_ca_is_teddycloud(bx->ca, bx->ca_len) ||
@@ -833,7 +833,7 @@ void cloud_init(void)
         {
             /* the box was patched for teddyCloud: every Boxine connection
                would fail the server check */
-            ESP_LOGE(TAG, "Boxine fallback off: '%s' is the CA of teddyCloud, not of the Boxine cloud. "
+            ESP_LOGE(TAG, "Manufacturer-cloud fallback off: '%s' is the CA of teddyCloud, not of the manufacturer cloud. "
                           "Put the original one (teddyCloud: certs/client/ca.der) on the SD card, "
                           "setup page Advanced or boxine_ca in teddybox.ini", ca);
             free(bx->ca);
@@ -851,7 +851,7 @@ void cloud_init(void)
 
     cloud_request_queue = xQueueCreate(4, sizeof(cloud_content_req_t *));
 
-    ESP_LOGI(TAG, "Cloud: teddyCloud %s, Boxine fallback %s, user agent '%s'",
+    ESP_LOGI(TAG, "Cloud: teddyCloud %s, manufacturer-cloud fallback %s, user agent '%s'",
              backends[BACKEND_TEDDYCLOUD].host ? backends[BACKEND_TEDDYCLOUD].host : "-",
              backends[BACKEND_BOXINE].host ? backends[BACKEND_BOXINE].host : "off", user_agent);
     cloud_load_cert("/spiflash/cert/client.der", &client_der, &client_der_len);

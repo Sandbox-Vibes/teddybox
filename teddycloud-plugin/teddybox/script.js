@@ -33,7 +33,7 @@
     "up to date": "aktuell", "update: {v}": "Update: {v}", "development build": "Entwicklungsstand",
     online: "online", "asleep since {t}": "schläft seit {t}", "no contact since {t}": "kein Kontakt seit {t}",
     "{n} s ago": "vor {n} s", "{n} min ago": "vor {n} min", "{n} h ago": "vor {n} h", "{n} days ago": "vor {n} Tagen",
-    "No tonie on the box.": "Kein Tonie auf der Box.", "Chapter {c} of {n}": "Kapitel {c} von {n}", "(no name)": "(ohne Namen)",
+    "No figure on the box.": "Keine Figur auf der Box.", "Chapter {c} of {n}": "Kapitel {c} von {n}", "(no name)": "(ohne Namen)",
     "download {p} %": "Download {p} %", "Battery {p} %": "Akku {p} %", "Battery {v} V": "Akku {v} V", charging: "lädt", headphones: "Kopfhörer",
     "WiFi {r} dBm": "WLAN {r} dBm", "Battery low": "Akku schwach",
     "Waiting for the box …": "Warte auf die Box …", "Sent, the box does it when it wakes up.": "Gesendet, die Box führt es nach dem Aufwachen aus.",
@@ -195,7 +195,7 @@
     const playing = s.status === "playing" && s.tonie;
     el.querySelector(".b-tonie").innerHTML = playing
       ? "<b>" + esc(s.tonie_name || T("(no name)")) + "</b>" + (s.chapters > 1 ? "<br><span class=\"small\">" + esc(T("Chapter {c} of {n}", { c: s.chapter, n: s.chapters })) + "</span>" : "")
-      : '<span class="muted">' + esc(T("No tonie on the box.")) + "</span>";
+      : '<span class="muted">' + esc(T("No figure on the box.")) + "</span>";
     const prog = el.querySelector(".b-prog");
     prog.hidden = !playing || s.progress == null;
     prog.value = s.progress || 0;

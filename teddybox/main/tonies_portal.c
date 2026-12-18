@@ -17,7 +17,7 @@
 #include "tonie_names.h"
 #include "proto/toniebox.pb.taf-header.pb-c.h"
 
-static const char *TAG = "Tonies";
+static const char *TAG = "Figures";
 #define CONTENT_DIR "/sdcard/CONTENT"
 #define LIST_MAX 300
 #define UPLOAD_BUF 16384
@@ -361,7 +361,7 @@ static esp_err_t own_handler(httpd_req_t *req)
         ok = true;
     }
     free(file);
-    return send_msg(req, ok, ok ? NULL : L("No file for this tonie", "Keine Datei für diesen Tonie"), NULL);
+    return send_msg(req, ok, ok ? NULL : L("No file for this figure", "Keine Datei für diese Figur"), NULL);
 }
 
 /* -------------------------------------------------------------- upload */

@@ -38,8 +38,8 @@ int main(int argc, char **argv)
         for (int de = 0; de < 2; de++) {
             ha_set_german(de);
             ha_discovery(&ctx, tonie, topic, sizeof topic, payload, sizeof payload);
-            int ok = de ? strstr(payload, "\"name\":\"Tonie-Name\"") && strstr(payload, "'kein Tonie'")
-                        : strstr(payload, "\"name\":\"Tonie name\"") && strstr(payload, "'no tonie'") && !strstr(payload, "kein");
+            int ok = de ? strstr(payload, "\"name\":\"Figurenname\"") && strstr(payload, "'keine Figur'")
+                        : strstr(payload, "\"name\":\"Figure name\"") && strstr(payload, "'no figure'") && !strstr(payload, "kein");
             printf("%s %s names and templates\n", ok ? "ok  " : "FAIL", de ? "German" : "English"); fails += !ok;
             ha_discovery(&ctx, eq, topic, sizeof topic, payload, sizeof payload);
             ok = strstr(topic, "speaker_eq") && (de ? strstr(payload, "[\"Optimiert\",\"Nur Tiefenfilter\",\"Wie Original\"]")
