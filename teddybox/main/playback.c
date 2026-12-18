@@ -1415,7 +1415,9 @@ esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
     }
     else
     {
-        ESP_LOGW(TAG, "No token read from the tag: not stored, no claim");
+        /* nfc.c logs a failed read itself; mostly the tag just has no
+           token (all zero, e.g. a tag with own content): no warning */
+        ESP_LOGI(TAG, "Tag without token: not stored, no claim");
     }
 
     pb_req_play_token_t *req = malloc(sizeof(pb_req_play_token_t));
