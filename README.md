@@ -237,7 +237,10 @@ Assistant names, the nightly update result) follow `text_language`
 
 Saving (tabs Connection and Box) writes `teddybox.ini`, stores the WiFi in
 the original firmware's format and restarts. Unused for 15 minutes, the box
-switches off. Cloud, MQTT and NFC do not run in setup mode.
+switches off; it also switches off when the battery reads below the critical
+level three times in a row (checked every 10 s, not on the charger), so a
+forgotten setup mode can not run the battery flat. Cloud, MQTT and NFC do not
+run in setup mode.
 
 ### Tonies (setup page)
 
@@ -992,6 +995,19 @@ builds a firmware with the options of `sdkconfig.debug` (menu "TeddyBox" in
   overflow flags (page 0 reg 39) are read; a clip is logged with volume step,
   output and tonie, then a summary per minute. Shows whether the loudest
   volume steps clip loud tonies (#93).
+
+Two scripts read that log without a serial adapter (Python 3, no extra
+packages); the box has to be in setup mode in the home network:
+
+- `tools/logfetch.py <box>.local` downloads `tb_log.txt` into
+  `./teddybox-logs/` and runs the check; `--delete` empties the log on the
+  box afterwards, `--watch` waits for setup mode and fetches every time the
+  box appears.
+- `tools/logcheck.py <log> [...]` prints a Markdown report for a test report
+  issue: sessions and versions, crashes and resets, power offs without an
+  unmounted SD card, memory minima, audio gaps, TLS failures. Exit code 0 (no
+  findings), 1 (warnings), 2 (errors). WiFi names, passwords and IP addresses
+  are left out of the report.
 
 ## Crash dumps
 

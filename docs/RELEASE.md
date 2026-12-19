@@ -59,7 +59,7 @@ report; a finding it reports is a bug or explained there.
 | Development | 1–2 weeks | the picked issues, bug fixes; max. 2 feature PRs | each PR passed L0 and L1 (labels `needs-test` → `tested`) |
 | Feature freeze + beta | – | bug fixes only | `vX.Y.0-beta.N` published as a pre-release |
 | Test phase | at least 1 week from the first beta | bug fixes only, collected into the next beta | full plan T01–T15 passed (see below), at least one test report on the release build, no open `release-blocker` |
-| Release | 1 day | – | stable published, release notes with known limitations |
+| Release | 1 day | – | stable published, release notes with known limitations; README checked against the release (features, settings, defaults, gestures, LED table) and fixed in the release PR |
 | Review | 1 day | – | what went wrong, what to change in the plan; then the next cycle starts |
 
 The cycle is a frame, not a deadline: if the test phase finds problems it
