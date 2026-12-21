@@ -86,6 +86,35 @@ implements all of them (`handleCloudClaim`, `handleCloudLog`, RTNL decoding).
 `/v1/claim/<ruid>` is sent when a tonie is placed; teddyCloud marks the tonie
 "claimed" and keeps its cloud auth. TeddyBox did not send it before.
 
+There is no request for the account: nothing for household, registration,
+pairing or reset. The setup page only takes WiFi (network list as
+`{"security":..,"name":..}`, form fields `__SL_P_US*` in the style of the
+CC3200 SimpleLink page). The box is linked to a household between the Tonies
+app and the cloud, not by the box (issue #172).
+
+## v5.236.0 and self-updates (second dump, 2026-12)
+
+A second dump (patched for teddyCloud, no TeddyBox installed)
+shows the original firmware after an update of its own:
+
+- ota_0 `toniebox-esp32-pd` v5.235.0, ota_1 `toniebox-esp32-eu`
+  **v5.236.0**, ota_2 `toniebox-esp32-eu` v5.235.0; all built with
+  ESP-IDF v5.0.1. Same cloud paths in both EU versions.
+- The update went into the slot that was free before: NVS now has
+  `TB_OTA/EU = ota_1`, `FREE = ota_2`. On a box with TeddyBox in the free
+  slot, an update of the original firmware overwrites TeddyBox.
+- The newest otadata entry (seq 0x11, ota_1) is `VALID`. Only the running
+  app writes that state, so the original firmware confirms itself after an
+  update (its binary contains the state names `PENDING_VERIFY`,
+  `UNDEFINED`). When it does that is not known; booting it "on probation"
+  to get back to TeddyBox automatically is therefore not reliable.
+- `FACTORY_RESET` in `TB_META` only appears in the PD app, not in the EU
+  app: it is a production flag, not the factory reset by ear gesture. What
+  that reset changes in NVS (probably `TB_WIFI`, maybe `FIRST_BOOT_EU`) is
+  not known yet; it needs a dump before and right after a reset, made
+  without internet access.
+- `HW_REVISION` is not all zero in this dump.
+
 ## SD card layout of the original
 
 - `content/<dir>/<file>.tmp`: downloads go to a `.tmp` file that is renamed

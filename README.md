@@ -1169,6 +1169,21 @@ esptool.py -b 460800 read_flash 0x0 0x800000 backup.bin
 python3 tools/teddybox_install.py backup.bin --boot ota_0   # the slot TeddyBox is in
 ```
 
+**The original firmware can overwrite TeddyBox.** While it runs with
+internet access, the original firmware looks for updates. It writes an
+update into the slot it lists as free in NVS (`TB_OTA/FREE`), boots it and
+confirms it itself, so the bootloader does not go back to TeddyBox. TeddyBox
+never changes `TB_OTA`, and the installer puts TeddyBox into exactly that
+free slot, so on a box with TeddyBox the update usually lands on TeddyBox.
+Seen in a flash dump: v5.236.0 went into the slot that was free before, and
+`TB_OTA` swapped `EU` and `FREE`. If you only need the original firmware for
+a moment, keep the box offline. If it has to go online, for example to set
+the box up for another tonies account (factory reset and setup in the
+original firmware and the Tonies app; TeddyBox cannot do this, the account
+is not stored on the box), keep your backup and expect to install TeddyBox
+again afterwards. Make a new backup first: the installer then finds the new
+layout.
+
 Both only offer slots that hold a complete TeddyBox or original EU image
 (checksum and SHA-256 checked in the backup) and write only the boot
 selection.
