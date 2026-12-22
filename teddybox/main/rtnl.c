@@ -10,6 +10,8 @@
 #include "rtnl.h"
 #include "taf_verify.h"
 #include "cloud.h"
+#include "playback.h"
+#include "tls_slot.h"
 #include "settings.h"
 #include "dac3100.h"
 
@@ -114,8 +116,8 @@ static size_t rtnl_encode(uint8_t *out, const rtnl_item_t *it)
     return rtnl_encode_log2(out, it->uptime_ms, rtnl_sequence++, it->a, it->b, it->payload, it->len);
 }
 
-/* the RTNL connection is open (the cloud task waits for it to close before
-   its own TLS requests) */
+/* the RTNL connection is open or its handshake runs (the background check
+   of a new file waits for it to close) */
 static volatile bool rtnl_connected = false;
 
 bool rtnl_is_connected(void)
@@ -123,73 +125,119 @@ bool rtnl_is_connected(void)
     return rtnl_connected;
 }
 
-/* the connection (about 10 KB) gives way to downloads, requests of the
-   cloud task and the background check of a new file (8 KB buffer and its
-   stack). 28 Nov, end of a tonie: RTNL connected while the check ran, the
-   heap was left fragmented (largest block 7.9 KB for minutes afterwards) */
+/* the connection holds the TLS slot (tls_slot.h) and gives way to every
+   other TLS user and to the background check of a new file (8 KB buffer
+   and its stack). 28 Nov, end of a tonie: RTNL connected while the check
+   ran, the heap was left fragmented (largest block 7.9 KB for minutes
+   afterwards) */
 static bool rtnl_must_wait(void)
 {
-    return cloud_tls_busy() || taf_verify_running();
+    return tls_slot_wanted() || cloud_tls_busy() || taf_verify_running();
+}
+
+static void rtnl_close(esp_tls_t **tls, bool *slot)
+{
+    if (*tls)
+    {
+        esp_tls_conn_destroy(*tls);
+        *tls = NULL;
+    }
+    rtnl_connected = false;
+    tls_slot_give(*slot);
+    *slot = false;
+}
+
+/* wait until the connection may be opened: nothing else needs the RAM, the
+   playback start is over, the slot is free. Returns whether the slot was
+   taken; false when RTNL was switched off meanwhile */
+static bool rtnl_wait_for_slot(void)
+{
+    bool said = false;
+    while (settings_get()->rtnl)
+    {
+        if (!rtnl_must_wait() && !pb_settling())
+        {
+            if (tls_slot_take("RTNL", 0))
+            {
+                /* checked again with the slot held: a request could have
+                   come in between */
+                if (!rtnl_must_wait() && !pb_settling())
+                {
+                    return true;
+                }
+                tls_slot_give(true);
+            }
+        }
+        if (!said)
+        {
+            ESP_LOGD(TAG, "Waiting to connect (%s)", pb_settling() ? "playback start" : "other TLS user");
+            said = true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    return false;
 }
 
 static void rtnl_task(void *arg)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
     esp_tls_t *tls = NULL;
+    bool slot = false;
     int64_t last_us = 0, retry_after_us = 0;
     static uint8_t buf[RTNL_FRAME_MAX];
     rtnl_item_t it;
 
     while (true)
     {
-        rtnl_connected = tls != NULL;
         if (tls && rtnl_must_wait())
         {
-            /* a download or another request of the cloud task needs the
-               RAM of this connection (about 10 KB); events wait in the queue */
-            ESP_LOGI(TAG, "Cloud request or file check running, closing the connection");
-            esp_tls_conn_destroy(tls);
-            tls = NULL;
-            rtnl_connected = false;
+            /* another TLS user or the file check needs the RAM of this
+               connection (about 10 KB); events wait in the queue */
+            ESP_LOGI(TAG, "%s needs the memory, closing the connection",
+                     taf_verify_running() ? "File check" : "Cloud request");
+            rtnl_close(&tls, &slot);
         }
         if (xQueueReceive(rtnl_queue, &it, tls ? pdMS_TO_TICKS(100) : portMAX_DELAY) != pdTRUE)
         {
             if (tls && esp_timer_get_time() - last_us > RTNL_IDLE_CLOSE_MS * 1000LL)
             {
                 ESP_LOGI(TAG, "Idle, closing the connection");
-                esp_tls_conn_destroy(tls);
-                tls = NULL;
+                rtnl_close(&tls, &slot);
             }
             continue;
         }
         if (!settings_get()->rtnl)
         {
+            if (tls)
+            {
+                rtnl_close(&tls, &slot);
+            }
             continue;
         }
         if (!tls)
         {
-            while (rtnl_must_wait() && settings_get()->rtnl)
-            {
-                /* connect after the cloud request; events queue up meanwhile
-                   (dropped when the queue is full) */
-                vTaskDelay(pdMS_TO_TICKS(500));
-            }
             if (esp_timer_get_time() < retry_after_us)
             {
                 continue; /* dropped */
             }
+            /* connect after the playback start and after other requests;
+               events queue up meanwhile (dropped when the queue is full) */
+            slot = rtnl_wait_for_slot();
+            if (!slot)
+            {
+                continue;
+            }
             /* counts as connected while the handshake runs: it needs the
-               most RAM, the others wait for it to end */
+               most RAM, the file check waits for it to end */
             rtnl_connected = true;
             tls = cloud_connect_teddycloud();
             if (!tls)
             {
-                rtnl_connected = false;
+                rtnl_close(&tls, &slot);
                 /* teddyCloud not (yet) reachable or not the backend in use */
                 retry_after_us = esp_timer_get_time() + RTNL_RETRY_MS * 1000LL;
                 continue;
             }
-            rtnl_connected = true;
             ESP_LOGI(TAG, "Connected to teddyCloud (stack left %u)", (unsigned)uxTaskGetStackHighWaterMark(NULL));
             /* firmware version first, as the original does after connecting */
             const esp_app_desc_t *app = esp_app_get_description();
@@ -199,8 +247,7 @@ static void rtnl_task(void *arg)
                                         RTNL2_FUNC_FIRMWARE_VERSION, (const uint8_t *)ver, strlen(ver));
             if (!rtnl_write(tls, buf, n))
             {
-                esp_tls_conn_destroy(tls);
-                tls = NULL;
+                rtnl_close(&tls, &slot);
                 continue;
             }
         }
@@ -208,8 +255,7 @@ static void rtnl_task(void *arg)
         if (!rtnl_write(tls, buf, n))
         {
             ESP_LOGW(TAG, "Connection lost");
-            esp_tls_conn_destroy(tls);
-            tls = NULL;
+            rtnl_close(&tls, &slot);
             continue;
         }
         ESP_LOGD(TAG, "sent %s %u/%u", it.log3 ? "log3" : "log2", (unsigned)it.a, (unsigned)it.b);

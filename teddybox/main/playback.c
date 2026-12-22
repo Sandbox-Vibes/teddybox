@@ -1395,6 +1395,14 @@ esp_err_t pb_play_default(uint32_t id)
     return ESP_OK;
 }
 
+/* tick of the last tonie start asked for (0: none yet) */
+static volatile TickType_t pb_start_asked = 0;
+
+static void pb_mark_start(void)
+{
+    pb_start_asked = xTaskGetTickCount() | 1;
+}
+
 /* when being called with the token, it depends on the play state what to do */
 esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 {
@@ -1420,6 +1428,7 @@ esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
         ESP_LOGI(TAG, "Tag without token: not stored, no claim");
     }
 
+    pb_mark_start();
     pb_req_play_token_t *req = malloc(sizeof(pb_req_play_token_t));
     if (!req)
     {
@@ -1435,6 +1444,7 @@ esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 
 esp_err_t pb_play_content(uint64_t nfc_uid)
 {
+    pb_mark_start();
     pb_req_play_t *req = malloc(sizeof(pb_req_play_t));
     if (!req)
     {
@@ -1603,6 +1613,12 @@ static volatile bool pb_stopping;
 bool pb_is_busy(void)
 {
     return pb_playing || pb_stopping;
+}
+
+bool pb_settling(void)
+{
+    TickType_t t = pb_start_asked;
+    return pb_mempeak_taken || (t && xTaskGetTickCount() - t < pdMS_TO_TICKS(PB_SETTLE_MS));
 }
 
 static void pb_int_stop()
