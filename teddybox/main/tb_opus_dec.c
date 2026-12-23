@@ -108,16 +108,25 @@ static void on_packet(void *ctx, const uint8_t *p, size_t n)
 static esp_err_t tb_open(audio_element_handle_t self)
 {
     tb_opus_t *o = (tb_opus_t *)audio_element_getdata(self);
+    /* each one on its own: with all three only taken while "dec" was missing,
+       a start that got "dec" but not the others left them NULL for the next
+       start, which crashed in ogg_demux_init() (#179) */
     if (!o->dec)
     {
         o->dec = audio_malloc(opus_decoder_get_size(2));
+    }
+    if (!o->demux)
+    {
         o->demux = audio_malloc(sizeof(ogg_demux_t));
+    }
+    if (!o->pcm)
+    {
         o->pcm = audio_malloc(MAX_FRAME * 2 * sizeof(int16_t));
-        if (!o->dec || !o->demux || !o->pcm)
-        {
-            ESP_LOGE(TAG, "No memory for the decoder");
-            return ESP_FAIL;
-        }
+    }
+    if (!o->dec || !o->demux || !o->pcm)
+    {
+        ESP_LOGE(TAG, "No memory for the decoder");
+        return ESP_FAIL;
     }
     opus_decoder_init(o->dec, 48000, 2);
     ogg_demux_init(o->demux);
