@@ -76,6 +76,13 @@ test_settings: test_settings.c $(MAIN)/settings.c $(DAC)/speaker_eq.c
 	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(DAC) -DSETTINGS_INI_PATH='"/tmp/teddybox_test.ini"' $^ -lm -o $@
 
 # certificate backup ZIP, checked with python's zipfile
+# opening the decoder with too little memory, ESP-ADF and libopus as stubs
+test_opus_open: test_opus_open.c $(MAIN)/tb_opus_dec.c $(MAIN)/ogg_demux.c
+	$(CC) $(XFLAGS) $(CFLAGS) -Istub -Istub_adf $^ -o $@
+test: run_test_opus_open
+run_test_opus_open: test_opus_open
+	./test_opus_open
+
 test_ogg_demux: test_ogg_demux.c $(MAIN)/ogg_demux.c
 	$(CC) $(XFLAGS) $(CFLAGS) -o $@ $^
 
@@ -105,6 +112,7 @@ test-asan:
 
 clean:
 	$(MAKE) -C nfc_sim clean
+	rm -f test_opus_open
 	$(MAKE) -C accel_sim clean
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
