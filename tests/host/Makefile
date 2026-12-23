@@ -7,7 +7,8 @@ XFLAGS ?=
 export XFLAGS
 SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 
-test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct
+test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct test_charger_sound
+	./test_charger_sound
 	./test_battery_pct
 	./test_charge_model
 	./test_discharge_model
@@ -52,6 +53,9 @@ test_ear_gestures: test_ear_gestures.c $(MAIN)/ear_gestures.c
 
 test_discharge_model: test_discharge_model.c $(MAIN)/discharge_model.c $(MAIN)/discharge_model.h
 	$(CC) $(XFLAGS) $(CFLAGS) test_discharge_model.c $(MAIN)/discharge_model.c -o $@
+
+test_charger_sound: test_charger_sound.c $(MAIN)/charger_sound.c
+	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
 test_battery_pct: test_battery_pct.c $(MAIN)/battery_pct.c $(MAIN)/battery_pct.h
 	$(CC) $(XFLAGS) $(CFLAGS) test_battery_pct.c $(MAIN)/battery_pct.c -o $@
@@ -108,4 +112,4 @@ clean:
 	$(MAKE) -C accel_sim clean
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
-	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux
+	rm -f test_charger_sound test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux

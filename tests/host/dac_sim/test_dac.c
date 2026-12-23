@@ -2,6 +2,7 @@
  * values the original firmware writes (read from the flash dump) */
 #include <string.h>
 #include <assert.h>
+#include <math.h>
 #include "i2c_bus.h"
 #include "dac3100.h"
 
@@ -123,6 +124,29 @@ int main(void)
     CHECK(dac3100_volume_half_db(0) == -127 && dac3100_volume_half_db(7) == orig7, "silent: step 0 off, step 1 as the original (%d)",
           dac3100_volume_half_db(7));
     dac3100_set_volume_min(DAC3100_VOL_MIN_DEFAULT);
+    /* tones of the charger sound (#112): sin/cos, length, fade as the original */
+    dac3100_set_volume(50);
+    uint32_t t1 = dac3100_tone(587, 95);
+    int len = regs[0][73] << 16 | regs[0][74] << 8 | regs[0][75], lvl = regs[0][71] & 0x3F;
+    CHECK(len == 95 * 48 && lvl > 0 && lvl < 0x3F, "tone length %d, level %d", len, lvl);
+    double f = atan2((int16_t)(regs[0][76] << 8 | regs[0][77]), (int16_t)(regs[0][78] << 8 | regs[0][79])) * 48000 / 2 / M_PI;
+    CHECK(fabs(f - 587) < 0.5, "tone 1: %.2f Hz", f);
+    uint32_t t2 = dac3100_tone(880, 1470);
+    f = atan2((int16_t)(regs[0][76] << 8 | regs[0][77]), (int16_t)(regs[0][78] << 8 | regs[0][79])) * 48000 / 2 / M_PI;
+    CHECK(fabs(f - 880) < 0.5, "tone 2: %.2f Hz", f);
+    CHECK((regs[0][73] << 16 | regs[0][74] << 8 | regs[0][75]) == 1470 * 48, "tone 2 length");
+    CHECK(!dac3100_tone_fade(t1, 10, 1470), "tone 1 is over");
+    CHECK(dac3100_tone_fade(t2, 0, 1470) && regs[0][71] == (0x80 | lvl), "fade starts at the beep level");
+    int prev = lvl;
+    for (int ms = 20; ms < 1470; ms += 20)
+    {
+        CHECK(dac3100_tone_fade(t2, ms, 1470) && (regs[0][71] & 0x3F) >= prev && (regs[0][71] & 0x3F) - prev <= 1, "fade at %d ms", ms);
+        prev = regs[0][71] & 0x3F;
+    }
+    CHECK(prev >= 0x3E, "fade ends at the lowest level, got %d", prev);
+    dac3100_beep(0, 0x140);
+    int beep = regs[0][71];
+    CHECK(!dac3100_tone_fade(t2, 500, 1470) && regs[0][71] == beep, "an ear beep ends the fade");
     printf("dac3100: %s\n", fails ? "FAILED" : "all tests ok");
     return fails != 0;
 }

@@ -49,6 +49,7 @@
 #include "settings.h"
 #include "sfx.h"
 #include "battery.h"
+#include "charger_sound.h"
 #include "bootsel.h"
 #include "control.h"
 #include "rtnl.h"
@@ -568,6 +569,37 @@ static void storage_stop(void)
     }
 }
 
+/* the main loop's 100 ms; while the charger sound plays in steps of 20 ms for
+   its second tone and the fade (from this task: the DAC driver has no lock) */
+static void loop_wait(charger_sound_t *c)
+{
+    static uint32_t tone;
+    for (int i = 0; i < 5; i++)
+    {
+        if (!charger_sound_active(c))
+        {
+            vTaskDelay(pdMS_TO_TICKS(100 - i * 20));
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+        /* the charger state itself is only looked at by the loop */
+        switch (charger_sound_step(c, esp_timer_get_time(), c->last))
+        {
+        case CHARGER_SOUND_TONE2:
+            tone = dac3100_tone(CHARGER_SOUND_F2_HZ, CHARGER_SOUND_T2_MS);
+            break;
+        case CHARGER_SOUND_FADE:
+            if (!dac3100_tone_fade(tone, c->fade_ms, CHARGER_SOUND_T2_MS))
+            {
+                charger_sound_stop(c); /* an ear beep took over */
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 void app_main(void)
 {
     sdlog_init(); /* debug build: the log also to the SD card */
@@ -844,10 +876,12 @@ void app_main(void)
     const int64_t poweroff_timeout = (int64_t)settings_get()->idle_timeout_s * 1000000LL;
     int64_t memdiag_next = esp_timer_get_time() + MEMDIAG_INTERVAL_US;
 
+    charger_sound_t charger_sound = {0};
+
     int tw_main = taskwatch_add("main loop", 30000);
     while (1)
     {
-        vTaskDelay(100 / portTICK_PERIOD_MS);
+        loop_wait(&charger_sound);
         taskwatch_feed(tw_main);
         charge_tick();
         discharge_tick();
@@ -863,6 +897,14 @@ void app_main(void)
 
         bool ear_big = audio_board_ear_big();
         bool ear_small = audio_board_ear_small();
+
+        if (charger_sound_step(&charger_sound, cur_time, battery_is_charging()) == CHARGER_SOUND_TONE1)
+        {
+            ESP_LOGI(TAG, "Charger connected, sound");
+            dac3100_set_mute(false);
+            dac3100_tone(CHARGER_SOUND_F1_HZ, CHARGER_SOUND_T1_MS);
+            remute_time = cur_time + (CHARGER_SOUND_TOTAL_MS + 100) * 1000LL;
+        }
 
         if (ear_big && !ear_big_prev)
         {

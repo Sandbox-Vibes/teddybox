@@ -22,6 +22,7 @@
  *
  */
 
+#include <math.h>
 #include <string.h>
 #include "esp_log.h"
 #include "driver/i2c.h"
@@ -59,6 +60,7 @@ static dac3100_output_t cur_output = DAC3100_OUT_NONE;
 static int cur_volume = 50;
 static bool cur_muted = true;
 static uint8_t beep_level = 0x3F;
+static uint32_t beep_count; /* started beeps, to notice that another one took over */
 static speaker_eq_t cur_eq = SPEAKER_EQ_DEFAULT;
 static uint8_t cur_data_path = 0x14; /* DACs off */
 
@@ -204,6 +206,7 @@ uint8_t dac3100_overflow_flags(void)
 
 esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length)
 {
+    beep_count++;
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
 
     dac3100_write_reg(BEEP_LEN_MSB, length >> 16);
@@ -220,6 +223,29 @@ esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length)
     dac3100_write_reg(BEEP_L_GEN, 0x80 | beep_level); /* start */
 
     return ESP_OK;
+}
+
+uint32_t dac3100_tone(uint32_t freq_hz, uint32_t ms)
+{
+    /* sin/cos of 2 pi f / fs in Q15, length in samples */
+    float w = 2.0f * (float)M_PI * freq_hz / (float)SPEAKER_EQ_FS;
+    dac3100_beep_generate((uint16_t)lroundf(sinf(w) * 32767.0f), (uint16_t)lroundf(cosf(w) * 32767.0f),
+                          (uint32_t)SPEAKER_EQ_FS / 1000 * ms);
+    return beep_count;
+}
+
+bool dac3100_tone_fade(uint32_t tone, uint32_t elapsed_ms, uint32_t total_ms)
+{
+    if (tone != beep_count)
+    {
+        return false;
+    }
+    /* as the original: the level register alone, from the volume's beep level
+       down to the lowest (0x3F) in 1 dB units, evenly over the length */
+    uint32_t level = elapsed_ms >= total_ms ? 0x3F : beep_level + (0x3F - beep_level) * elapsed_ms / total_ms;
+    dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
+    dac3100_write_reg(BEEP_L_GEN, 0x80 | level);
+    return true;
 }
 
 esp_err_t dac3100_beep(uint16_t index, uint32_t length)

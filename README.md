@@ -80,6 +80,7 @@ issues (templates "Idea", "Test report").
 | Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
 | Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent) |
+| Sound when put on the charger | two rising tones | the same tones, while the box is on |
 | System sounds | yes | the same sounds, read from the box's assets |
 | Firmware updates | from the manufacturer, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
 | Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant; back to TeddyBox: boot slot switch in the plugin's installer |
@@ -744,6 +745,12 @@ read from the flash dump):
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:
   high tones came out as strong spurs below them, nothing above 10 kHz
   reached the speaker. See `docs/original-firmware.md`.
+- **Charger sound**: put on the charger while it is on, the box plays the
+  original firmware's two tones (587 Hz for 95 ms, then 880 Hz for 1.5 s,
+  fading out) from the DAC's beep generator, at the current volume, also over
+  a running story. The charger must be there for 1 s, so a box wobbling on
+  the station does not repeat it. An ear beep ends it. No sound when it is
+  taken off, when it is switched on while on the charger, or while it is off.
 - **Speaker EQ** in the DAC's own biquads (no CPU load), headphones stay
   flat. `speaker_eq` in the INI, on the setup page and in Home Assistant:
   - `full` (default, "Optimized"): 4th order Butterworth high-pass at 150 Hz,
