@@ -46,6 +46,7 @@
 #include "bootsel.h"
 #include "sd_retry.h"
 #include "cloud_internal.h"
+#include "cloud_time.h"
 #include "taf_verify.h"
 #include "rtnl.h"
 
@@ -358,51 +359,13 @@ exit:
 /* time request handler                                 */
 /********************************************************/
 
-esp_err_t cloud_set_time_cbr(void *ctx, uint8_t *data, size_t length)
-{
-    if (length <= 5 || length > 32)
-    {
-        return ESP_OK;
-    }
-
-    char str[33];
-    memcpy(str, data, length);
-    str[length] = 0;
-    ESP_LOGI(TAG, "Received time string: %s", str);
-
-    time_t unixTime = atol(str);
-    if (unixTime == 0 && strcmp(str, "0") != 0)
-    {
-        return ESP_FAIL;
-    }
-
-    maint_clock_synced(unixTime);
-    struct timeval tv = {
-        .tv_sec = unixTime,
-        .tv_usec = 0};
-
-    if (settimeofday(&tv, NULL) == -1)
-    {
-        return ESP_FAIL;
-    }
-
-    time_t currentTime;
-    struct tm *timeInfo;
-    char buffer[80];
-
-    time(&currentTime);
-    timeInfo = localtime(&currentTime);
-
-    strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", timeInfo);
-    ESP_LOGI(TAG, "Current Date and Time: %s", buffer);
-
-    return CBR_CLOSE_OK;
-}
-
 esp_err_t cloud_set_time(void)
 {
+    cloud_time_t answer = {0};
     http_parser_t http_parser_handler_ctx = {
-        .http_data_cbr = &cloud_set_time_cbr,
+        .http_status_cbr = &cloud_time_status_cbr,
+        .http_data_cbr = &cloud_time_data_cbr,
+        .ctx = &answer,
         .header_buffer = cloud_header_buffer()};
     if (!http_parser_handler_ctx.header_buffer)
     {
@@ -416,9 +379,33 @@ esp_err_t cloud_set_time(void)
         .data_received_ctx = &http_parser_handler_ctx};
 
     esp_err_t ret = cloud_request(&req);
+    /* the request can work without a time in it: an error page of a proxy,
+       another server on that port. That is not teddyCloud (#180) */
+    time_t unixTime = cloud_time_result(&answer);
+    if (!unixTime)
+    {
+        if (answer.status)
+        {
+            ESP_LOGE(TAG, "No time from %s:%d (HTTP %d), not used as cloud", CLOUD_HOST, CLOUD_PORT, answer.status);
+        }
+        return ret == ESP_OK ? ESP_FAIL : ret;
+    }
 
+    maint_clock_synced(unixTime);
+    struct timeval tv = {
+        .tv_sec = unixTime,
+        .tv_usec = 0};
+    if (settimeofday(&tv, NULL) == -1)
+    {
+        return ESP_FAIL;
+    }
 
-    return ret;
+    char buffer[80];
+    struct tm timeInfo;
+    localtime_r(&unixTime, &timeInfo);
+    strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &timeInfo);
+    ESP_LOGI(TAG, "Current Date and Time: %s", buffer);
+    return ESP_OK;
 }
 
 /********************************************************/
