@@ -626,7 +626,7 @@ static void cloud_task(void *ctx)
 
         teddycloud_up = cloud_available && active_backend == BACKEND_TEDDYCLOUD;
         cloud_ready = cloud_available && wifi_is_connected();
-        /* both wait for a tonie start to settle (#148: at a start the
+        /* names, freshness and claim wait for a tonie start to settle (#148: at a start the
            names, the time request and RTNL ran next to the decoder start) */
         bool settling = pb_settling();
         if (teddycloud_up && !settling)
@@ -651,7 +651,10 @@ static void cloud_task(void *ctx)
            stack): 28 Nov, end of a tonie: check of the new download, RTNL
            connection and this handshake together left 1.4 KB, WiFi could
            not allocate a buffer */
-        if (cloud_available && !playing && !taf_verify_running() &&
+        /* nor while a figure was just placed and its decoder is about to start,
+           and pb_is_busy(): a playback that is just ending starts that check
+           when it closes its file (#148) */
+        if (cloud_available && !playing && !settling && !pb_is_busy() && !taf_verify_running() &&
             (!fc_done || fc_age >= fc_interval || after_play))
         {
             fc_played = false;

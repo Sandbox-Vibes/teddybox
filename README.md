@@ -520,7 +520,10 @@ started / stopped, volume (level and dB as the original), ears, slap
 (`TeddyBox <version>`) after connecting. Only while teddyCloud is the
 backend in use, never to the manufacturer-cloud fallback; events while it is not
 reachable are dropped. The connection is closed after a minute without
-events (it costs RAM). `rtnl = 0` switches it off.
+events, and at once when a download or another request needs its memory
+(see "one TLS connection at a time" below). It opens at the earliest 8 s
+after a figure was placed; the events of that time are kept (up to the
+length of the queue) and sent then. `rtnl = 0` switches it off.
 
 teddyCloud reads the figure UID with a sign-extension bug: a UID whose lower
 half is `0x80000000` or more shows up with `FFFFFFFF` in front in its event
@@ -545,7 +548,8 @@ QEMU test `tests/qemu/mkqrtnl.sh run` (checks teddyCloud's `/api/sse`).
   a check asked for while a figure plays (the latest one) starts when the
   playback ends, and a figure placed during a check pauses it the same way
   (every burst of SD timeouts in #89 began with a check next to the
-  playback); power off stops it. A damaged file is renamed to `<file>.bad`
+  playback); power off stops it. It also waits (at most 15 s) for an open
+  connection to teddyCloud to end. A damaged file is renamed to `<file>.bad`
   and downloaded again next time (`tests/qemu/qemu_verify_test.c`).
 - A failed download (teddyCloud unreachable or without the content) plays
   the original's network error sound. A figure that needs a download first
@@ -621,8 +625,9 @@ as for the figure names):
   goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`.
 - It polls `cmd.json` every 5 s while it is awake (10 s while a figure plays)
   and runs each command once (the last id is kept in NVS). Like the RTNL
-  connection it waits during downloads, TLS handshakes and the check of a
-  new file, the tight spots for the RAM. Its buffers (about 9 KB with the
+  connection it waits during downloads, TLS handshakes, the check of a new
+  file and the first 8 s after a figure was placed, the tight spots for the
+  RAM. Its buffers (about 9 KB with the
   task) only exist while it is on. Commands older than 10 minutes are skipped
   when the box wakes up, settings are always applied.
 - On by default once teddyCloud and its web port are set; `tc_remote = 0`
@@ -1241,6 +1246,13 @@ Notes on the IDF 5 port:
   buffers (about 25 KB, from the first figure on). Ears, accelerometer and
   battery share one task (`[TB] io`, 50 ms tick, 3.5 KB stack) instead of
   three (8.5 KB).
+- One TLS connection at a time (`main/tls_slot.c`), from the handshake to the
+  close: cloud requests, downloads, RTNL, the connection check of the setup
+  page and the online update take turns. The connection check (after 10 s)
+  and the online update (after 30 s) go ahead anyway. RTNL gives way within
+  100 ms. A connection on which nothing can be sent for 5 s is given up
+  (`main/tls_write.c`). In the first 8 s after a figure was placed, only
+  downloads and the time request may connect.
 - Task stacks are sized from the box's own measurements (`MEM: stack
   unused` in the log, every 30 s while playing), each with at least 1 KB
   left: decoder 18 KB, NFC 4.5 KB, mqtt_ha 5 KB, RTNL 4 KB, read-ahead
