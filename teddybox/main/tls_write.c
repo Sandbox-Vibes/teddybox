@@ -2,10 +2,22 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "lwip/sockets.h"
 
 #include "tls_write.h"
 
 static const char *TAG = "TLS";
+
+void tls_send_timeout(esp_tls_t *tls)
+{
+    int fd = -1;
+    struct timeval tv = {.tv_sec = TLS_SEND_TIMEOUT_MS / 1000, .tv_usec = (TLS_SEND_TIMEOUT_MS % 1000) * 1000};
+    if (esp_tls_get_conn_sockfd(tls, &fd) != ESP_OK || fd < 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0)
+    {
+        ESP_LOGW(TAG, "Send timeout not set");
+    }
+}
 
 bool tls_write_all(esp_tls_t *tls, const void *buf, size_t len)
 {

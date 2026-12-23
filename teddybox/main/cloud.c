@@ -120,6 +120,10 @@ esp_tls_t *cloud_connect_teddycloud(void)
         tls = NULL;
     }
     mempeak_leave(peak);
+    if (tls)
+    {
+        tls_send_timeout(tls);
+    }
     return tls;
 }
 
@@ -243,6 +247,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
     }
 
     ESP_LOGI(TAG, "Connection to '%s' established...", req->host);
+    tls_send_timeout(tls);
 
     if (!tls_write_all(tls, request, strlen(request)) ||
         (req->body && !tls_write_all(tls, req->body, req->body_len)))

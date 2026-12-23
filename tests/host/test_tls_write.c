@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include "esp_timer.h"
@@ -47,6 +49,14 @@ ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *data, size_t len)
     return n;
 }
 
+static int sock[2];
+esp_err_t esp_tls_get_conn_sockfd(esp_tls_t *tls, int *sockfd)
+{
+    (void)tls;
+    *sockfd = sock[0];
+    return ESP_OK;
+}
+
 static int run(int m, const char *text, int *ms)
 {
     mode = m;
@@ -70,6 +80,14 @@ int main(void)
     check(!run(STALL_MIDWAY, text, &ms) && sent_len == 14 && ms < TLS_WRITE_STALL_MS + 2000, "stall in the middle: given up");
     check(!run(RESET, text, &ms) && calls == 1 && ms < 100, "error: fails at once");
     check(run(PARTIAL, "", &ms) && calls == 0, "nothing to send: ok");
+    struct timeval snd = {0}, rcv = {.tv_sec = 10};
+    socklen_t l = sizeof(snd);
+    socketpair(AF_UNIX, SOCK_STREAM, 0, sock);
+    setsockopt(sock[0], SOL_SOCKET, SO_RCVTIMEO, &rcv, sizeof(rcv));
+    tls_send_timeout(NULL);
+    getsockopt(sock[0], SOL_SOCKET, SO_SNDTIMEO, &snd, &l);
+    getsockopt(sock[0], SOL_SOCKET, SO_RCVTIMEO, &rcv, &l);
+    check(snd.tv_sec * 1000 + snd.tv_usec / 1000 == TLS_SEND_TIMEOUT_MS && rcv.tv_sec == 10, "send timeout short, receive timeout kept");
     printf(fails ? "tls_write: %d FAILED\n" : "tls_write: all ok\n", fails);
     return fails != 0;
 }
