@@ -5,8 +5,8 @@ firmware `toniebox-esp32-eu` v5.235.0 built with ESP-IDF v5.0.1. No keys,
 passwords, network names or device identifiers are reproduced here.
 
 The original firmware has almost no readable log texts (its own logger), so
-constants like buffer sizes, timings or the CPU clock cannot be read from
-strings; that would need disassembly.
+constants like buffer sizes or timings cannot be read from strings. Some of
+them were read from the disassembly, see "Read from the disassembly".
 
 ## Flash layout
 
@@ -115,6 +115,40 @@ shows the original firmware after an update of its own:
   without internet access.
 - `HW_REVISION` is not all zero in this dump.
 
+## Read from the disassembly (v5.236.0, 2026-12-23)
+
+Static reading of `toniebox-esp32-eu` v5.236.0 from an unpatched dump;
+nothing here was measured or tried on the box.
+
+**Ears and position (`hmi_task.c`)**, the times are in the code:
+
+| Condition | Result in the code |
+|---|---|
+| one ear held 3 s | an event of its own, once per press |
+| both ears held 5 s, box not upside down | one event |
+| both ears held 10 s, box upside down | one of two events, chosen by the level of an input |
+
+What the events do was not followed. Interpretation: 5 s is the WiFi setup /
+offline mode, and the two 10 s events are restart and, on the charger,
+factory reset; this fits the known gestures (README, "Gestures"). The
+meaning of the 3 s event is not known.
+
+**Audio (`CO3100.c`, `pcm_handler.c`, `pl_task.c`)**
+
+- DAC clock registers: see "DAC3100 clocks" below. Processing block PRB_P25.
+- The 16 volume steps for speaker and headphones are identical to
+  `vol_table_spk` and `vol_table_hp` in `dac3100.c`.
+- Ear press sounds come from the DAC's beep generator, 20 ms each: 500 Hz
+  down, 800 Hz up, twice 300 Hz at the lowest step, twice 1000 Hz at the
+  highest.
+- I2S: master, BCLK GPIO 11, WS 12, data 10, no MCLK, 2 DMA descriptors of
+  320 frames, set up at 16 kHz first.
+- The buffer between player and I2S holds at most 18432 bytes, about 96 ms at
+  48 kHz stereo. A decode step of more than 30 ms is logged.
+
+**Not looked at:** sleep times, NFC polling, WiFi retries, charging, the
+steps of a self-update, and what the factory reset erases.
+
 ## SD card layout of the original
 
 - `content/<dir>/<file>.tmp`: downloads go to a `.tmp` file that is renamed
@@ -145,5 +179,10 @@ the TLV320DAC3100 data sheet limits (110 / 49.152 / 6.758 MHz). A recorded
 test tone file showed strong spurs below high tones (12.5 kHz -> 10.3 kHz,
 16 kHz -> 6.8 kHz, 6.3-10 kHz with a spur 2.4 kHz below) while the decoded
 PCM was clean. Now R=2, J=32, NDAC 2, MDAC 8, DOSR 128 (98.3 / 49.152 / 6.144
-MHz at 48 kHz). Not yet compared with the original firmware's registers.
+MHz at 48 kHz).
+
+The original firmware (v5.236.0, `CO3100.c`) writes exactly the former values
+(registers 5/6/7/8/11/12/13/14 = 0x96, 0x20, 0, 0, 0x84, 0x86, 1, 0), so at
+48 kHz it runs the chip outside the data sheet limits itself. The spurs were
+only recorded with TeddyBox, not with the original. No reason to go back.
 
