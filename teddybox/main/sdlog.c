@@ -231,7 +231,7 @@ void sdlog_start(void)
     xSemaphoreGive(lock);
     writing = true;
     stopped = false;
-    if (xTaskCreate(writer_task, "sdlog", 4096 /* 2.4 KB unused of 5 KB in log 14 */, NULL, 1, &writer) != pdPASS)
+    if (xTaskCreate(writer_task, "sdlog", 5120, NULL, 1, &writer) != pdPASS)
     {
         writing = false;
         return;
