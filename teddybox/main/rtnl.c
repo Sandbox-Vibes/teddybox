@@ -12,6 +12,7 @@
 #include "cloud.h"
 #include "playback.h"
 #include "tls_slot.h"
+#include "tls_write.h"
 #include "settings.h"
 #include "dac3100.h"
 
@@ -87,24 +88,6 @@ void rtnl_volume(int percent)
     uint8_t p[12];
     rtnl_payload_volume(p, dac3100_volume_half_db(percent), dac3100_volume_index(percent));
     rtnl_log2(RTNL2_FUGR_VOLUME, RTNL2_FUNC_VOLUME_CHANGE, p, sizeof(p));
-}
-
-static bool rtnl_write(esp_tls_t *tls, const uint8_t *buf, size_t len)
-{
-    size_t done = 0;
-    while (done < len)
-    {
-        int r = esp_tls_conn_write(tls, buf + done, len - done);
-        if (r >= 0)
-        {
-            done += r;
-        }
-        else if (r != ESP_TLS_ERR_SSL_WANT_READ && r != ESP_TLS_ERR_SSL_WANT_WRITE)
-        {
-            return false;
-        }
-    }
-    return true;
 }
 
 static size_t rtnl_encode(uint8_t *out, const rtnl_item_t *it)
@@ -245,14 +228,14 @@ static void rtnl_task(void *arg)
             snprintf(ver, sizeof(ver), "TeddyBox %s", app->version);
             size_t n = rtnl_encode_log2(buf, esp_timer_get_time() / 1000, rtnl_sequence++, RTNL2_FUGR_FIRMWARE,
                                         RTNL2_FUNC_FIRMWARE_VERSION, (const uint8_t *)ver, strlen(ver));
-            if (!rtnl_write(tls, buf, n))
+            if (!tls_write_all(tls, buf, n))
             {
                 rtnl_close(&tls, &slot);
                 continue;
             }
         }
         size_t n = rtnl_encode(buf, &it);
-        if (!rtnl_write(tls, buf, n))
+        if (!tls_write_all(tls, buf, n))
         {
             ESP_LOGW(TAG, "Connection lost");
             rtnl_close(&tls, &slot);

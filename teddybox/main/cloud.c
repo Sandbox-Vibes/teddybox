@@ -23,6 +23,7 @@
 #include "esp_ota_ops.h"
 #include "esp_tls.h"
 #include "tls_slot.h"
+#include "tls_write.h"
 #include "mbedtls/x509_crt.h"
 #include "nvs_flash.h"
 
@@ -243,35 +244,11 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
 
     ESP_LOGI(TAG, "Connection to '%s' established...", req->host);
 
-    size_t written_bytes = 0;
-    size_t request_len = strlen(request);
-    do
+    if (!tls_write_all(tls, request, strlen(request)) ||
+        (req->body && !tls_write_all(tls, req->body, req->body_len)))
     {
-        int ret = esp_tls_conn_write(tls, request + written_bytes, request_len - written_bytes);
-        if (ret >= 0)
-        {
-            written_bytes += ret;
-        }
-        else if (ret != ESP_TLS_ERR_SSL_WANT_READ && ret != ESP_TLS_ERR_SSL_WANT_WRITE)
-        {
-            ESP_LOGE(TAG, "esp_tls_conn_write returned: [0x%02X](%s)", ret, esp_err_to_name(ret));
-            goto exit;
-        }
-    } while (written_bytes < request_len);
-
-    written_bytes = 0;
-    while (req->body && written_bytes < req->body_len)
-    {
-        int ret = esp_tls_conn_write(tls, req->body + written_bytes, req->body_len - written_bytes);
-        if (ret >= 0)
-        {
-            written_bytes += ret;
-        }
-        else if (ret != ESP_TLS_ERR_SSL_WANT_READ && ret != ESP_TLS_ERR_SSL_WANT_WRITE)
-        {
-            ESP_LOGE(TAG, "esp_tls_conn_write (body) returned: [0x%02X](%s)", ret, esp_err_to_name(ret));
-            goto exit;
-        }
+        ESP_LOGE(TAG, "Sending the request failed");
+        goto exit;
     }
 
     bool connected = true;
