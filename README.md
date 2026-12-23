@@ -743,7 +743,8 @@ read from the flash dump):
   DAC_MOD_CLK 6.144 MHz, DOSR 128. The values taken over earlier from
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:
   high tones came out as strong spurs below them, nothing above 10 kHz
-  reached the speaker. See `docs/original-firmware.md`.
+  reached the speaker. The original firmware uses the same former values.
+  See `docs/original-firmware.md`.
 - **Speaker EQ** in the DAC's own biquads (no CPU load), headphones stay
   flat. `speaker_eq` in the INI, on the setup page and in Home Assistant:
   - `full` (default, "Optimized"): 4th order Butterworth high-pass at 150 Hz,
