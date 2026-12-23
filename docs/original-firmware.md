@@ -109,10 +109,8 @@ shows the original firmware after an update of its own:
   `UNDEFINED`). When it does that is not known; booting it "on probation"
   to get back to TeddyBox automatically is therefore not reliable.
 - `FACTORY_RESET` in `TB_META` only appears in the PD app, not in the EU
-  app: it is a production flag, not the factory reset by ear gesture. What
-  that reset changes in NVS (probably `TB_WIFI`, maybe `FIRST_BOOT_EU`) is
-  not known yet; it needs a dump before and right after a reset, made
-  without internet access.
+  app: it is a production flag, not the factory reset by ear gesture. For
+  what that reset changes, see "Factory reset" below.
 - `HW_REVISION` is not all zero in this dump.
 
 ## Read from the disassembly (v5.236.0, 2026-12-23)
@@ -128,10 +126,34 @@ nothing here was measured or tried on the box.
 | both ears held 5 s, box not upside down | one event |
 | both ears held 10 s, box upside down | one of two events, chosen by the level of an input |
 
-What the events do was not followed. Interpretation: 5 s is the WiFi setup /
-offline mode, and the two 10 s events are restart and, on the charger,
-factory reset; this fits the known gestures (README, "Gestures"). The
-meaning of the 3 s event is not known.
+The two 10 s events were followed: without the charger it is a restart, on
+the charger the factory reset (next section). Interpretation, not followed:
+5 s is the WiFi setup / offline mode. The meaning of the 3 s event is not
+known.
+
+**Factory reset** (upside down, on the charger, both ears 10 s), in this order:
+
+1. The boot slot is set to the one named by `TB_OTA/PD` (`ota_0` as
+   delivered, the production firmware). If that fails, the reset stops here.
+2. `TB_WIFI`: `SSID0`-`SSID6` and `PW0`-`PW6` are erased, `INDEX` is set to 0.
+3. SD card: everything in `content/` is deleted, except folders whose name is
+   a hex number from `00000000` to `00000003` (the languages of the system
+   sounds), then everything in `trashcan/`. This ends after 10 minutes at
+   the latest.
+4. The settings kept in RTC memory (volume and others) are cleared.
+5. `TB_META/FIRST_BOOT_EU` is set to 1, then the box switches off.
+
+The reset routine does not touch `TB_SETTINGS` (language, region, battery
+thresholds), the certificates in the assets partition, the firmware slots
+themselves, or other folders on the SD card. Whether a message goes to the
+server before was not checked; nothing in the known requests refers to the
+household.
+
+The next start is therefore the production firmware, not the EU firmware.
+What it does then (probably WiFi setup and loading the EU firmware again) was
+not followed. It uses the host `fcs.tbs.toys`. With TeddyBox in the slot
+`TB_OTA/PD` points to, TeddyBox would start instead, without stored WiFi and
+without the figures' files.
 
 **Audio (`CO3100.c`, `pcm_handler.c`, `pl_task.c`)**
 
@@ -155,8 +177,8 @@ meaning of the 3 s event is not known.
   48 kHz stereo. A decode step of more than 30 ms is logged.
 
 **Not looked at:** sleep times, NFC polling, WiFi retries, the charging
-logic, the charger sound of a box that is off, the steps of a self-update,
-and what the factory reset erases.
+logic, the charger sound of a box that is off, and the steps of a
+self-update.
 
 ## SD card layout of the original
 
