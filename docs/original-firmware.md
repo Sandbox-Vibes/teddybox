@@ -141,13 +141,22 @@ meaning of the 3 s event is not known.
 - Ear press sounds come from the DAC's beep generator, 20 ms each: 500 Hz
   down, 800 Hz up, twice 300 Hz at the lowest step, twice 1000 Hz at the
   highest.
+- **Charger sound** (same in v5.235.0): not a file but two tones from the
+  beep generator, rising: 587 Hz (D5) for 95 ms, then 880 Hz (A5) for
+  1470 ms, started 100 ms after the first. The first tone is constant, the
+  second fades out: the beep level is lowered in single steps down to the
+  minimum over its length. Played when the charger is connected, after the
+  input was stable for 1000 ms; no sound when it is removed. In one state of
+  the main task (not identified) it is put off until later. Not compared by
+  ear or with a recording yet (#112).
 - I2S: master, BCLK GPIO 11, WS 12, data 10, no MCLK, 2 DMA descriptors of
   320 frames, set up at 16 kHz first.
 - The buffer between player and I2S holds at most 18432 bytes, about 96 ms at
   48 kHz stereo. A decode step of more than 30 ms is logged.
 
-**Not looked at:** sleep times, NFC polling, WiFi retries, charging, the
-steps of a self-update, and what the factory reset erases.
+**Not looked at:** sleep times, NFC polling, WiFi retries, the charging
+logic, the charger sound of a box that is off, the steps of a self-update,
+and what the factory reset erases.
 
 ## SD card layout of the original
 
