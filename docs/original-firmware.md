@@ -143,8 +143,8 @@ known.
 4. The settings kept in RTC memory (volume and others) are cleared.
 5. `TB_META/FIRST_BOOT_EU` is set to 1, then the box switches off.
 
-The reset routine does not touch `TB_SETTINGS` (language, region, battery
-thresholds), the certificates in the assets partition, the firmware slots
+The reset routine does not touch the region and the battery thresholds in
+`TB_SETTINGS`, the certificates in the assets partition, the firmware slots
 themselves, or other folders on the SD card. Whether a message goes to the
 server before was not checked; nothing in the known requests refers to the
 household.
@@ -154,6 +154,16 @@ What it does then (probably WiFi setup and loading the EU firmware again) was
 not followed. It uses the host `fcs.tbs.toys`. With TeddyBox in the slot
 `TB_OTA/PD` points to, TeddyBox would start instead, without stored WiFi and
 without the figures' files.
+
+Measured on a box with v5.237.0 (issue #172, NVS and `otadata` before and
+after the reset; the box had only the original firmware):
+
+- `TB_SETTINGS/LANG_ID` went back to the value of `FAC_LANG_ID`. This was not
+  seen in the disassembly of v5.236.0.
+- `TB_META/FIRST_BOOT_EU` went from 0 to 1 and `TB_WIFI/INDEX` from 1 to 0,
+  as in the steps above.
+- One `otadata` entry went from seq 0x1b to 0x1e, which selects `ota_2`. On that box
+  the production firmware is in `ota_2`, which fits step 1.
 
 **Audio (`CO3100.c`, `pcm_handler.c`, `pl_task.c`)**
 
