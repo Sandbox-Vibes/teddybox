@@ -828,7 +828,9 @@ often right after a long download.
 - A download that loses its connection midway is resumed automatically
   with `Range` while the figure stays on the box and keeps playing what is
   there: up to 6 attempts after 2, 4, 8, 15, 30 and 30 s, counted again
-  after every attempt that brought data. the manufacturer's CDN sometimes drops
+  after every attempt that brought data. Without WiFi (router restart) no
+  attempt is counted: the download waits up to 10 minutes for the WiFi and
+  then goes on. The manufacturer's CDN sometimes drops
   connections that teddyCloud passes through slowly (teddycloud#585). If a
   server ignores the `Range`, the part already on the card is skipped
   instead of overwritten. Log: `[CDL] Connection lost at <x> of <y> bytes,

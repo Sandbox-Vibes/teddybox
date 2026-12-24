@@ -1,6 +1,6 @@
 # own task watchdog: taskwatch.c; minimal mDNS responder: mdns_min.c
 set(srcs
-    "ledman.c" "main.c" "cloud.c" "cloud_check.c" "charge_model.c" "charge_led.c" "discharge_model.c" "discharge_rec.c" "cloud_download.c" "cloud_claim.c" "cloud_http.c" "memdiag.c" "mempeak.c"
+    "ledman.c" "main.c" "cloud.c" "cloud_check.c" "charge_model.c" "charge_led.c" "discharge_model.c" "discharge_rec.c" "cloud_download.c" "cloud_resume.c" "cloud_claim.c" "cloud_http.c" "memdiag.c" "mempeak.c"
     "tls_slot.c" "tls_write.c"
     "tls_mfl.c" "ogg_pos.c" "nfc.c" "ota.c" "playback.c" "pipeline_reset.c" "wifi.c" "accel.c"
     "settings.c" "sfx.c" "battery.c" "battery_pct.c" "bootsel.c" "freshness.c" "tonie_names.c"
