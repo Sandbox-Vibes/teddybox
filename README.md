@@ -384,9 +384,11 @@ Written by the setup page; all keys are optional.
 | `tc_box_settings` | 1 | take over the box settings changed in teddyCloud (max. volume, LED, slap, as for the original firmware), see below; independent of the TeddyBox plugin |
 | `tc_remote` | 1 | remote control through the teddyCloud plugin: status, commands, crash log (needs `tc_web_port`), see "teddyCloud plugin" |
 | `tc_log`, `tc_firmware` | 0, 0 | reserved: whole log to teddyCloud, firmware updates from teddyCloud (not implemented yet) |
-| `idle_timeout` | 60 | seconds until power off |
+| `idle_timeout` | 60 | seconds until power off, 10 or more; read at the start, so a change from the plugin counts from the next start |
 | `speaker_eq` | `full` | `off`, `lowcut`, `full`, see Audio |
 | `led_brightness` | 3 | 0 (off) to 3 |
+| `charge_led` | 0 | charging light while switched off on the station, see "What works" |
+| `battery_test` | 0 | battery test mode, debug build only, see "Power" |
 | `slap`, `slap_reverse` | 3, 0 | slap on the side for next/previous chapter: 0 off, 1 firm to 5 light |
 | `tilt` | 3 | tilt for chapter/seek: 0 off, 1 far to 5 a little |
 | `update_hour` | 3 | nightly update, -1 off |
@@ -579,6 +581,7 @@ unfinished download, one after another.
   this version are skipped. **The tokens give access to the figure's content in
   the cloud: whoever has the SD card has them.** Delete the `TOKENS` folder to
   remove them.
+- At most 32 tonies per night, the rest follows in the next nights.
 - Planned when the box goes to sleep, at least one hour after the last run.
   Changing `update_hour` (setup page) plans it again for the new hour.
 - Needs a valid clock (set from teddyCloud on every connection; kept in deep
@@ -634,8 +637,8 @@ as for the figure names):
 ## Home Assistant
 
 With `mqtt_host` set, the box registers itself via MQTT discovery as device
-"TeddyBox" (`<id>` = `teddybox_<mac>`, 40 entities). The names below are the
-English ones; with `text_language = de` Home Assistant gets them in German.
+"TeddyBox" (`<id>` = `teddybox_<mac>`, 39 entities, one more in the debug build). The names below
+are the English ones; with `text_language = de` Home Assistant gets them in German.
 
 | Entities | |
 |---|---|
@@ -649,10 +652,12 @@ English ones; with `text_language = de` Home Assistant gets them in German.
 | Headphones, WiFi signal | |
 | LED brightness, Slap (sensitivity), Slap reversed, Tilt (sensitivity), Speaker sound | settings, applied at once and saved to the INI |
 | Stop, Next/Previous chapter, Power off | buttons |
+| Charging light (switched off) | setting, see "Charging light while switched off" under "What works" |
+| Battery test mode | setting, debug build only, see "Power" |
 | Start original firmware | button, disabled by default in Home Assistant |
 | Start setup | button: restarts into setup mode (in the home network, see "Setup page") |
 | Sleep timer | number in minutes (0 off, up to 240), shows the minutes left; see "Sleep timer" |
-| Diagnostics | free heap (now and minimum), start time, reason of the last start, firmware slot, last nightly update |
+| Diagnostics | free heap (now and minimum), start time, reason of the last start, firmware slot, last nightly update, battery curve (discharges learned), last discharge |
 
 Topics: `teddybox/<mac>/state` and `/diag` (JSON),
 `teddybox/<mac>/availability` (`online`/`offline`, also as last will) and
@@ -790,7 +795,8 @@ encodes); a SILK/hybrid packet is skipped with a log hint to use
   playback and needs one free block of that size. While nothing plays, a
   block of that size is kept and given back right before the start, so a
   heap cut up by downloads and TLS handshakes cannot stop it. If the start
-  fails anyway, the box tries once more and then gives up cleanly (LED
+  fails anyway, the box tries up to 3 more times, a second apart, and then
+  gives up cleanly (LED
   "failed", `Pipeline did not start`) instead of looking as if it played.
 - Output is bit exact with the libopus reference (32 bit multiply path, as
   on every 32 bit CPU): `tests/qemu/qemu_codec_test.c` and
@@ -822,8 +828,10 @@ often right after a long download.
 - Playback reopens and retries failed reads. While the figure is still
   downloading it waits up to 3 s for data instead of treating it as the end.
 - Downloads are written in 4 KiB blocks aligned to the file offset. A failed
-  write reopens the file and retries up to 3 times. `received` only counts
+  write reopens the file and retries up to 4 times. `received` only counts
   data that reached the card, so a resume continues at the right place.
+- The 3 s are per attempt: as long as the download runs, the playback asks
+  again and goes on once the data is there.
 - A download that loses its connection midway is resumed automatically
   with `Range` while the figure stays on the box and keeps playing what is
   there: up to 6 attempts after 2, 4, 8, 15, 30 and 30 s, counted again
@@ -1040,6 +1048,9 @@ teddyCloud (`cloud_host`) and the MQTT broker (`mqtt_host`), plus WiFi,
 DHCP, ARP and DNS lookups for those host names in the local network. No
 time servers (the time comes from teddyCloud), no telemetry. It shows up
 in the router as `teddybox-xxxx`. Inbound, nothing listens in normal mode.
+teddyCloud's box port is TLS with the box certificate. MQTT (with its user
+and password) and teddyCloud's web port (tonie names, plugin) are not
+encrypted: use them in a network you trust.
 
 In setup mode in the home network the box also serves the setup page,
 answers mDNS for `teddybox-xxxx.local`, and on "Install vX.Y.Z" downloads
