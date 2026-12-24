@@ -13,7 +13,8 @@
  *
  * Users: the requests of the cloud task (time, freshness, claim, content
  * downloads), the RTNL connection, the connection check of the setup page
- * and the firmware download from GitHub.
+ * and the firmware download from GitHub. The figure names (plain HTTP) take
+ * it too, their buffers do not fit next to a handshake.
  *
  * tls_slot_take() waits at most wait_ms and returns whether the slot was
  * taken; pass that to tls_slot_give(). A long holder (the RTNL connection)

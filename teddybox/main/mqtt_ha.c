@@ -25,6 +25,7 @@
 #include "mqtt_ha_payload.h"
 #include "settings.h"
 #include "playback.h"
+#include "mempeak.h"
 #include "battery.h"
 #include "control.h"
 #include "wifi.h"
@@ -195,6 +196,10 @@ static void mqtt_publish_diag(void)
     }
 }
 
+/* the discovery messages (about 11 KB in one go) wait for a tonie start to
+   settle, at most this long */
+#define DISCOVERY_WAIT_MS 15000
+
 static void mqtt_ha_task(void *arg)
 {
     /* static: the task runs once, and the name lookup in mqtt_collect_state
@@ -206,6 +211,8 @@ static void mqtt_ha_task(void *arg)
     UBaseType_t stack_warned = 0;
     TickType_t last_sent = 0;
     TickType_t last_diag = 0;
+    TickType_t announce_since = 0;
+    bool announce_waits = false;
 
     /* start the client once the box has an address: started before, the
        first connect fails at once and the client waits its reconnect time
@@ -230,10 +237,21 @@ static void mqtt_ha_task(void *arg)
 
         bool force = publish_now;
         publish_now = false;
-        if (announce)
+        if (announce && !announce_waits)
+        {
+            announce_waits = true;
+            announce_since = xTaskGetTickCount();
+        }
+        if (announce &&
+            (!pb_settling() || xTaskGetTickCount() - announce_since >= pdMS_TO_TICKS(DISCOVERY_WAIT_MS)))
         {
             announce = false;
+            announce_waits = false;
+            /* not next to a TLS handshake or a decoder start: log 17, they
+               ran together with the time request and left 1.9 KB (#148) */
+            bool peak = mempeak_enter("HA discovery", 8000);
             mqtt_publish_discovery();
+            mempeak_leave(peak);
             force = true;
         }
 

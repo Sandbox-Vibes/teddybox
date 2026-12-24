@@ -1712,6 +1712,10 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
 
     /* events of a run that ended on its own (jingle just finished) are stale now */
     audio_event_iface_discard(evt);
+    /* counted from the real start as well: after the start jingle the tonie
+       begins seconds after it was asked for, and what waits for
+       pb_settling() came too early (log 17, #148) */
+    pb_mark_start();
     pb_mempeak_taken = mempeak_enter("playback start", 5000);
     pb_mempeak_since = xTaskGetTickCount();
     pb_dec_reserve_give();

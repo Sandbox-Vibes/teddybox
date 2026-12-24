@@ -268,8 +268,8 @@ plain HTTP, port 80 by default, field "Web port" on the setup page) for
 series and episode of each figure from teddyCloud's `tonies.json` (or
 `tonies.custom.json`): the figure on the box first, then the others on the
 card one every 2 s, each once per start (while a figure downloads and
-plays, memory is too short for the request: the box then asks again 30 s
-later). They are kept in `tb_names.txt`
+plays, or while a TLS connection is open, memory is too short for the
+request: the box then asks again 30 s later). They are kept in `tb_names.txt`
 and also go to Home Assistant as "Figure name". If teddyCloud's web
 interface needs a login, no names are fetched (log line once). Only the
 default content folder of teddyCloud is asked (no per-box overlay). QEMU
@@ -1253,8 +1253,11 @@ Notes on the IDF 5 port:
   page and the online update take turns. The connection check (after 10 s)
   and the online update (after 30 s) go ahead anyway. RTNL gives way within
   100 ms. A connection on which nothing can be sent for 5 s is given up
-  (`main/tls_write.c`). In the first 8 s after a figure was placed, only
-  downloads and the time request may connect.
+  (`main/tls_write.c`). In the first 8 s after a figure was placed or its
+  playback began, only downloads and the time request may connect. The
+  figure names (plain HTTP) take their turn in the same way, and the
+  discovery messages for Home Assistant wait up to 15 s for the start to
+  settle.
 - Task stacks are sized from the box's own measurements (`MEM: stack
   unused` in the log, every 30 s while playing), each with at least 1 KB
   left: decoder 18 KB, NFC 4.5 KB, mqtt_ha 5 KB, RTNL 4 KB, read-ahead
