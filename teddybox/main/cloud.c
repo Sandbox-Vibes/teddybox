@@ -22,6 +22,8 @@
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_tls.h"
+#include "tls_slot.h"
+#include "tls_write.h"
 #include "mbedtls/x509_crt.h"
 #include "nvs_flash.h"
 
@@ -91,6 +93,7 @@ uint8_t *cloud_header_buffer(void)
     return b ? b->header : NULL;
 }
 
+/* the caller holds the TLS slot (tls_slot.h) */
 esp_tls_t *cloud_connect_teddycloud(void)
 {
     /* never the Boxine cloud */
@@ -117,6 +120,10 @@ esp_tls_t *cloud_connect_teddycloud(void)
         tls = NULL;
     }
     mempeak_leave(peak);
+    if (tls)
+    {
+        tls_send_timeout(tls);
+    }
     return tls;
 }
 
@@ -124,23 +131,25 @@ esp_tls_t *cloud_connect_teddycloud(void)
 #define CLOUD_READ_IDLE_MAX 6
 int cloud_taskwatch = -1;
 
-/* a TLS request of the cloud task is running (RTNL steps aside, see
-   cloud_tls_busy) */
+/* a TLS request of the cloud task is running (see cloud_tls_busy) */
 static int request_active = 0;
 
 static esp_err_t cloud_request_do(cloud_req_t *req);
 
+/* RTNL gives the slot up within 100 ms; the connection check of the setup
+   page takes a few seconds, a firmware download from GitHub minutes */
+#define CLOUD_SLOT_WAIT_MS 20000
+
 esp_err_t cloud_request(cloud_req_t *req)
 {
     __atomic_add_fetch(&request_active, 1, __ATOMIC_SEQ_CST);
-    /* let RTNL close its connection first (it checks every 100 ms): 28 Nov,
-       the freshness handshake started while RTNL was still connected and
-       free RAM fell to 2.7 KB */
-    for (int i = 0; i < 20 && rtnl_is_connected(); i++)
-    {
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
-    esp_err_t ret = cloud_request_do(req);
+    /* one TLS connection at a time (tls_slot.h): 28 Nov, the freshness
+       handshake started while RTNL was still connected and free RAM fell to
+       2.7 KB; 20 Dec, the old wait for RTNL (1 s) ran out during its
+       handshake and both ran at once (#148) */
+    bool slot = tls_slot_take("cloud request", CLOUD_SLOT_WAIT_MS);
+    esp_err_t ret = slot ? cloud_request_do(req) : ESP_ERR_TIMEOUT;
+    tls_slot_give(slot);
     __atomic_sub_fetch(&request_active, 1, __ATOMIC_SEQ_CST);
     return ret;
 }
@@ -238,36 +247,13 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
     }
 
     ESP_LOGI(TAG, "Connection to '%s' established...", req->host);
+    tls_send_timeout(tls);
 
-    size_t written_bytes = 0;
-    size_t request_len = strlen(request);
-    do
+    if (!tls_write_all(tls, request, strlen(request)) ||
+        (req->body && !tls_write_all(tls, req->body, req->body_len)))
     {
-        int ret = esp_tls_conn_write(tls, request + written_bytes, request_len - written_bytes);
-        if (ret >= 0)
-        {
-            written_bytes += ret;
-        }
-        else if (ret != ESP_TLS_ERR_SSL_WANT_READ && ret != ESP_TLS_ERR_SSL_WANT_WRITE)
-        {
-            ESP_LOGE(TAG, "esp_tls_conn_write returned: [0x%02X](%s)", ret, esp_err_to_name(ret));
-            goto exit;
-        }
-    } while (written_bytes < request_len);
-
-    written_bytes = 0;
-    while (req->body && written_bytes < req->body_len)
-    {
-        int ret = esp_tls_conn_write(tls, req->body + written_bytes, req->body_len - written_bytes);
-        if (ret >= 0)
-        {
-            written_bytes += ret;
-        }
-        else if (ret != ESP_TLS_ERR_SSL_WANT_READ && ret != ESP_TLS_ERR_SSL_WANT_WRITE)
-        {
-            ESP_LOGE(TAG, "esp_tls_conn_write (body) returned: [0x%02X](%s)", ret, esp_err_to_name(ret));
-            goto exit;
-        }
+        ESP_LOGE(TAG, "Sending the request failed");
+        goto exit;
     }
 
     bool connected = true;
@@ -640,7 +626,10 @@ static void cloud_task(void *ctx)
 
         teddycloud_up = cloud_available && active_backend == BACKEND_TEDDYCLOUD;
         cloud_ready = cloud_available && wifi_is_connected();
-        if (teddycloud_up)
+        /* both wait for a tonie start to settle (#148: at a start the
+           names, the time request and RTNL ran next to the decoder start) */
+        bool settling = pb_settling();
+        if (teddycloud_up && !settling)
         {
             /* names of the tonies from teddyCloud's web API (plain HTTP, short) */
             tonie_names_tc_step();
@@ -676,7 +665,10 @@ static void cloud_task(void *ctx)
             }
         }
 
-        cloud_claim_step(cloud_available);
+        if (!settling)
+        {
+            cloud_claim_step(cloud_available);
+        }
 
         cloud_content_req_t *req;
         if (xQueueReceive(cloud_request_queue, &req, 0) != pdTRUE)
