@@ -179,7 +179,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <nav class="tabs" role="tablist" aria-label="Bereiche">
 <button type="button" role="tab" data-tab="net">Verbindung</button>
 <button type="button" role="tab" data-tab="box">Box</button>
-<button type="button" role="tab" data-tab="tonies">Tonies</button>
+<button type="button" role="tab" data-tab="tonies">Figuren</button>
 <button type="button" role="tab" data-tab="sys">System</button>
 </nav>
 </header>
@@ -194,7 +194,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <section>
 <div class="hd"><h2 class="rd"><svg class="ic"><use href="#i-wifi"/></svg>WLAN</h2>
 <button class="linkbtn" type="button" id="rescan"><svg class="ic s"><use href="#i-redo"/></svg>Erneut suchen</button></div>
-<p class="hint">Netz auswählen oder Namen eingeben. Netze aus der Tonies-App werden automatisch übernommen.</p>
+<p class="hint">Netz auswählen oder Namen eingeben. Netze aus der App des Herstellers werden automatisch übernommen.</p>
 <p class="hint" id="netsinfo">Suche Netze …</p>
 <div class="nets" id="nets" role="radiogroup" aria-label="Gefundene Netze"></div>
 <div class="f"><label class="lb" for="ssid">Netzname (SSID)</label>
@@ -213,7 +213,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <div class="f"><label class="lb" for="cport">Port</label><input class="in" id="cport" type="number" min="1" max="65535"></div>
 <div class="f"><label class="lb" for="cwport">Web-Port</label><input class="in" id="cwport" type="number" min="0" max="65535"></div>
 </div>
-<p class="hint">Über den Web-Port (Weboberfläche von teddyCloud, meist 80) holt die Box die Namen der Tonies. 0 = nicht fragen.</p>
+<p class="hint">Über den Web-Port (Weboberfläche von teddyCloud, meist 80) holt die Box die Namen der Figuren. 0 = nicht fragen.</p>
 <div class="f"><span class="lb">CA-Zertifikat von teddyCloud</span>
 <div class="cert" id="cainfo" hidden><span class="tile"><svg class="ic"><use href="#i-shield"/></svg></span><span class="t"><b id="cainame"></b><span id="caisub"></span></span></div>
 <div class="certlinks" id="calinks" hidden><button class="linkbtn" type="button" id="caswap">Anderes Zertifikat hochladen</button></div>
@@ -228,11 +228,11 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <label class="opt"><input class="chk" id="tcremote" type="checkbox">
 <span><b>Fernsteuerung über das TeddyBox-Plugin</b><span class="hint">Status, Befehle und Absturzprotokoll über die Bibliothek von teddyCloud (braucht den Web-Port).</span></span></label>
 <label class="opt"><input class="chk" id="tcset" type="checkbox">
-<span><b>Toniebox-Einstellungen von teddyCloud übernehmen</b><span class="hint">Max. Lautstärke, LED und Klapsen aus den Toniebox-Einstellungen von teddyCloud (wie bei der Original-Firmware), wenn sie dort geändert werden. Das TeddyBox-Plugin in teddyCloud ist davon unabhängig, seine Einstellungen gelten immer.</span></span></label>
+<span><b>Box-Einstellungen von teddyCloud übernehmen</b><span class="hint">Max. Lautstärke, LED und Klapsen aus den Box-Einstellungen von teddyCloud (wie bei der Original-Firmware), wenn sie dort geändert werden. Das TeddyBox-Plugin in teddyCloud ist davon unabhängig, seine Einstellungen gelten immer.</span></span></label>
 <label class="opt"><input class="chk" id="claim" type="checkbox">
-<span><b>Aufgelegte Tonies an teddyCloud melden</b><span class="hint">Wie die Original-Box (/v1/claim): jeder aufgelegte Tonie wird teddyCloud gemeldet.</span></span></label>
+<span><b>Aufgelegte Figuren an teddyCloud melden</b><span class="hint">Wie die Original-Box (/v1/claim): jede aufgelegte Figur wird teddyCloud gemeldet.</span></span></label>
 <label class="opt"><input class="chk" id="rtnl" type="checkbox">
-<span><b>Ereignisse an teddyCloud (RTNL)</b><span class="hint">Tonie aufgelegt, Ohren, Lautstärke … für das Live-Log in teddyCloud.</span></span></label>
+<span><b>Ereignisse an teddyCloud (RTNL)</b><span class="hint">Figur aufgelegt, Ohren, Lautstärke … für das Live-Log in teddyCloud.</span></span></label>
 </div>
 </section>
 
@@ -257,21 +257,21 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </details>
 </section>
 <details class="more">
-<summary><span><b>Tonies-Cloud (Boxine)</b><small>Ausweg, wenn teddyCloud nicht erreichbar ist; User-Agent</small></span><svg class="ic"><use href="#i-chev"/></svg></summary>
+<summary><span><b>Hersteller-Cloud</b><small>Ausweg, wenn teddyCloud nicht erreichbar ist; User-Agent</small></span><svg class="ic"><use href="#i-chev"/></svg></summary>
 <div class="body">
 <div class="checks">
-<label><input class="chk" id="boxfb" type="checkbox">Direkt zur Tonies-Cloud, wenn teddyCloud nicht erreichbar ist</label>
+<label><input class="chk" id="boxfb" type="checkbox">Direkt zur Hersteller-Cloud, wenn teddyCloud nicht erreichbar ist</label>
 <label><input class="chk" id="uaorig" type="checkbox">Als Original-Firmware ausgeben (User-Agent)</label>
 </div>
-<p class="hint">Beides ist standardmäßig aus. Boxine kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Tonies-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Tonies) werden nie bei Boxine angefragt.</p>
-<div class="f"><span class="lb">CA-Zertifikat der Tonies-Cloud</span>
+<p class="hint">Beides ist standardmäßig aus. Der Hersteller kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Hersteller-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Figuren) werden nie beim Hersteller angefragt.</p>
+<div class="f"><span class="lb">CA-Zertifikat der Hersteller-Cloud</span>
 <div class="cert" id="bxcainfo" hidden><span class="tile"><svg class="ic"><use href="#i-shield"/></svg></span><span class="t"><b id="bxcainame"></b><span id="bxcaisub"></span></span></div>
 <div class="certlinks" id="bxcalinks" hidden><button class="linkbtn" type="button" id="bxcaswap">Anderes Zertifikat hochladen</button><button class="linkbtn" type="button" id="bxcadel">Entfernen</button></div>
 <label class="drop" for="bxcafile"><span class="tile"><svg class="ic"><use href="#i-up"/></svg></span>
 <span class="t"><b id="bxcaname">Datei wählen</b><span>teddyCloud: certs/client/ca.der · DER oder PEM</span></span>
 <input id="bxcafile" type="file" accept=".der,.pem,.crt,.cer"></label>
 <p class="status" id="bxcastatus"></p>
-<p class="hint">Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Tonies-Cloud wird damit abgelehnt.</p></div>
+<p class="hint">Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Hersteller-Cloud wird damit abgelehnt.</p></div>
 </div>
 </details>
 </div>
@@ -329,7 +329,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <section>
 <h2 class="rd">Ausschalten</h2>
 <div class="f"><label class="lb" for="idle">Ausschalten nach</label>
-<div class="unit"><input class="in" id="idle" type="number" min="10" step="10"><span>Sekunden ohne Tonie</span></div></div>
+<div class="unit"><input class="in" id="idle" type="number" min="10" step="10"><span>Sekunden ohne Figur</span></div></div>
 </section>
 
 <section>
@@ -350,12 +350,12 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </div>
 <div class="tlist" id="tnlist"></div>
 <section style="margin-top:8px">
-<h2 class="rd">Tonie bespielen</h2>
-<p class="hint">Eine fertige TAF-Datei (z.&nbsp;B. aus teddyCloud) oder Audiodateien wählen – Audio wird hier im Browser umgewandelt, jede Datei wird ein Kapitel. Hochgeladene Tonies sind geschützt: teddyCloud und die nächtliche Aktualisierung ersetzen sie nicht.</p>
-<div class="f"><label class="lb" for="tnseen">Tonie</label>
+<h2 class="rd">Figur bespielen</h2>
+<p class="hint">Eine fertige TAF-Datei (z.&nbsp;B. aus teddyCloud) oder Audiodateien wählen – Audio wird hier im Browser umgewandelt, jede Datei wird ein Kapitel. Hochgeladene Figuren sind geschützt: teddyCloud und die nächtliche Aktualisierung ersetzen sie nicht.</p>
+<div class="f"><label class="lb" for="tnseen">Figur</label>
 <select class="in" id="tnseen"><option value="">– zuletzt aufgelegt –</option></select>
 <input class="in mono" id="tnuid" aria-label="Oder UID eingeben" placeholder="oder UID eingeben, z. B. E00403500EEA5646" autocapitalize="characters" spellcheck="false" style="font-size:13px">
-<p class="hint">Ein neuer Tonie erscheint hier, sobald er einmal auf der Box lag (auch ohne Inhalt).</p></div>
+<p class="hint">Eine neue Figur erscheint hier, sobald sie einmal auf der Box lag (auch ohne Inhalt).</p></div>
 <div class="f"><span class="lb">Dateien</span>
 <label class="drop" for="tnfile" style="flex-wrap:wrap"><span class="tile"><svg class="ic"><use href="#i-file"/></svg></span>
 <span class="t"><b id="tnname">Dateien wählen</b><span id="tnsub">TAF oder MP3, M4A, WAV, OGG, Opus, FLAC …</span></span>
@@ -365,24 +365,24 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <ol class="aulist" id="aulist"></ol>
 <p class="status" id="tnstatus"></p></div>
 <button class="primary m" id="tnbtn" type="button">Hochladen</button>
-<p class="hint">Audio: Opus 96 kbit/s wie bei Original-Tonies; die Box bekommt nur die fertige TAF-Datei. Eine Stunde Audio dauert am PC etwa eine Minute, am Handy einige Minuten. Sehr lange Einzeldateien (ab etwa 45 Minuten) können am Handy am Speicher scheitern – besser in Kapiteln.</p>
+<p class="hint">Audio: Opus 96 kbit/s wie bei Original-Figuren; die Box bekommt nur die fertige TAF-Datei. Eine Stunde Audio dauert am PC etwa eine Minute, am Handy einige Minuten. Sehr lange Einzeldateien (ab etwa 45 Minuten) können am Handy am Speicher scheitern – besser in Kapiteln.</p>
 </section>
 
 <section>
 <h2 class="rd">Aktualisierung</h2>
 <div class="f"><label class="lb" for="uphour">Nächtliche Aktualisierung</label>
 <select class="in" id="uphour"></select>
-<p class="hint">Die Box wacht einmal täglich lautlos auf und lädt neue Versionen ihrer Tonies und abgebrochene Downloads – am Ladegerät immer. Ein Ohr drücken startet die Box normal.</p></div>
+<p class="hint">Die Box wacht einmal täglich lautlos auf und lädt neue Versionen ihrer Figuren und abgebrochene Downloads – am Ladegerät immer. Ein Ohr drücken startet die Box normal.</p></div>
 <div class="f"><label class="lb" for="upbat">Ohne Ladegerät</label>
 <select class="in" id="upbat"><option value="-1">nur am Ladegerät</option><option value="20">ab 20 % Akku</option><option value="30">ab 30 % Akku (Standard)</option><option value="50">ab 50 % Akku</option><option value="70">ab 70 % Akku</option></select></div>
 <div class="f"><label class="lb" for="fcint">Abgleich mit teddyCloud</label>
 <select class="in" id="fcint"><option value="15">alle 15 Minuten</option><option value="30">alle 30 Minuten</option><option value="60">stündlich (Standard)</option><option value="180">alle 3 Stunden</option><option value="360">alle 6 Stunden</option></select>
-<p class="hint">Fragt nach neuen Tonie-Versionen und geänderten Box-Einstellungen – nur wenn nichts spielt, außerdem nach dem Abnehmen eines Tonies.</p></div>
+<p class="hint">Fragt nach neuen Figuren-Versionen und geänderten Box-Einstellungen – nur wenn nichts spielt, außerdem nach dem Abnehmen einer Figur.</p></div>
 <div class="f"><label class="lb" for="tz">Zeitzone</label>
 <select class="in" id="tz"><option value="CET-1CEST,M3.5.0,M10.5.0/3">Mitteleuropa (Berlin, Wien, Zürich)</option><option value="GMT0BST,M3.5.0/1,M10.5.0">Großbritannien, Irland</option><option value="WET0WEST,M3.5.0/1,M10.5.0">Westeuropa (Lissabon)</option><option value="EET-2EEST,M3.5.0/3,M10.5.0/4">Osteuropa (Helsinki, Athen)</option><option value="UTC0">UTC</option><option value="EST5EDT,M3.2.0,M11.1.0">USA Ost (New York)</option><option value="CST6CDT,M3.2.0,M11.1.0">USA Mitte (Chicago)</option><option value="MST7MDT,M3.2.0,M11.1.0">USA Berge (Denver)</option><option value="PST8PDT,M3.2.0,M11.1.0">USA West (Los Angeles)</option></select>
 <p class="hint">Für die Uhrzeit der nächtlichen Aktualisierung.</p></div>
 <div class="f"><label class="lb" for="dlplay">Download beim Abspielen</label><select class="in" id="dlplay"><option value="0">unbegrenzt (Standard)</option><option value="192">192 KiB/s</option><option value="96">96 KiB/s</option></select></div>
-<p class="hint">Der Download-Takt gilt nur, solange ein Tonie läuft.</p>
+<p class="hint">Der Download-Takt gilt nur, solange eine Figur läuft.</p>
 </section>
 </div>
 
@@ -409,7 +409,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 
 <section>
 <h2 class="rd">Sicherung</h2>
-<p class="hint">Die Zertifikate sind für jede Box einzigartig – ohne sie kommt die Box weder zu teddyCloud noch zur Tonies-Cloud. Das Flash-Abbild enthält zusätzlich die Original-Firmware und die WLAN-Daten und stellt die Box mit esptool komplett wieder her.</p>
+<p class="hint">Die Zertifikate sind für jede Box einzigartig – ohne sie kommt die Box weder zu teddyCloud noch zur Hersteller-Cloud. Das Flash-Abbild enthält zusätzlich die Original-Firmware und die WLAN-Daten und stellt die Box mit esptool komplett wieder her.</p>
 <div class="note"><svg class="ic"><use href="#i-warn"/></svg><p><b>Enthält den privaten Schlüssel der Box.</b> Sicher aufbewahren und nicht weitergeben.</p></div>
 <button class="sec" id="bkunlock" type="button">Sicherung freigeben</button>
 <div class="wait" id="bkwait" hidden><div class="ring" id="bkcount">60 s</div>
@@ -440,14 +440,14 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 
 <section id="sdlog" hidden>
 <div class="hd"><h2 class="rd">Log auf der SD-Karte</h2><span class="badge" id="lgbadge">…</span></div>
-<p class="hint">Debug-Build: Die Box schreibt ihr ganzes Log (wie am seriellen Anschluss) nach tb_log.txt auf der SD-Karte, ab 4 MB weiter in eine zweite Datei. Kann Namen von WLAN und Tonies enthalten – vor dem Weitergeben ansehen.</p>
+<p class="hint">Debug-Build: Die Box schreibt ihr ganzes Log (wie am seriellen Anschluss) nach tb_log.txt auf der SD-Karte, ab 4 MB weiter in eine zweite Datei. Kann Namen von WLAN und Figuren enthalten – vor dem Weitergeben ansehen.</p>
 <p class="status" id="lgstatus"></p>
 <div class="g2"><a class="sec" style="text-decoration:none" id="lgdl" href="/api/log" download="teddybox_log.txt">Herunterladen</a><button type="button" class="sec" id="lgdel">Log löschen</button></div>
 </section>
 
 <section>
 <div class="hd"><h2 class="rd">Original-Firmware für teddyCloud</h2><span class="badge" id="opbadge">…</span></div>
-<p class="hint">Wie der ESP32-Patch von teddyCloud: Die CA von teddyCloud kommt in den Flash, und die Original-Firmware bekommt die teddyCloud-Adresse statt der Boxine-Server. Nur nötig, wenn du auch die Original-Firmware mit teddyCloud nutzen willst; TeddyBox selbst braucht das nicht. Die Original-CA von Boxine wird vorher auf die SD-Karte gesichert.</p>
+<p class="hint">Wie der ESP32-Patch von teddyCloud: Die CA von teddyCloud kommt in den Flash, und die Original-Firmware bekommt die teddyCloud-Adresse statt der Server des Herstellers. Nur nötig, wenn du auch die Original-Firmware mit teddyCloud nutzen willst; TeddyBox selbst braucht das nicht. Die Original-CA des Herstellers wird vorher auf die SD-Karte gesichert.</p>
 <p class="hint" id="opinfo"></p>
 <div class="note"><svg class="ic"><use href="#i-warn"/></svg><p><b>Erst das komplette Flash-Abbild sichern.</b> Geht beim Schreiben der Strom weg, startet die Original-Firmware nicht mehr. Freigabe wie bei der Sicherung (kleines Ohr).</p></div>
 <div class="f"><label class="lb" for="ophost">Adresse von teddyCloud für die Original-Firmware</label>
@@ -464,10 +464,10 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <div class="f"><label class="lb" for="cpumhz">Prozessortakt</label><select class="in" id="cpumhz"><option value="160">160 MHz (Standard)</option><option value="240">240 MHz</option></select></div>
 <div class="f"><label class="lb" for="readahead">Vorauslesen von der SD-Karte</label><select class="in" id="readahead"><option value="1">an (Standard)</option><option value="0">aus (nur zur Fehlersuche)</option></select></div>
 <label class="opt"><input class="chk" id="battest" type="checkbox">
-<span><b>Akkutest-Modus</b><span class="hint">Für einen automatischen Akkutest mit schaltbarer Steckdose an der Ladestation (README): verliert die Station den Strom, startet die Box von selbst und spielt den aufgelegten Tonie von vorn.</span></span></label>
+<span><b>Akkutest-Modus</b><span class="hint">Für einen automatischen Akkutest mit schaltbarer Steckdose an der Ladestation (README): verliert die Station den Strom, startet die Box von selbst und spielt die aufgelegte Figur von vorn.</span></span></label>
 <label class="opt"><input class="chk" id="memlog" type="checkbox">
 <span><b>Speicher-Zeilen im Log</b><span class="hint">„MEM …“ im seriellen Log und im teddyCloud-Log, für die Fehlersuche.</span></span></label>
-<p class="hint">CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Tonies. Im Log zeigt „Decoder … % CPU“ die Auslastung.</p>
+<p class="hint">CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Figuren. Im Log zeigt „Decoder … % CPU“ die Auslastung.</p>
 </div>
 </details>
 
@@ -493,9 +493,9 @@ const DE=/^de\b/i.test((navigator.languages&&navigator.languages[0])||navigator.
 const EN={
 'Log auf der SD-Karte':'Log on the SD card','Herunterladen':'Download','Log löschen':'Delete log','Log auf der SD-Karte löschen?':'Delete the log on the SD card?',
 'Wird nicht geschrieben (keine SD-Karte?).':'Not being written (no SD card?).',
-'Debug-Build: Die Box schreibt ihr ganzes Log (wie am seriellen Anschluss) nach tb_log.txt auf der SD-Karte, ab 4 MB weiter in eine zweite Datei. Kann Namen von WLAN und Tonies enthalten – vor dem Weitergeben ansehen.':'Debug build: the box writes its whole log (as on the serial port) to tb_log.txt on the SD card, from 4 MB on into a second file. May contain WiFi and tonie names: look at it before passing it on.',
+'Debug-Build: Die Box schreibt ihr ganzes Log (wie am seriellen Anschluss) nach tb_log.txt auf der SD-Karte, ab 4 MB weiter in eine zweite Datei. Kann Namen von WLAN und Figuren enthalten – vor dem Weitergeben ansehen.':'Debug build: the box writes its whole log (as on the serial port) to tb_log.txt on the SD card, from 4 MB on into a second file. May contain WiFi and figure names: look at it before passing it on.',
 'Akkutest-Modus':'Battery test mode',
-'Für einen automatischen Akkutest mit schaltbarer Steckdose an der Ladestation (README): verliert die Station den Strom, startet die Box von selbst und spielt den aufgelegten Tonie von vorn.':'For an automatic battery test with a switchable plug on the charging station (README): when the station loses power the box starts by itself and plays the tonie on it from the start.',
+'Für einen automatischen Akkutest mit schaltbarer Steckdose an der Ladestation (README): verliert die Station den Strom, startet die Box von selbst und spielt die aufgelegte Figur von vorn.':'For an automatic battery test with a switchable plug on the charging station (README): when the station loses power the box starts by itself and plays the figure on it from the start.',
 'Letzte Entladung ({w}): {h} h, davon {p} h Abspielen, {i} h an ohne Abspielen, {s} h Schlaf':'Last discharge ({w}): {h} h, {p} h playing, {i} h on without playing, {s} h asleep','bis zur Abschaltung':'down to the shutdown','bis zum Ladegerät':'until the charger',
 'Akkukurve exportieren':'Export battery curve','Akkukurve zurücksetzen':'Reset battery curve','Basis':'base',
 'Gelernt aus {c} vollen und {p} Teil-Entladungen':'Learned from {c} complete and {p} partial discharges',
@@ -507,14 +507,14 @@ const EN={
 'Auf der Ladestation leuchtet die LED gedimmt orange, nach der gelernten Ladezeit gedimmt grün. Eine Schätzung: auf der Station lässt sich der Akku nicht messen. Noch im Test: die Box bleibt dabei wach, ob sie dann genauso voll lädt, ist nicht geklärt.':'On the charging station the LED lights dimmed orange, after the learned charging time dimmed green. An estimate: the battery cannot be measured on the station. Still being tested: the box stays awake for it, whether it charges as fully is not clear yet.',
 'Fernsteuerung über das TeddyBox-Plugin':'Remote control through the TeddyBox plugin',
 'Status, Befehle und Absturzprotokoll über die Bibliothek von teddyCloud (braucht den Web-Port).':'Status, commands and crash log through teddyCloud\'s library (needs the web port).',
-'Aufgelegte Tonies an teddyCloud melden':'Report placed tonies to teddyCloud',
-'Wie die Original-Box (/v1/claim): jeder aufgelegte Tonie wird teddyCloud gemeldet.':'As the original box does (/v1/claim): every tonie placed is reported to teddyCloud.',
-'Tonie aufgelegt, Ohren, Lautstärke … für das Live-Log in teddyCloud.':'Tonie placed, ears, volume … for teddyCloud\'s live log.',
+'Aufgelegte Figuren an teddyCloud melden':'Report placed figures to teddyCloud',
+'Wie die Original-Box (/v1/claim): jede aufgelegte Figur wird teddyCloud gemeldet.':'As the original box does (/v1/claim): every figure placed is reported to teddyCloud.',
+'Figur aufgelegt, Ohren, Lautstärke … für das Live-Log in teddyCloud.':'Figure placed, ears, volume … for teddyCloud\'s live log.',
 'Topics':'Topics',
 'Topic der Box':'Box topic',
 'Discovery-Präfix':'Discovery prefix',
 'Nur ändern, wenn mehrere Systeme denselben Broker nutzen oder Home Assistant ein anderes Präfix hat. Leeres Topic = teddybox/<MAC>.':'Only change it if several systems share the broker or Home Assistant uses another prefix. Empty topic = teddybox/<MAC>.',
-'Tonies-Cloud (Boxine)':'Tonies cloud (Boxine)',
+'Hersteller-Cloud':'manufacturer cloud',
 'Ausweg, wenn teddyCloud nicht erreichbar ist; User-Agent':'way out when teddyCloud is unreachable; user agent',
 'Lautstärke':'Volume',
 'Lautstärke beim ersten Start':'Volume at the first start',
@@ -522,11 +522,11 @@ const EN={
 'Lautsprecher':'Speaker',
 'Ausschalten':'Power off',
 'Sprache':'Language',
-'Eine fertige TAF-Datei (z. B. aus teddyCloud) oder Audiodateien wählen – Audio wird hier im Browser umgewandelt, jede Datei wird ein Kapitel. Hochgeladene Tonies sind geschützt: teddyCloud und die nächtliche Aktualisierung ersetzen sie nicht.':'Choose a finished TAF file (e.g. from teddyCloud) or audio files – audio is converted here in the browser, each file becomes a chapter. Uploaded tonies are protected: teddyCloud and the nightly update do not replace them.',
+'Eine fertige TAF-Datei (z. B. aus teddyCloud) oder Audiodateien wählen – Audio wird hier im Browser umgewandelt, jede Datei wird ein Kapitel. Hochgeladene Figuren sind geschützt: teddyCloud und die nächtliche Aktualisierung ersetzen sie nicht.':'Choose a finished TAF file (e.g. from teddyCloud) or audio files – audio is converted here in the browser, each file becomes a chapter. Uploaded figures are protected: teddyCloud and the nightly update do not replace them.',
 'Dateien':'Files',
 'TAF oder MP3, M4A, WAV, OGG, Opus, FLAC …':'TAF or MP3, M4A, WAV, OGG, Opus, FLAC …',
 'Fortschritt':'Progress',
-'Audio: Opus 96 kbit/s wie bei Original-Tonies; die Box bekommt nur die fertige TAF-Datei. Eine Stunde Audio dauert am PC etwa eine Minute, am Handy einige Minuten. Sehr lange Einzeldateien (ab etwa 45 Minuten) können am Handy am Speicher scheitern – besser in Kapiteln.':'Audio: Opus 96 kbit/s as on original tonies; the box only gets the finished TAF file. One hour of audio takes about a minute on a PC, a few minutes on a phone. Very long single files (from about 45 minutes) can run out of memory on a phone – better in chapters.',
+'Audio: Opus 96 kbit/s wie bei Original-Figuren; die Box bekommt nur die fertige TAF-Datei. Eine Stunde Audio dauert am PC etwa eine Minute, am Handy einige Minuten. Sehr lange Einzeldateien (ab etwa 45 Minuten) können am Handy am Speicher scheitern – besser in Kapiteln.':'Audio: Opus 96 kbit/s as on original figures; the box only gets the finished TAF file. One hour of audio takes about a minute on a PC, a few minutes on a phone. Very long single files (from about 45 minutes) can run out of memory on a phone – better in chapters.',
 'Aktualisierung':'Updates',
 'Zeitzone':'Time zone',
 'Mitteleuropa (Berlin, Wien, Zürich)':'Central Europe (Berlin, Vienna, Zurich)',
@@ -538,15 +538,15 @@ const EN={
 'USA Berge (Denver)':'US Mountain (Denver)',
 'USA West (Los Angeles)':'US Pacific (Los Angeles)',
 'Für die Uhrzeit der nächtlichen Aktualisierung.':'For the time of the nightly update.',
-'Der Download-Takt gilt nur, solange ein Tonie läuft.':'The download speed limit only applies while a tonie plays.',
+'Der Download-Takt gilt nur, solange eine Figur läuft.':'The download speed limit only applies while a figure plays.',
 'Diagnose':'Diagnostics',
 'Speicher-Zeilen im Log':'Memory lines in the log',
 '„MEM …“ im seriellen Log und im teddyCloud-Log, für die Fehlersuche.':'"MEM …" in the serial log and the teddyCloud log, for troubleshooting.',
-'CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Tonies. Im Log zeigt „Decoder … % CPU“ die Auslastung.':'CELT needs much less memory. At 160 MHz the battery lasts a little longer, but with ESP-ADF some tonies stuttered at 160 MHz. "Decoder … % CPU" in the log shows the load.',
+'CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Figuren. Im Log zeigt „Decoder … % CPU“ die Auslastung.':'CELT needs much less memory. At 160 MHz the battery lasts a little longer, but with ESP-ADF some figures stuttered at 160 MHz. "Decoder … % CPU" in the log shows the load.',
 'Vorauslesen':'read-ahead',
 'eigene: {z}':'custom: {z}',
 'TAF, wird direkt hochgeladen':'TAF, uploaded as it is',
-'Eine TAF-Datei ist schon ein ganzer Tonie: bitte allein wählen.':'A TAF file already is a whole tonie: please choose it on its own.',
+'Eine TAF-Datei ist schon der ganze Inhalt einer Figur: bitte allein wählen.':'A TAF file already is a whole figure: please choose it on its own.',
 'Bitte eine TAF-Datei oder Audiodateien auswählen.':'Please choose a TAF file or audio files.',
 'Speichert die Einstellungen aller Tabs in teddybox.ini auf der SD-Karte.':'Saves the settings of all tabs to teddybox.ini on the SD card.',
 'Verbindung prüfen':'Check connection',
@@ -560,21 +560,21 @@ const EN={
 'alles da':'all there','Abweichung':'differs',
 'Ohne unterstützten Lagesensor gibt es kein Kippen, Klapsen und keine Gesten auf dem Kopf; die Ohren-Gesten gehen aufrecht. Bitte als Issue mit dem Log melden – andere Board-Revisionen sind noch unbekannt.':'Without a supported accelerometer there is no tilt, slap or upside-down gesture; the ear gestures work upright. Please report it as an issue with the log – other board revisions are not known yet.',
 'Ruckelt es während Downloads, hilft oft eine Marken-Karte; beim Neu-Formatieren FAT32 mit 32-KB-Clustern (siehe README, SD-Karte).':'If playback stutters during downloads, a brand card often helps; when formatting anew: FAT32 with 32 KB clusters (see README, SD card).',
-'Original-Firmware für teddyCloud':'Original firmware for teddyCloud','Wie der ESP32-Patch von teddyCloud: Die CA von teddyCloud kommt in den Flash, und die Original-Firmware bekommt die teddyCloud-Adresse statt der Boxine-Server. Nur nötig, wenn du auch die Original-Firmware mit teddyCloud nutzen willst; TeddyBox selbst braucht das nicht. Die Original-CA von Boxine wird vorher auf die SD-Karte gesichert.':'Like teddyCloud\'s ESP32 patch: teddyCloud\'s CA goes into flash, and the original firmware gets the teddyCloud address instead of the Boxine servers. Only needed if you want to use the original firmware with teddyCloud too; TeddyBox itself does not need it. The original Boxine CA is saved to the SD card first.',
+'Original-Firmware für teddyCloud':'Original firmware for teddyCloud','Wie der ESP32-Patch von teddyCloud: Die CA von teddyCloud kommt in den Flash, und die Original-Firmware bekommt die teddyCloud-Adresse statt der Server des Herstellers. Nur nötig, wenn du auch die Original-Firmware mit teddyCloud nutzen willst; TeddyBox selbst braucht das nicht. Die Original-CA des Herstellers wird vorher auf die SD-Karte gesichert.':'Like teddyCloud\'s ESP32 patch: teddyCloud\'s CA goes into flash, and the original firmware gets the teddyCloud address instead of the manufacturer\'s servers. Only needed if you want to use the original firmware with teddyCloud too; TeddyBox itself does not need it. The manufacturer\'s original CA is saved to the SD card first.',
 'Erst das komplette Flash-Abbild sichern.':'Back up the complete flash image first.','Geht beim Schreiben der Strom weg, startet die Original-Firmware nicht mehr. Freigabe wie bei der Sicherung (kleines Ohr).':'If power is lost while writing, the original firmware no longer starts. Released like the backup (small ear).',
 'Adresse von teddyCloud für die Original-Firmware':'teddyCloud address for the original firmware','Höchstens 16 Zeichen, besser höchstens 12: Bei 13 bis 16 Zeichen bleibt das Live-Log (rtnl.bxcl.de) beim Original. teddyCloud muss auf Port 443 erreichbar sein.':'At most 16 characters, better at most 12: with 13 to 16 the live log (rtnl.bxcl.de) stays as it is. teddyCloud must be reachable on port 443.',
 'Patchen':'Patch','Rückgängig':'Undo','gepatcht':'patched','original':'original','keine':'none',
 'Keine Original-Firmware gefunden.':'No original firmware found.','Die Original-Firmware ist beschädigt (Prüfung fehlgeschlagen).':'The original firmware is damaged (check failed).',
-'Von TeddyBox gepatcht auf {h}. CA im Flash: {c}.':'Patched by TeddyBox to {h}. CA in flash: {c}.','Boxine-Server in der Original-Firmware: {n}. CA im Flash: {c}.':'Boxine servers in the original firmware: {n}. CA in flash: {c}.',
-'teddyCloud':'teddyCloud','Boxine (oder unbekannt)':'Boxine (or unknown)','teddyCloud läuft nicht auf Port 443, das braucht die Original-Firmware.':'teddyCloud is not on port 443, the original firmware needs that.',
+'Von TeddyBox gepatcht auf {h}. CA im Flash: {c}.':'Patched by TeddyBox to {h}. CA in flash: {c}.','Hersteller-Server in der Original-Firmware: {n}. CA im Flash: {c}.':'Manufacturer servers in the original firmware: {n}. CA in flash: {c}.',
+'teddyCloud':'teddyCloud','Hersteller (oder unbekannt)':'manufacturer (or unknown)','teddyCloud läuft nicht auf Port 443, das braucht die Original-Firmware.':'teddyCloud is not on port 443, the original firmware needs that.',
 'Erst oben „Sicherung freigeben“ und das kleine Ohr drücken.':'First “Release backup” above and press the small ear.','Schreibe … (nicht ausschalten)':'Writing … (do not switch off)','Fertig.':'Done.',
 'TeddyBox einrichten':'Set up TeddyBox','Hotspot der Box':'Hotspot of the box','Bereiche':'Sections',
-'Verbindung':'Connection','Box':'Box','Tonies':'Tonies','System':'System',
-'WLAN':'WiFi','Erneut suchen':'Scan again','Netz auswählen oder Namen eingeben. Netze aus der Tonies-App werden automatisch übernommen.':'Pick a network or enter its name. Networks from the Tonies app are used automatically.',
+'Verbindung':'Connection','Box':'Box','Figuren':'Figures','System':'System',
+'WLAN':'WiFi','Erneut suchen':'Scan again','Netz auswählen oder Namen eingeben. Netze aus der App des Herstellers werden automatisch übernommen.':'Pick a network or enter its name. Networks from the manufacturer\'s app are used automatically.',
 'Suche Netze …':'Searching for networks …','Gefundene Netze':'Networks found','Netzname (SSID)':'Network name (SSID)','Passwort':'Password','Passwort anzeigen':'Show password','Passwort verbergen':'Hide password',
 'Leer lassen, wenn die Box nur Inhalte von der SD-Karte spielen soll.':'Leave empty if the box should only play content from the SD card.',
 'Adresse (IP oder Name)':'Address (IP or name)','Port':'Port','Web-Port':'Web port',
-'Über den Web-Port (Weboberfläche von teddyCloud, meist 80) holt die Box die Namen der Tonies. 0 = nicht fragen.':'The box gets the names of the tonies over the web port (teddyCloud\'s web interface, usually 80). 0 = don\'t ask.',
+'Über den Web-Port (Weboberfläche von teddyCloud, meist 80) holt die Box die Namen der Figuren. 0 = nicht fragen.':'The box gets the names of the figures over the web port (teddyCloud\'s web interface, usually 80). 0 = don\'t ask.',
 'CA-Zertifikat von teddyCloud':'teddyCloud CA certificate','Datei wählen':'Choose file','certs/server/ca.der · DER oder PEM':'certs/server/ca.der · DER or PEM',
 'MQTT-Broker, z. B. das Mosquitto-Add-on. Leer lassen, um es abzuschalten.':'MQTT broker, e.g. the Mosquitto add-on. Leave empty to switch it off.',
 'Broker-Adresse':'Broker address','Benutzer':'User',
@@ -586,27 +586,27 @@ const EN={
 'Klaps auf die Seite: Kapitel vor/zurück. Kippen: Kapitel oder Spulen. Weiter rechts reagiert die Box leichter.':'Slap on the side: chapter forward/back. Tilt: chapter or wind. Further right, the box reacts more easily.',
 'Klaps-Richtung umkehren':'Reverse slap direction','Beide Ohren kurz drücken schaltet aus':'Pressing both ears briefly switches off',
 'Inhalte und teddyCloud':'Content and teddyCloud','Nächtliche Aktualisierung':'Nightly update',
-'Die Box wacht einmal täglich lautlos auf und lädt neue Versionen ihrer Tonies und abgebrochene Downloads – am Ladegerät immer. Ein Ohr drücken startet die Box normal.':'Once a day the box wakes up silently and downloads new versions of its tonies and unfinished downloads – always on the charger. Pressing an ear starts the box normally.',
+'Die Box wacht einmal täglich lautlos auf und lädt neue Versionen ihrer Figuren und abgebrochene Downloads – am Ladegerät immer. Ein Ohr drücken startet die Box normal.':'Once a day the box wakes up silently and downloads new versions of its figures and unfinished downloads – always on the charger. Pressing an ear starts the box normally.',
 'Abgleich mit teddyCloud':'Check with teddyCloud','alle 15 Minuten':'every 15 minutes','alle 30 Minuten':'every 30 minutes','stündlich (Standard)':'hourly (default)','alle 3 Stunden':'every 3 hours','alle 6 Stunden':'every 6 hours',
-'Fragt nach neuen Tonie-Versionen und geänderten Box-Einstellungen – nur wenn nichts spielt, außerdem nach dem Abnehmen eines Tonies.':'Asks for new tonie versions and changed box settings – only while nothing plays, and after a tonie is taken off.',
-'Toniebox-Einstellungen von teddyCloud übernehmen':'Take the Toniebox settings from teddyCloud','Max. Lautstärke, LED und Klapsen aus den Toniebox-Einstellungen von teddyCloud (wie bei der Original-Firmware), wenn sie dort geändert werden. Das TeddyBox-Plugin in teddyCloud ist davon unabhängig, seine Einstellungen gelten immer.':'Max. volume, LED and slap from teddyCloud\'s Toniebox settings (as with the original firmware), when they are changed there. The TeddyBox plugin in teddyCloud does not depend on this, its settings always apply.',
-'Strom':'Power','Ausschalten nach':'Switch off after','Sekunden ohne Tonie':'seconds without a tonie',
+'Fragt nach neuen Figuren-Versionen und geänderten Box-Einstellungen – nur wenn nichts spielt, außerdem nach dem Abnehmen einer Figur.':'Asks for new figure versions and changed box settings – only while nothing plays, and after a figure is taken off.',
+'Box-Einstellungen von teddyCloud übernehmen':'Take the box settings from teddyCloud','Max. Lautstärke, LED und Klapsen aus den Box-Einstellungen von teddyCloud (wie bei der Original-Firmware), wenn sie dort geändert werden. Das TeddyBox-Plugin in teddyCloud ist davon unabhängig, seine Einstellungen gelten immer.':'Max. volume, LED and slap from teddyCloud\'s box settings (as with the original firmware), when they are changed there. The TeddyBox plugin in teddyCloud does not depend on this, its settings always apply.',
+'Strom':'Power','Ausschalten nach':'Switch off after','Sekunden ohne Figur':'seconds without a figure',
 'Decoder und Prozessortakt':'Decoder and CPU clock','Decoder':'Decoder','CELT (Standard, wie Original)':'CELT (default, like original)','ESP-ADF (Ausweichlösung)':'ESP-ADF (fallback)',
 'Prozessortakt':'CPU clock','160 MHz (Standard)':'160 MHz (default)','Download beim Abspielen':'Download while playing','unbegrenzt (Standard)':'unlimited (default)',
 'Ereignisse an teddyCloud (RTNL)':'Events to teddyCloud (RTNL)','senden (Standard)':'send (default)','nicht senden':'don\'t send',
 'Vorauslesen von der SD-Karte':'Read ahead from the SD card','an (Standard)':'on (default)','aus (nur zur Fehlersuche)':'off (debugging only)',
-'CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Tonies. Im Log zeigt „Decoder … % CPU“ die Auslastung. Der Download-Takt gilt nur, solange ein Tonie läuft.':'CELT needs much less memory. At 160 MHz the battery lasts a little longer, but with ESP-ADF some tonies stuttered at 160 MHz. "Decoder … % CPU" in the log shows the load. The download limit only applies while a tonie plays.',
-'Erweitert':'Advanced','Tonies-Cloud als Ausweg, User-Agent':'Tonies cloud as fallback, user agent',
-'Direkt zur Tonies-Cloud, wenn teddyCloud nicht erreichbar ist':'Go to the Tonies cloud directly when teddyCloud is unreachable','Als Original-Firmware ausgeben (User-Agent)':'Identify as the original firmware (user agent)','CA-Zertifikat der Tonies-Cloud':'Tonies cloud CA certificate','Anderes Zertifikat hochladen':'Upload another certificate','Entfernen':'Remove','im Flash der Box':'in the box\'s flash','auf der SD-Karte':'on the SD card','gültig bis {d} · {w}':'valid until {d} · {w}','Das ist die CA von teddyCloud. Für die Tonies-Cloud certs/client/ca.der aus teddyCloud hochladen.':'This is teddyCloud\'s CA. For the Tonies cloud, upload certs/client/ca.der from teddyCloud.','Entfernt. Speichern nicht vergessen.':'Removed. Do not forget to save.','teddyCloud: certs/client/ca.der · DER oder PEM':'teddyCloud: certs/client/ca.der · DER or PEM','Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Tonies-Cloud wird damit abgelehnt.':'Only needed if the box is patched for teddyCloud: then the flash holds teddyCloud\'s CA, and the Tonies cloud is rejected with it.',
-'Beides ist standardmäßig aus. Boxine kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Tonies-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Tonies) werden nie bei Boxine angefragt.':'Both are off by default. Boxine can still recognize TeddyBox by how it connects and behaves. If the box certificate is blocked, the Tonies cloud stops working for the original firmware and through teddyCloud too. Own tags (not original tonies) are never asked for at Boxine.',
+'CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Figuren. Im Log zeigt „Decoder … % CPU“ die Auslastung. Der Download-Takt gilt nur, solange eine Figur läuft.':'CELT needs much less memory. At 160 MHz the battery lasts a little longer, but with ESP-ADF some figures stuttered at 160 MHz. "Decoder … % CPU" in the log shows the load. The download limit only applies while a figure plays.',
+'Erweitert':'Advanced','Hersteller-Cloud als Ausweg, User-Agent':'manufacturer cloud as fallback, user agent',
+'Direkt zur Hersteller-Cloud, wenn teddyCloud nicht erreichbar ist':'Go to the manufacturer cloud directly when teddyCloud is unreachable','Als Original-Firmware ausgeben (User-Agent)':'Identify as the original firmware (user agent)','CA-Zertifikat der Hersteller-Cloud':'manufacturer cloud CA certificate','Anderes Zertifikat hochladen':'Upload another certificate','Entfernen':'Remove','im Flash der Box':'in the box\'s flash','auf der SD-Karte':'on the SD card','gültig bis {d} · {w}':'valid until {d} · {w}','Das ist die CA von teddyCloud. Für die Hersteller-Cloud certs/client/ca.der aus teddyCloud hochladen.':'This is teddyCloud\'s CA. For the manufacturer cloud, upload certs/client/ca.der from teddyCloud.','Entfernt. Speichern nicht vergessen.':'Removed. Do not forget to save.','teddyCloud: certs/client/ca.der · DER oder PEM':'teddyCloud: certs/client/ca.der · DER or PEM','Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Hersteller-Cloud wird damit abgelehnt.':'Only needed if the box is patched for teddyCloud: then the flash holds teddyCloud\'s CA, and the manufacturer cloud is rejected with it.',
+'Beides ist standardmäßig aus. Der Hersteller kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Hersteller-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Figuren) werden nie beim Hersteller angefragt.':'Both are off by default. The manufacturer can still recognize TeddyBox by how it connects and behaves. If the box certificate is blocked, the manufacturer cloud stops working for the original firmware and through teddyCloud too. Own tags (not original figures) are never asked for at the manufacturer.',
 'Auf der SD-Karte':'On the SD card','Lade Liste …':'Loading list …','Liste neu laden':'Reload list',
-'Tonie bespielen':'Put content on a tonie',
+'Figur bespielen':'Put content on a figure',
 'Eine fertige TAF-Datei (z. B. aus teddyCloud oder TonieToolbox) hochladen. Die Box prüft Header, Länge und Prüfsumme. Hochgeladene Dateien sind geschützt: teddyCloud und die nächtliche Aktualisierung ersetzen sie nicht.':'Upload a finished TAF file (e.g. from teddyCloud or TonieToolbox). The box checks header, length and checksum. Uploaded files are protected: teddyCloud and the nightly update do not replace them.',
-'Tonie':'Tonie','– zuletzt aufgelegt –':'– recently placed –','Oder UID eingeben':'Or enter the UID','oder UID eingeben, z. B. E00403500EEA5646':'or enter the UID, e.g. E00403500EEA5646',
-'Ein neuer Tonie erscheint hier, sobald er einmal auf der Box lag (auch ohne Inhalt).':'A new tonie shows up here once it has been on the box (even without content).',
+'Figur':'Figure','– zuletzt aufgelegt –':'– recently placed –','Oder UID eingeben':'Or enter the UID','oder UID eingeben, z. B. E00403500EEA5646':'or enter the UID, e.g. E00403500EEA5646',
+'Eine neue Figur erscheint hier, sobald sie einmal auf der Box lag (auch ohne Inhalt).':'A new figure shows up here once it has been on the box (even without content).',
 'TAF-Datei':'TAF file','.taf aus teddyCloud oder TonieToolbox':'.taf from teddyCloud or TonieToolbox','Upload-Fortschritt':'Upload progress','Hochladen':'Upload',
 'Sicherung':'Backup',
-'Die Zertifikate sind für jede Box einzigartig – ohne sie kommt die Box weder zu teddyCloud noch zur Tonies-Cloud. Das Flash-Abbild enthält zusätzlich die Original-Firmware und die WLAN-Daten und stellt die Box mit esptool komplett wieder her.':'The certificates are unique to each box – without them it reaches neither teddyCloud nor the Tonies cloud. The flash image also contains the original firmware and the WiFi data and restores the box completely with esptool.',
+'Die Zertifikate sind für jede Box einzigartig – ohne sie kommt die Box weder zu teddyCloud noch zur Hersteller-Cloud. Das Flash-Abbild enthält zusätzlich die Original-Firmware und die WLAN-Daten und stellt die Box mit esptool komplett wieder her.':'The certificates are unique to each box – without them it reaches neither teddyCloud nor the manufacturer cloud. The flash image also contains the original firmware and the WiFi data and restores the box completely with esptool.',
 'Enthält den privaten Schlüssel der Box.':'Contains the private key of the box.','Sicher aufbewahren und nicht weitergeben.':'Keep it safe and do not share it.',
 'Sicherung freigeben':'Release backup','Jetzt das kleine Ohr drücken':'Press the small ear now',
 'So bestätigst du an der Box, dass du die Sicherung laden darfst. Die LED blinkt blau.':'This confirms at the box that you may download the backup. The LED blinks blue.',
@@ -616,7 +616,7 @@ const EN={
 'Kopieren':'Copy','Protokoll löschen':'Delete log',
 'Ohne Ladegerät':'Without the charger','nur am Ladegerät':'only on the charger','ab 20 % Akku':'from 20 % battery','ab 30 % Akku (Standard)':'from 30 % battery (default)','ab 50 % Akku':'from 50 % battery','ab 70 % Akku':'from 70 % battery',
 'Oder: Audiodateien umwandeln':'Or: convert audio files','Dateien wählen':'Choose files','MP3, M4A, WAV, OGG … – jede Datei wird ein Kapitel':'MP3, M4A, WAV, OGG … – each file becomes a chapter','Fortschritt der Umwandlung':'Conversion progress',
-'Die Umwandlung läuft hier im Browser (Opus 96 kbit/s, wie bei Original-Tonies), die Box bekommt nur die fertige TAF-Datei. Eine Stunde Audio dauert am PC etwa eine Minute, am Handy einige Minuten. Sehr lange Einzeldateien (ab etwa 45 Minuten) können am Handy am Speicher scheitern – besser in Kapiteln.':'The conversion runs here in the browser (Opus 96 kbit/s, like original tonies), the box only gets the finished TAF file. One hour of audio takes about a minute on a PC, a few minutes on a phone. Very long single files (from about 45 minutes) can run out of memory on a phone – better in chapters.',
+'Die Umwandlung läuft hier im Browser (Opus 96 kbit/s, wie bei Original-Figuren), die Box bekommt nur die fertige TAF-Datei. Eine Stunde Audio dauert am PC etwa eine Minute, am Handy einige Minuten. Sehr lange Einzeldateien (ab etwa 45 Minuten) können am Handy am Speicher scheitern – besser in Kapiteln.':'The conversion runs here in the browser (Opus 96 kbit/s, like original figures), the box only gets the finished TAF file. One hour of audio takes about a minute on a PC, a few minutes on a phone. Very long single files (from about 45 minutes) can run out of memory on a phone – better in chapters.',
 'Umwandeln und hochladen':'Convert and upload','{n} Dateien':'{n} files','Nach oben':'Move up','Nach unten':'Move down','Entfernen':'Remove','Bitte Audiodateien auswählen.':'Please choose audio files.',
 'Lade den Encoder …':'Loading the encoder …','Der Encoder konnte nicht geladen werden.':'The encoder could not be loaded.','Kapitel {i}/{n}: lese {s} …':'Chapter {i}/{n}: reading {s} …','Kapitel {i}/{n} wird umgewandelt …':'Chapter {i}/{n} is being converted …',
 '{s}: Dieses Format kann der Browser nicht lesen.':'{s}: the browser cannot read this format.','Gespeichert: {n} Kapitel, {t}, Prüfsumme stimmt.':'Stored: {n} chapters, {t}, checksum correct.','Umwandlung abgebrochen: {s}':'Conversion aborted: {s}','Wird umgewandelt …':'Converting …',
@@ -651,15 +651,15 @@ const EN={
 'Sichern auf die SD-Karte fehlgeschlagen.':'Saving to the SD card failed.',
 'Vollständig':'Complete','Download unvollständig':'Download incomplete','Neue Version wartet':'New version waiting','Beschädigte Datei':'Damaged file','Stream':'Stream',
 'Geschützt':'Protected','von teddyCloud':'from teddyCloud','Name aus teddyCloud':'Name from teddyCloud','noch ohne Namen':'no name yet',
-'{n} Tonie':'{n} tonie','{n} Tonies':'{n} tonies','{f} frei von {t}':'{f} free of {t}',
+'{n} Figur':'{n} figure','{n} Figuren':'{n} figures','{f} frei von {t}':'{f} free of {t}',
 '{s} geladen · ':'{s} loaded · ','Wird beim nächsten Abgleich weitergeladen.':'Continues at the next check.','Keine abspielbare Datei':'No playable file','{n} Kapitel':'{n} chapters','1 Kapitel':'1 chapter',
 'Datei ersetzen':'Replace file','Datei hochladen':'Upload file','Schutz aufheben':'Remove protection','Vor teddyCloud schützen':'Protect from teddyCloud',
 'Namen ändern':'Rename','Namen geben':'Give a name','Löschen':'Delete','Alle Dateien von {s} löschen?':'Delete all files of {s}?',
-'Noch keine Tonies auf der Karte.':'No tonies on the card yet.','auf der Karte':'on the card','neu':'new','Liste konnte nicht geladen werden.':'Could not load the list.',
+'Noch keine Figuren auf der Karte.':'No figures on the card yet.','auf der Karte':'on the card','neu':'new','Liste konnte nicht geladen werden.':'Could not load the list.',
 'Name für {u} (leer = Name aus teddyCloud: {t})':'Name for {u} (empty = name from teddyCloud: {t})','Name für {u} (leer = keiner)':'Name for {u} (empty = none)',
-'Bitte einen Tonie wählen oder die 16-stellige UID eingeben.':'Please choose a tonie or enter the 16-digit UID.','Bitte eine TAF-Datei auswählen.':'Please choose a TAF file.',
+'Bitte eine Figur wählen oder die 16-stellige UID eingeben.':'Please choose a figure or enter the 16-digit UID.','Bitte eine TAF-Datei auswählen.':'Please choose a TAF file.',
 'Die vorhandene Datei von {u} wird ersetzt. Weiter?':'The existing file of {u} will be replaced. Continue?','Wird hochgeladen …':'Uploading …',
-'Bei großen Tonies dauert das über den Hotspot einige Minuten.':'For big tonies this takes a few minutes over the hotspot.',
+'Bei langen Figuren dauert das über den Hotspot einige Minuten.':'For big figures this takes a few minutes over the hotspot.',
 'Gespeichert: {n} Kapitel, Prüfsumme stimmt.':'Stored: {n} chapters, checksum correct.','Upload abgebrochen.':'Upload aborted.','für':'for',
 'tb_crash.txt: keine Abstürze aufgezeichnet.':'tb_crash.txt: no crashes recorded.','1 Absturz':'1 crash','{n} Abstürze':'{n} crashes',
 'Kopiert.':'Copied.','Im Heimnetz':'In the home network','unverändert lassen':'leave unchanged','Text markiert, jetzt kopieren.':'Text selected, copy it now.','Absturzprotokoll löschen?':'Delete the crash log?'
@@ -760,7 +760,7 @@ function showCert(p,info,bad){
   $(p+'info').classList.toggle('warn',!!bad);
   $(p+'iname').textContent=info.name;
   const where=info.flash?T('im Flash der Box'):T('auf der SD-Karte');
-  $(p+'isub').textContent=bad?T('Das ist die CA von teddyCloud. Für die Tonies-Cloud certs/client/ca.der aus teddyCloud hochladen.'):T('gültig bis {d} · {w}',{d:info.until,w:where});
+  $(p+'isub').textContent=bad?T('Das ist die CA von teddyCloud. Für die Hersteller-Cloud certs/client/ca.der aus teddyCloud hochladen.'):T('gültig bis {d} · {w}',{d:info.until,w:where});
   if($(p+'del'))$(p+'del').hidden=info.flash;
 }
 function certs(){
@@ -884,8 +884,12 @@ $('bxcafile').onchange=async()=>{
 };
 // online update: only in the home network; the page asks GitHub for the
 // latest release, the box downloads and checks it itself
-const ver=v=>{const m=/^v?(\d+)\.(\d+)\.(\d+)(-\d+-g)?/.exec(v||'');return m?{n:[+m[1],+m[2],+m[3]],dev:!!m[4]}:null;};
-const cmpv=(a,b)=>{for(let i=0;i<3;i++)if(a.n[i]!==b.n[i])return a.n[i]-b.n[i];return 0;};
+/* v1.2.3, v1.2.3-beta.4 (pre: before v1.2.3), v1.2.3-5-gabc (dev: after
+   v1.2.3), v1.2.3-beta.4-5-gabc (pre and dev: still before v1.2.3). The
+   pre-release mark was ignored, so a beta counted as the release of the
+   same number and the update to it was not offered */
+const ver=v=>{const m=/^v?(\d+)\.(\d+)\.(\d+)(-[A-Za-z][0-9A-Za-z.]*)?(-\d+-g)?/.exec(v||'');return m?{n:[+m[1],+m[2],+m[3]],pre:!!m[4],dev:!!m[5]}:null;};
+const cmpv=(a,b)=>{for(let i=0;i<3;i++)if(a.n[i]!==b.n[i])return a.n[i]-b.n[i];return (a.pre?0:1)-(b.pre?0:1);};
 let olTag='',olDev=false;
 async function online(){
   if(cfg.net_mode!=='lan'||!cfg.update_repo)return;
@@ -1021,7 +1025,7 @@ async function tnLoad(){
   tnLoaded=true;$('tnspace').textContent=T('Lade Liste …');$('tnspace').className='hint';
   try{
     const j=await (await fetch('/api/tonies')).json();
-    $('tnspace').textContent=T(j.tonies.length===1?'{n} Tonie':'{n} Tonies',{n:j.tonies.length})+' · '+T('{f} frei von {t}',{f:gb(j.free_mb),t:gb(j.total_mb)});
+    $('tnspace').textContent=T(j.tonies.length===1?'{n} Figur':'{n} Figuren',{n:j.tonies.length})+' · '+T('{f} frei von {t}',{f:gb(j.free_mb),t:gb(j.total_mb)});
     tnHave={};const list=$('tnlist');list.innerHTML='';
     j.tonies.sort((a,b)=>{const x=a.alias||a.tc_name,y=b.alias||b.tc_name;return (!x-!y)||(x||a.uid).localeCompare(y||b.uid,DE?'de':'en');}).forEach(t=>{
       tnHave[t.uid]=t;
@@ -1039,7 +1043,7 @@ async function tnLoad(){
         btn('ico',ic('trash'),T('Löschen'),async()=>{if(!confirm(T('Alle Dateien von {s} löschen?',{s:shown||uidFmt(t.uid)})))return;await fetch('/api/tonie/delete?uid='+t.uid,{method:'POST'});tnLoad();}));
       d.append(a);list.append(d);
     });
-    if(!j.tonies.length)list.innerHTML='<p class="hint" style="padding:0 4px">'+esc(T('Noch keine Tonies auf der Karte.'))+'</p>';
+    if(!j.tonies.length)list.innerHTML='<p class="hint" style="padding:0 4px">'+esc(T('Noch keine Figuren auf der Karte.'))+'</p>';
     const sel=$('tnseen');sel.innerHTML='';sel.add(new Option(T('– zuletzt aufgelegt –'),''));
     j.seen.forEach(s=>{
       const when=s.time?new Date(s.time*1000).toLocaleString(DE?'de-DE':'en-GB',{dateStyle:'short',timeStyle:'short'}):'';
@@ -1085,7 +1089,7 @@ function tnShow(){
 $('tnfile').onchange=()=>{
   const add=[...$('tnfile').files];$('tnfile').value='';setStatus($('tnstatus'),'');
   const tafs=add.filter(isTaf);
-  if(tafs.length>1||(tafs.length&&add.length>1)){setStatus($('tnstatus'),T('Eine TAF-Datei ist schon ein ganzer Tonie: bitte allein wählen.'),'err');return;}
+  if(tafs.length>1||(tafs.length&&add.length>1)){setStatus($('tnstatus'),T('Eine TAF-Datei ist schon der ganze Inhalt einer Figur: bitte allein wählen.'),'err');return;}
   /* a TAF replaces the list, audio replaces a TAF */
   tnFiles=tafs.length?tafs:(tnIsTaf()?[]:tnFiles).concat(add).sort((a,b)=>natCmp(a.name,b.name));
   tnShow();
@@ -1119,7 +1123,7 @@ function auNext(w,type,onProgress){
 const mmss=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');};
 $('tnbtn').onclick=async()=>{
   const uid=tnUid(),n=tnFiles.length,taf=tnIsTaf();
-  if(uid.length!==16){setStatus($('tnstatus'),T('Bitte einen Tonie wählen oder die 16-stellige UID eingeben.'),'err');return;}
+  if(uid.length!==16){setStatus($('tnstatus'),T('Bitte eine Figur wählen oder die 16-stellige UID eingeben.'),'err');return;}
   if(!n){setStatus($('tnstatus'),T('Bitte eine TAF-Datei oder Audiodateien auswählen.'),'err');return;}
   if(tnHave[uid]&&tnHave[uid].size>=0&&!confirm(T('Die vorhandene Datei von {u} wird ersetzt. Weiter?',{u:uidFmt(uid)})))return;
   const prog=$('tnprog'),pct=$('tnpct'),st=$('tnstatus'),set=p=>{prog.value=p;pct.textContent=Math.floor(p)+' %';};
@@ -1131,7 +1135,7 @@ $('tnbtn').onclick=async()=>{
     let j,d=null;
     if(taf){
       $('tnbtn').textContent=T('Wird hochgeladen …');
-      setStatus(st,T('Bei großen Tonies dauert das über den Hotspot einige Minuten.'));
+      setStatus(st,T('Bei langen Figuren dauert das über den Hotspot einige Minuten.'));
       j=await tnSend(uid,tnFiles[0],p=>set(p*100));
     }else{
       $('tnbtn').textContent=T('Wird umgewandelt …');
@@ -1172,12 +1176,12 @@ $('tnbtn').onclick=async()=>{
 /* teddyCloud patch of the original firmware */
 async function opLoad(){
   let j;try{j=await (await fetch('/api/ofwpatch')).json();}catch(e){$('opinfo').textContent=T('Keine Antwort der Box.');return;}
-  const ca=j.flash_ca_teddycloud?T('teddyCloud'):T('Boxine (oder unbekannt)');
+  const ca=j.flash_ca_teddycloud?T('teddyCloud'):T('Hersteller (oder unbekannt)');
   let info,ok=false;
   if(!j.ofw_found)info=T('Keine Original-Firmware gefunden.');
   else if(!j.ofw_valid)info=T('Die Original-Firmware ist beschädigt (Prüfung fehlgeschlagen).');
   else if(j.patched)info=T('Von TeddyBox gepatcht auf {h}. CA im Flash: {c}.',{h:j.host,c:ca});
-  else{info=T('Boxine-Server in der Original-Firmware: {n}. CA im Flash: {c}.',{n:(j.names_api+j.names_rtnl)||T('keine'),c:ca});ok=true;}
+  else{info=T('Hersteller-Server in der Original-Firmware: {n}. CA im Flash: {c}.',{n:(j.names_api+j.names_rtnl)||T('keine'),c:ca});ok=true;}
   if(!j.port_ok)info+=' '+T('teddyCloud läuft nicht auf Port 443, das braucht die Original-Firmware.');
   $('opinfo').textContent=info;
   $('opbadge').textContent=j.patched?T('gepatcht'):T('original');$('opbadge').className='badge '+(j.patched?'good':'');

@@ -208,7 +208,7 @@ def check_line(s, line):
     if "Audio hash OK" in msg:
         s.c["hash ok"] += 1
     if "Audio hash MISMATCH" in msg:
-        s.add("error", "damaged tonie file", line)
+        s.add("error", "damaged TAF file", line)
     if "Pipeline did not start" in msg or "Error creating task" in msg:
         s.add("error", "playback could not start", line)
     if "unmount FAILED" in msg:
@@ -304,7 +304,7 @@ def report(sessions, out):
     rows = [
         ("Power offs / clean (next start: SD card unmounted)", "%d / %d" % (
             total["power off"], total["power off clean"])),
-        ("NFC reads / removals", "%d / %d (%d tonie(s))" % (total["nfc read"], total["nfc removed"], len(uids))),
+        ("NFC reads / removals", "%d / %d (%d figure(s))" % (total["nfc read"], total["nfc removed"], len(uids))),
         ("NFC Rx failed / read errors / collisions", "%d / %d / %d" % (
             total["nfc rx failed"], total["nfc read error"], total["nfc collision"])),
         ("Downloads complete / interrupted / resumed (206)", "%d / %d / %d" % (
@@ -323,7 +323,7 @@ def report(sessions, out):
     if errs:
         w("\nError lines by tag: %s\n" % ", ".join("%s ×%d" % e for e in errs[:10]))
     if uids:
-        w("\nNFC reads per tonie: %s\n" % ", ".join("…%s ×%d" % (u.replace(" ", "")[-4:], n)
+        w("\nNFC reads per figure: %s\n" % ", ".join("…%s ×%d" % (u.replace(" ", "")[-4:], n)
                                                    for u, n in uids.most_common()))
     return v
 

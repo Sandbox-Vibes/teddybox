@@ -1,20 +1,28 @@
 #include "battery_pct.h"
 
+void battery_pct_set_prior(battery_pct_t *s, int pct)
+{
+    s->has_prior = pct >= 0 && pct <= 100;
+    s->prior = pct;
+}
+
 int battery_pct_update(battery_pct_t *s, int raw, float dt_s)
 {
     if (raw < 0)
     {
+        /* unknown (charging): the value from before is stale now */
         s->valid = false;
+        s->has_prior = false;
         return -1;
     }
     if (!s->valid)
     {
         s->valid = true;
         s->avg = (float)raw;
-        s->shown = raw;
+        s->shown = s->has_prior ? s->prior : raw;
         s->up_for_s = 0;
         s->age_s = 0;
-        return raw;
+        return s->shown;
     }
     if (dt_s < 0)
     {
@@ -27,6 +35,11 @@ int battery_pct_update(battery_pct_t *s, int raw, float dt_s)
         if (s->age_s <= BATTERY_PCT_WARMUP_RAW_S)
         {
             s->avg = (float)raw;
+            if (s->has_prior)
+            {
+                s->shown = s->prior;
+                return s->shown;
+            }
         }
         else
         {

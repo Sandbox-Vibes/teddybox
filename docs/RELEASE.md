@@ -83,7 +83,22 @@ release.
 
 **Release branch.** While a beta is being prepared, bug fixes are merged into
 its release branch (one release PR, merged once). Each fix still has its own
-PR for review and history; merging the release PR closes them.
+PR for review and history; merging the release PR closes them. A fix is
+based on the release branch it goes into, so there is one place where it
+lives until the release PR is merged.
+
+**Freeze.** Once the user starts testing a beta from its release branch,
+it takes only fixes for failures found in its own test report. Everything
+else goes into the next beta's branch.
+
+**Builds between releases.** No local tags for builds: a build that is not
+a tagged release carries `git describe` (e.g. `v0.7.7-6-g1a2b3c4`), so a log
+always tells which code ran. Only builds of a tag carry its plain version.
+
+**Status issue.** One pinned issue ("Project status") says what the current
+release contains, what runs on the box, what comes next and what the user
+has to do. It is updated at every step and is the first thing read when
+work resumes.
 
 ## Channels and versions
 

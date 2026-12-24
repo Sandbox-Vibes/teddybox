@@ -366,7 +366,7 @@ void charge_tick(void)
     }
 }
 
-bool charge_take_ended(bool *full)
+bool charge_take_ended(bool *full, int *minutes)
 {
     if (!cs.ended)
     {
@@ -374,6 +374,7 @@ bool charge_take_ended(bool *full)
     }
     cs.ended = 0;
     *full = cs.ended_full;
+    *minutes = (int)((cs.end_s - cs.start_s) / 60);
     return true;
 }
 

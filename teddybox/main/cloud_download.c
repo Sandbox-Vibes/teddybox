@@ -446,7 +446,7 @@ esp_err_t cloud_process_request(cloud_content_req_t *content_req)
     {
         /* the Boxine cloud only knows original tonies; asking for an own tag
            would only show it there (teddyCloud does the same: nocloud) */
-        ESP_LOGW(TAG, "[CDL] %016llX is not an original tonie, not asked at the Boxine cloud",
+        ESP_LOGW(TAG, "[CDL] %016llX is not an original figure, not asked at the manufacturer cloud",
                  (unsigned long long)content_req->nfc_uid);
         content_req->status_code = 404;
         content_req->state = CC_STATE_ERROR;
@@ -501,7 +501,7 @@ esp_err_t cloud_process_request(cloud_content_req_t *content_req)
              content_req->state != CC_STATE_RESUMING)
     {
         ESP_LOGE(TAG, "[CDL] Request for '%s' failed: no HTTP answer (%s)", content_req->location,
-                 ret == ESP_OK ? "teddyCloud closed the connection, its log says why, e.g. no access to the Tonies cloud for a new tonie"
+                 ret == ESP_OK ? "teddyCloud closed the connection, its log says why, e.g. no access to the manufacturer cloud for a new figure"
                                : "teddyCloud not reachable");
         content_req->state = CC_STATE_ERROR;
         xSemaphoreGive(content_req->update_sem);
