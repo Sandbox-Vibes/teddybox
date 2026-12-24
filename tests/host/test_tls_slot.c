@@ -41,10 +41,10 @@ static void *rtnl_like(void *arg)
     {
         if (tls_slot_wanted())
         {
+            rtnl_gave_up = 1; /* before the give: the waiter checks it */
+            rtnl_has_slot = 0;
             tls_slot_give(true);
             slot = false;
-            rtnl_has_slot = 0;
-            rtnl_gave_up = 1;
         }
         usleep(100 * 1000); /* rtnl.c checks every 100 ms */
     }
