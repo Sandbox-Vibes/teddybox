@@ -1,5 +1,6 @@
 #pragma once
 #include <errno.h>
+#include <stdlib.h>
 #include <time.h>
 #include "freertos/FreeRTOS.h"
 static inline SemaphoreHandle_t xSemaphoreCreateBinaryStatic(StaticSemaphore_t *b)
@@ -38,4 +39,18 @@ static inline BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t ticks)
     }
     pthread_mutex_unlock(&s->m);
     return got;
+}
+static inline SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *b)
+{
+    xSemaphoreCreateBinaryStatic(b);
+    b->count = 1;
+    return b;
+}
+static inline SemaphoreHandle_t xSemaphoreCreateMutex(void)
+{
+    return xSemaphoreCreateMutexStatic((StaticSemaphore_t *)malloc(sizeof(StaticSemaphore_t)));
+}
+static inline void vSemaphoreDelete(SemaphoreHandle_t s)
+{
+    free(s);
 }

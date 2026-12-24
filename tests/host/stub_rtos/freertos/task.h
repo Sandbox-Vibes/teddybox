@@ -40,3 +40,11 @@ static inline BaseType_t xTaskCreatePinnedToCore(void (*fn)(void *), const char 
     return pdPASS;
 }
 #define vTaskDelete(t) return
+/* polls instead of waiting for the notification */
+static inline uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks)
+{
+    (void)clear;
+    usleep((ticks < 2 ? ticks : 2) * 1000);
+    return 0;
+}
+#define xTaskNotifyGive(t) ((void)(t))

@@ -37,6 +37,7 @@
 #include "esp_heap_caps.h"
 #include "memdiag.h"
 #include "mempeak.h"
+#include "readahead.h"
 #include "cloud.h"
 #include "maint.h"
 #include "wifi.h"
@@ -113,12 +114,14 @@ esp_tls_t *cloud_connect_teddycloud(void)
         .common_name = b->tls_name,
         .skip_common_name = b->tls_name == NULL};
     bool peak = mempeak_enter("TLS handshake", 8000);
+    readahead_squeeze(true);
     esp_tls_t *tls = esp_tls_init();
     if (tls && esp_tls_conn_new_sync(b->host, strlen(b->host), b->port, &cfg, tls) != 1)
     {
         esp_tls_conn_destroy(tls);
         tls = NULL;
     }
+    readahead_squeeze(false);
     mempeak_leave(peak);
     if (tls)
     {
@@ -233,12 +236,14 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
 
     /* the handshake is one of the two big memory peaks, see mempeak.h */
     bool peak = mempeak_enter("TLS handshake", 8000);
+    readahead_squeeze(true);
     esp_tls_t *tls = esp_tls_init();
     if (tls && esp_tls_conn_http_new_sync(url, &cfg, tls) != 1)
     {
         esp_tls_conn_destroy(tls);
         tls = NULL;
     }
+    readahead_squeeze(false);
     mempeak_leave(peak);
     if (!tls)
     {

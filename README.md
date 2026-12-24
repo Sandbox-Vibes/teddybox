@@ -815,7 +815,9 @@ often right after a long download.
 
 - **Read-ahead** (`main/readahead.c`, like the original's separate SD task):
   an own task reads the next 8 blocks (32 KiB, about 2.7 s of audio, kept
-  in a pool between figures) of a figure, so a hanging card does not interrupt the sound. At the end of a
+  in a pool between figures) of a figure, so a hanging card does not interrupt
+  the sound. During a TLS handshake (about 1 s) it gives 4 of them back, the
+  handshake needs the memory. At the end of a
   figure the log shows `Read-ahead: <n> blocks from the buffer, <m> read
   directly`. QEMU test `tests/qemu/qemu_ra_test.c` (simulated hangs, seek, a
   file that grows while it is read, ending while the task hangs).
