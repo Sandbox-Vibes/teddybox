@@ -797,6 +797,22 @@ encodes); a SILK/hybrid packet is skipped with a log hint to use
   on every 32 bit CPU): `tests/qemu/qemu_codec_test.c` and
   `celt_host_reference.c`.
 
+### Own audio pipeline (experimental, off)
+
+`CONFIG_TEDDYBOX_OWN_PIPELINE` replaces ESP-ADF's audio pipeline by one task
+of our own that reads, decodes and writes to the I2S DMA (#115). It is a
+build option, not a setting, and **has not run on a box yet**.
+
+- `main/pb_pipe.h` is what `playback.c` uses; `pb_pipe_adf.c` (default) and
+  `pb_pipe_own.c` implement it. The sequence (start, end, stop, errors) is in
+  `audio_pipe.c` without ESP-IDF, tested by `tests/host/test_audio_pipe.c`.
+- About 7 KB less RAM while playing (calculated: no I2S task, no copy buffer),
+  firmware 122 KB smaller. PCM buffer 85 ms instead of about 105 ms.
+- Without `decoder = adf`. The SD card and the DAC still use ESP-ADF parts.
+- Build: `idf.py -D SDKCONFIG=build-own/sdkconfig -D
+  SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.own-pipeline" -B build-own
+  build`
+
 ### Resume position
 
 - Taking a figure off keeps its position (also through deep sleep, in RTC

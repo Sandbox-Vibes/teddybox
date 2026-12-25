@@ -1,0 +1,2 @@
+# Own audio pipeline (#115), on top of sdkconfig.defaults
+CONFIG_TEDDYBOX_OWN_PIPELINE=y

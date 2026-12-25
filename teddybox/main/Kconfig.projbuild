@@ -27,4 +27,14 @@ config TEDDYBOX_DAC_CLIP_LOG
         whether the loud volume steps (+1.5/+2.5 dB digital gain) clip loud
         content (#93).
 
+config TEDDYBOX_OWN_PIPELINE
+    bool "Own audio pipeline instead of ESP-ADF's (experimental)"
+    default n
+    help
+        Reads, decodes and writes to the I2S DMA in one task of our own
+        (audio_pipe.c, pb_pipe_own.c) instead of two ESP-ADF elements with a
+        ring buffer: less RAM, and a start needs no new task (#115). Without
+        the decoder "adf". Not heard on a box yet. Build it with
+        idf.py -D SDKCONFIG=build-own/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.own-pipeline" -B build-own build
+
 endmenu

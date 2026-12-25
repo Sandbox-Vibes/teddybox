@@ -10,16 +10,9 @@
 #include "esp_log.h"
 
 #include "sdkconfig.h"
-#include "audio_element.h"
-#include "ringbuf.h"
-#include "pipeline_reset.h"
+#include "pb_pipe.h"
 #include "readahead.h"
 #include "taf_verify.h"
-#include "audio_pipeline.h"
-#include "audio_event_iface.h"
-#include "audio_common.h"
-#include "opus_decoder.h"
-#include "i2s_stream.h"
 
 #include "playback.h"
 #include "rtnl.h"
@@ -41,16 +34,11 @@
 #include "cloud.h"
 #include "esp_timer.h"
 #include "mempeak.h"
-#include "tb_opus_dec.h"
 #include "esp_clk_tree.h"
 #include "ogg_pos.h"
 #include "sd_retry.h"
 #include "maint.h"
 #include "memdiag.h"
-
-audio_pipeline_handle_t pipeline;
-audio_element_handle_t i2s_stream_writer, music_decoder;
-audio_event_iface_handle_t evt;
 
 static QueueHandle_t playback_queue;
 static bool pb_default_content = false;
@@ -227,7 +215,7 @@ static void pb_mon_cb(void *arg)
 {
     static int empty_run, stall_run;
     static int64_t last_pos, since;
-    if (!pb_playing || pb_i2s_paused || !i2s_stream_writer)
+    if (!pb_playing || pb_i2s_paused || !pb_pipe_ready())
     {
         empty_run = stall_run = 0;
         since = 0;
@@ -244,14 +232,12 @@ static void pb_mon_cb(void *arg)
         empty_run = stall_run = 0;
         return;
     }
-    ringbuf_handle_t rb = audio_element_get_input_ringbuf(i2s_stream_writer);
-    if (!rb)
+    pb_pipe_level_t info;
+    if (!pb_pipe_level(&info))
     {
         return;
     }
-    int fill = rb_bytes_filled(rb);
-    audio_element_info_t info = {0};
-    audio_element_getinfo(i2s_stream_writer, &info);
+    int fill = info.fill;
 
     if (fill < 512)
     {
@@ -316,7 +302,7 @@ static void pb_audio_rate_check(void)
     static int64_t t0 = 0, started = 0;
     static int64_t pos0 = 0;
     static int empty = 0, samples = 0;
-    if (!pb_playing || !i2s_stream_writer)
+    if (!pb_playing || !pb_pipe_ready())
     {
         t0 = started = 0;
         return;
@@ -329,14 +315,13 @@ static void pb_audio_rate_check(void)
     {
         return;
     }
-    ringbuf_handle_t rb = audio_element_get_input_ringbuf(i2s_stream_writer);
-    if (rb)
+    pb_pipe_level_t info;
+    if (!pb_pipe_level(&info))
     {
-        samples++;
-        empty += rb_bytes_filled(rb) < 512;
+        return;
     }
-    audio_element_info_t info = {0};
-    audio_element_getinfo(i2s_stream_writer, &info);
+    samples++;
+    empty += info.fill < 512;
     int64_t now = esp_timer_get_time();
     if (!t0 || info.byte_pos < pos0)
     {
@@ -350,7 +335,7 @@ static void pb_audio_rate_check(void)
         return;
     }
     int rate = (int)((info.byte_pos - pos0) * 1000000LL / (now - t0));
-    int expected = info.sample_rates * info.channels * info.bits / 8;
+    int expected = info.sample_rate * info.channels * info.bits / 8;
     int pct = expected ? rate * 100 / expected : 0;
     uint32_t me = pb_mon_empty, mem = pb_mon_empty_max, ms = pb_mon_stall, msm = pb_mon_stall_max;
     pb_mon_empty = pb_mon_empty_max = pb_mon_stall = pb_mon_stall_max = 0;
@@ -369,7 +354,7 @@ static void pb_audio_rate_check(void)
     if (pct < 97 || pct > 103 || empty * 10 > samples)
     {
         ESP_LOGW(TAG, "Audio: %d B/s to I2S (%d %% of %d Hz/%d ch), PCM buffer empty %d of %d times", rate, pct,
-                 info.sample_rates, info.channels, empty, samples);
+                 info.sample_rate, info.channels, empty, samples);
     }
     else
     {
@@ -936,14 +921,14 @@ static int pb_try_buffered(pb_toniefile_t *info)
     return TONIEFILE_FRAME_SIZE - offset;
 }
 
-int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickType_t ticks_to_wait, void *context)
+static int pb_toniefile_read(void *context, char *buffer, int len)
 {
     pb_toniefile_t *info = (pb_toniefile_t *)context;
 
     if (!info || !info->valid)
     {
         ESP_LOGE(TAG, "Playback already finished, but was called again");
-        return AEL_IO_DONE;
+        return PB_PIPE_READ_DONE;
     }
 
     /* doing seeking here, saves us some semaphores*/
@@ -1099,7 +1084,7 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
             {
                 /* not the end: the download is still coming (e.g. resuming);
                    the decoder calls again, a stop request is not held up */
-                return AEL_IO_TIMEOUT;
+                return PB_PIPE_READ_AGAIN;
             }
             if (avail > 0 || !more_coming)
             {
@@ -1142,13 +1127,13 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
             PB_LAST_SET(pb_last_play_position = 0);
         }
         pb_toniefile_close(info);
-        return AEL_IO_DONE;
+        return PB_PIPE_READ_DONE;
     }
     else
     {
         ESP_LOGI(TAG, "Reading failed, cleaning up");
         pb_toniefile_close(info);
-        return AEL_IO_DONE;
+        return PB_PIPE_READ_DONE;
     }
 
     return bytes_read;
@@ -1526,14 +1511,15 @@ static TickType_t pb_idle_since;
 
 static void pb_dec_reserve_take(void)
 {
-    if (pb_dec_reserve || !settings_get()->decoder_celt)
+    size_t need = pb_pipe_task_reserve();
+    if (pb_dec_reserve || !need)
     {
         return;
     }
     /* only when such a block is there: a failed malloc would log */
-    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= TB_OPUS_TASK_STACK + 64)
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= need + 64)
     {
-        pb_dec_reserve = heap_caps_malloc(TB_OPUS_TASK_STACK, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        pb_dec_reserve = heap_caps_malloc(need, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     }
 }
 
@@ -1623,18 +1609,15 @@ bool pb_settling(void)
 
 static void pb_int_stop()
 {
-    if (!pb_playing)
+    if (!pb_playing && !pb_pipe_busy())
     {
         return;
     }
     pb_stopping = true;
-    audio_pipeline_pause(pipeline);
-    audio_pipeline_stop(pipeline);
-    audio_pipeline_wait_for_stop(pipeline);
-    audio_pipeline_terminate(pipeline);
-    /* the stop/finish events of this run must not hit the next playback:
-       their handler resets the pipeline and closes the (new) file */
-    audio_event_iface_discard(evt);
+    /* also drops the stop/finish events of this run, they must not hit the
+       next playback: their handler resets the pipeline and closes the (new)
+       file */
+    pb_pipe_stop();
     pb_mempeak_release();
     pb_progress_reset();
 
@@ -1647,13 +1630,6 @@ static void pb_int_stop()
     /* in case there is a download, also stop that one */
     pb_int_abort_dl();
     pb_stopping = false;
-}
-
-/* after a failed start (see pipeline_reset.h) */
-static void pb_pipeline_reset(void)
-{
-    pipeline_reset_after_fail(pipeline);
-    audio_event_iface_discard(evt);
 }
 
 static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
@@ -1711,7 +1687,7 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
     }
 
     /* events of a run that ended on its own (jingle just finished) are stale now */
-    audio_event_iface_discard(evt);
+    pb_pipe_discard_events();
     /* counted from the real start as well: after the start jingle the tonie
        begins seconds after it was asked for, and what waits for
        pb_settling() came too early (log 17, #148) */
@@ -1719,7 +1695,7 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
     pb_mempeak_taken = mempeak_enter("playback start", 5000);
     pb_mempeak_since = xTaskGetTickCount();
     pb_dec_reserve_give();
-    esp_err_t run = audio_pipeline_run(pipeline);
+    esp_err_t run = pb_pipe_run();
     if (run != ESP_OK)
     {
         /* a task could not be created (no block large enough): tidy up and
@@ -1730,16 +1706,16 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
         /* the peak at a start (TLS, MQTT discovery) is over within seconds */
         for (int i = 0; i < 3 && run != ESP_OK; i++)
         {
-            pb_pipeline_reset();
+            pb_pipe_reset_failed();
             vTaskDelay(pdMS_TO_TICKS(1000));
-            run = audio_pipeline_run(pipeline);
+            run = pb_pipe_run();
         }
     }
     if (run != ESP_OK)
     {
         ESP_LOGE(TAG, "Pipeline did not start: not enough memory (largest free block %u)",
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-        pb_pipeline_reset();
+        pb_pipe_reset_failed();
         pb_mempeak_release();
         pb_progress_reset();
         pb_toniefile_close(&pb_toniefile_info);
@@ -1748,8 +1724,6 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
         ledman_change("failed");
         return ESP_FAIL;
     }
-    audio_pipeline_resume(pipeline);
-
     return ESP_OK;
 }
 
@@ -2176,151 +2150,90 @@ void pb_mainthread(void *arg)
             }
         }
 
-        audio_event_iface_msg_t msg;
-        if (audio_event_iface_listen(evt, &msg, 0) == ESP_OK)
+        pb_pipe_event_t ev;
+        if (pb_pipe_get_event(&ev))
         {
-            switch (msg.source_type)
+            const char *source = ev.output ? "I²S" : "OPUS";
+            switch (ev.type)
             {
+            case PB_PIPE_EV_FORMAT:
+                /* decoder buffers are allocated now */
+                pb_mempeak_release();
+                memdiag_log("playback running");
+                pb_pipe_apply_format();
+                break;
+            case PB_PIPE_EV_PAUSED:
+                ESP_LOGW(TAG, "[Event] [%s] Pause", source);
+                if (ev.output)
+                {
+                    pb_i2s_paused = true;
+                }
+                pb_playing = true;
+                dac3100_set_mute(true);
+                pb_led_download = false;
+                if (!pb_default_content)
+                {
+                    ledman_change("idle");
+                }
+                break;
+            case PB_PIPE_EV_RUNNING:
+                ESP_LOGW(TAG, "[Event] [%s] Run", source);
+                if (ev.output)
+                {
+                    pb_i2s_paused = false;
+                    if (!pb_default_content)
+                    {
+                        rtnl_event(RTNL3_PLAYBACK_STARTED);
+                    }
+                }
+                pb_playing = true;
+                dac3100_set_mute(false);
+                if (!pb_default_content)
+                {
+                    pb_led_download = pb_dl_running(current_dl_req);
+                    ledman_change(pb_led_download ? "playing download" : "playing");
+                }
+                break;
+            case PB_PIPE_EV_STOPPED:
+            case PB_PIPE_EV_FINISHED:
+                ESP_LOGW(TAG, "[Event] [%s] Stop", source);
+                pb_mempeak_release();
+                if (ev.output)
+                {
+                    if (!pb_default_content)
+                    {
+                        rtnl_event(RTNL3_PLAYBACK_STOPPED);
+                    }
+                    dac3100_set_mute(true);
+                    pb_led_download = false;
+                    if (!pb_default_content)
+                    {
+                        ledman_change("idle");
+                    }
+                    cloud_content_req_t *dl = current_dl_req;
+                    if (!pb_default_content && dl && dl->is_stream && !dl->abort && !pb_dl_running(dl) &&
+                        ev.type == PB_PIPE_EV_FINISHED)
+                    {
+                        pb_stream_ended(dl->received, dl->end_us);
+                    }
+                    pb_default_content = false;
+                    pb_playing = false;
+                    pb_progress_reset();
+                    pb_pipe_reset_finished();
+
+                    /* close handle and free stuff, if not done before */
+                    pb_toniefile_close(&pb_toniefile_info);
+                    /* stop any pending download and close file handles */
+                    pb_int_abort_dl();
+                }
+                break;
+            case PB_PIPE_EV_ERROR:
+                ESP_LOGW(TAG, "[Event] [%s] %d", source, ev.code);
+                pb_mempeak_release();
+                break;
             default:
-                ESP_LOGI(TAG, "[ * ] Receive info from %d", msg.source_type);
+                ESP_LOGW(TAG, "[Event] [%s] %d", source, ev.code);
                 break;
-            case PERIPH_ID_SDCARD:
-            {
-                switch (msg.cmd)
-                {
-                case SDCARD_STATUS_UNKNOWN:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_UNKNOWN");
-                    break;
-                case SDCARD_STATUS_CARD_DETECT_CHANGE:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_CARD_DETECT_CHANGE");
-                    break;
-                case SDCARD_STATUS_MOUNTED:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_MOUNTED");
-                    break;
-                case SDCARD_STATUS_UNMOUNTED:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_UNMOUNTED");
-                    break;
-                case SDCARD_STATUS_MOUNT_ERROR:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_MOUNT_ERROR");
-                    break;
-                case SDCARD_STATUS_UNMOUNT_ERROR:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_UNMOUNT_ERROR");
-                    break;
-                }
-                break;
-            }
-            case AUDIO_ELEMENT_TYPE_ELEMENT:
-            {
-                if (msg.cmd == AEL_MSG_CMD_REPORT_MUSIC_INFO)
-                {
-                    // msg.source == (void *)music_decoder &&
-                    audio_element_info_t music_info = {0};
-                    if (audio_element_getinfo(music_decoder, &music_info) == ESP_OK)
-                    {
-                        ESP_LOGI(TAG, "[ * ] Receive music info from decoder, sample_rates=%d, bits=%d, ch=%d",
-                                 music_info.sample_rates, music_info.bits, music_info.channels);
-                        /* decoder buffers are allocated now */
-                        pb_mempeak_release();
-                        memdiag_log("playback running");
-                        audio_element_setinfo(i2s_stream_writer, &music_info);
-                        if (i2s_stream_set_clk(i2s_stream_writer, music_info.sample_rates, music_info.bits, music_info.channels) != ESP_OK)
-                        {
-                            ESP_LOGE(TAG, "Failed to set I²S rate");
-                        }
-                    }
-                }
-                else if (msg.cmd == AEL_MSG_CMD_REPORT_STATUS)
-                {
-                    const char *source = "???";
-                    if (msg.source == (void *)i2s_stream_writer)
-                    {
-                        source = "I²S";
-                    }
-                    if (msg.source == (void *)music_decoder)
-                    {
-                        source = "OPUS";
-                    }
-
-                    switch ((int)msg.data)
-                    {
-                    case AEL_STATUS_STATE_PAUSED:
-                        ESP_LOGW(TAG, "[Event] [%s] Pause", source);
-                        if (msg.source == (void *)i2s_stream_writer)
-                        {
-                            pb_i2s_paused = true;
-                        }
-                        pb_playing = true;
-                        dac3100_set_mute(true);
-                        pb_led_download = false;
-                        if (!pb_default_content)
-                        {
-                            ledman_change("idle");
-                        }
-                        break;
-                    case AEL_STATUS_STATE_RUNNING:
-                        ESP_LOGW(TAG, "[Event] [%s] Run", source);
-                        if (msg.source == (void *)i2s_stream_writer)
-                        {
-                            pb_i2s_paused = false;
-                            if (!pb_default_content)
-                            {
-                                rtnl_event(RTNL3_PLAYBACK_STARTED);
-                            }
-                        }
-                        pb_playing = true;
-                        dac3100_set_mute(false);
-                        if (!pb_default_content)
-                        {
-                            pb_led_download = pb_dl_running(current_dl_req);
-                            ledman_change(pb_led_download ? "playing download" : "playing");
-                        }
-                        break;
-                    case AEL_STATUS_STATE_STOPPED:
-                    case AEL_STATUS_STATE_FINISHED:
-                        ESP_LOGW(TAG, "[Event] [%s] Stop", source);
-                        pb_mempeak_release();
-                        if (msg.source == (void *)i2s_stream_writer)
-                        {
-                            if (!pb_default_content)
-                            {
-                                rtnl_event(RTNL3_PLAYBACK_STOPPED);
-                            }
-                            dac3100_set_mute(true);
-                            pb_led_download = false;
-                            if (!pb_default_content)
-                            {
-                                ledman_change("idle");
-                            }
-                            cloud_content_req_t *dl = current_dl_req;
-                            if (!pb_default_content && dl && dl->is_stream && !dl->abort && !pb_dl_running(dl) &&
-                                (int)msg.data == AEL_STATUS_STATE_FINISHED)
-                            {
-                                pb_stream_ended(dl->received, dl->end_us);
-                            }
-                            pb_default_content = false;
-                            pb_playing = false;
-                            pb_progress_reset();
-                            audio_pipeline_reset_ringbuffer(pipeline);
-                            audio_pipeline_reset_elements(pipeline);
-                            audio_pipeline_change_state(pipeline, AEL_STATE_INIT);
-
-                            /* close handle and free stuff, if not done before */
-                            pb_toniefile_close(&pb_toniefile_info);
-                            /* stop any pending download and close file handles */
-                            pb_int_abort_dl();
-                        }
-                        break;
-                    default:
-                        ESP_LOGW(TAG, "[Event] [%s] %d", source, (int)msg.data);
-                        if ((int)msg.data == AEL_STATUS_ERROR_PROCESS || (int)msg.data == AEL_STATUS_ERROR_OPEN)
-                        {
-                            pb_mempeak_release();
-                        }
-                        break;
-                    }
-                }
-                break;
-            }
             }
         }
     }
@@ -2332,51 +2245,8 @@ void pb_init(esp_periph_set_handle_t set)
 
     playback_queue = xQueueCreate(PB_QUEUE_SIZE, sizeof(char *));
     ESP_LOGI(TAG, "Create audio pipeline for playback");
-    audio_pipeline_cfg_t pipeline_cfg = DEFAULT_AUDIO_PIPELINE_CONFIG();
-    pipeline = audio_pipeline_init(&pipeline_cfg);
-    mem_assert(pipeline);
-
     pb_mon_start();
-    i2s_stream_cfg_t i2s_cfg = I2S_STREAM_CFG_DEFAULT();
-    i2s_cfg.type = AUDIO_STREAM_WRITER;
-    /* DMA buffering: 4 x 512 frames */
-    i2s_cfg.chan_cfg.dma_desc_num = 4;
-    i2s_cfg.chan_cfg.dma_frame_num = 512;
-
-    i2s_stream_writer = i2s_stream_init(&i2s_cfg);
-
-    opus_decoder_cfg_t opus_dec_cfg = DEFAULT_OPUS_DECODER_CONFIG();
-    opus_dec_cfg.stack_in_ext = false;
-    /* was 200, which FreeRTOS clamped to the highest priority; IDF 5 asserts instead */
-    opus_dec_cfg.task_prio = configMAX_PRIORITIES - 1;
-    /* PCM between decoder and I2S: 4096 bytes were only 21 ms at 48 kHz stereo,
-       an SD access that took longer while a download wrote was audible */
-    opus_dec_cfg.out_rb_size = 8 * 1024;
-    /* core 0 has WiFi, lwIP, esp_timer and the I2S output: the decoder on the
-       mostly idle core 1 does not delay the output */
-    opus_dec_cfg.task_core = 1;
-    if (settings_get()->decoder_celt)
-    {
-        music_decoder = tb_opus_dec_init(opus_dec_cfg.task_core, opus_dec_cfg.task_prio);
-    }
-    else
-    {
-        music_decoder = decoder_opus_init(&opus_dec_cfg);
-    }
-
-    audio_pipeline_register(pipeline, music_decoder, "dec");
-    audio_pipeline_register(pipeline, i2s_stream_writer, "i2s");
-
-    const char *link_tag[2] = {"dec", "i2s"};
-    audio_pipeline_link(pipeline, &link_tag[0], 2);
-    audio_element_set_read_cb(music_decoder, &pb_toniefile_cbr, &pb_toniefile_info);
-
-    ESP_LOGI(TAG, "Set up  event listener");
-    audio_event_iface_cfg_t evt_cfg = AUDIO_EVENT_IFACE_DEFAULT_CFG();
-    evt = audio_event_iface_init(&evt_cfg);
-
-    audio_pipeline_set_listener(pipeline, evt);
-    audio_event_iface_set_listener(esp_periph_set_get_event_iface(set), evt);
+    ESP_ERROR_CHECK(pb_pipe_init(set, pb_toniefile_read, &pb_toniefile_info));
 
     xTaskCreatePinnedToCore(pb_mainthread, "[TB] Playback", PB_TASK_STACK, NULL, PB_TASK_PRIO, NULL, tskNO_AFFINITY);
 }
