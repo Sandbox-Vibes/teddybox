@@ -339,7 +339,9 @@ esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mod
         ESP_LOGE(TAG, "Current board only support 4-line SD mode!");
         return ESP_FAIL;
     }
-    if (xTaskCreate(sd_mount_task, "sd mount", 4096, xTaskGetCurrentTaskHandle(), 5, NULL) != pdPASS)
+    /* core 0 like the esp_periph task before: the SDMMC interrupt stays on the
+       core of the task that mounts, core 1 belongs to the decoder */
+    if (xTaskCreatePinnedToCore(sd_mount_task, "sd mount", 4096, xTaskGetCurrentTaskHandle(), 5, NULL, 0) != pdPASS)
     {
         return ESP_ERR_NO_MEM;
     }

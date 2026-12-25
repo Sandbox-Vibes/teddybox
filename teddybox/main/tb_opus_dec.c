@@ -60,7 +60,7 @@ static esp_err_t tb_open(audio_element_handle_t self)
 
 static esp_err_t tb_close(audio_element_handle_t self)
 {
-    /* the decoder buffers (state, Ogg packet, PCM: about 17 KB) stay from
+    /* the decoder buffers (state, Ogg packet, PCM: about 26 KB) stay from
        the first tonie on: freed and taken again for every file, they had to
        be found again between the pieces a download leaves in the heap */
     if (AEL_STATE_PAUSED != audio_element_get_state(self))
