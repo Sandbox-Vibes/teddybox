@@ -13,7 +13,7 @@ typedef bool (*celt_stream_out_t)(void *ctx, const int16_t *pcm, int bytes);
 
 typedef struct celt_stream celt_stream_t;
 
-/* small; the decoder buffers (about 25 KB) come with the first open */
+/* small; the decoder buffers (about 17 KB) come with the first open */
 celt_stream_t *celt_stream_create(celt_stream_out_t out, void *ctx);
 void celt_stream_destroy(celt_stream_t *s);
 /* new stream; the buffers stay allocated after the first time */

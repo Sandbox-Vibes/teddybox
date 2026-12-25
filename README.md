@@ -787,6 +787,9 @@ encodes); a SILK/hybrid packet is skipped with a log hint to use
   the box (v0.7.0) while playing and downloading at the same time: about
   50-60 KB free, largest block 17-28 KB (before v0.7.0: 8-15 KB free,
   largest block 7.5-11 KB).
+- A packet of 60 ms is decoded and passed on in its three frames of 20 ms
+  (`main/celt_stream.c`, both pipelines): the PCM buffer takes 3.8 instead of
+  11.5 KB. Checked on the PC against libopus, bit exact; not on a box yet.
 - The decoder task (18 KB stack, 11 KB used) is created for every
   playback and needs one free block of that size. While nothing plays, a
   block of that size is kept and given back right before the start, so a
@@ -806,9 +809,12 @@ build option, not a setting, and **has not run on a box yet**.
 - `main/pb_pipe.h` is what `playback.c` uses; `pb_pipe_adf.c` (default) and
   `pb_pipe_own.c` implement it. The sequence (start, end, stop, errors) is in
   `audio_pipe.c` without ESP-IDF, tested by `tests/host/test_audio_pipe.c`.
-- About 7 KB less RAM while playing (calculated: no I2S task, no copy buffer),
-  firmware 122 KB smaller. PCM buffer 85 ms instead of about 105 ms.
-- Without `decoder = adf`. The SD card and the DAC still use ESP-ADF parts.
+- About 11 KB less RAM while playing (calculated: no I2S task and copy buffer
+  7 KB, no `esp_periph` task 4 KB), firmware 129 KB smaller. PCM buffer 85 ms
+  instead of about 105 ms.
+- The SD card is mounted once at the start by a short-lived task. A card that
+  is not ready then gets one more try, not one every second.
+- Without `decoder = adf`. The DAC and the board files still use ESP-ADF.
 - Build: `idf.py -D SDKCONFIG=build-own/sdkconfig -D
   SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.own-pipeline" -B build-own
   build`

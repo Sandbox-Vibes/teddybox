@@ -10,8 +10,14 @@
 
 static const char *TAG = "CELT";
 
-/* 60 ms stereo: the longest packet of a tonie file (teddyCloud encodes 60 ms) */
-#define MAX_FRAME 2880
+/* the longest packet of a tonie file (teddyCloud encodes 60 ms) */
+#define MAX_PACKET_SAMPLES 2880
+/* A packet of 60 ms holds three CELT frames of at most 20 ms. They are decoded
+   and passed on one by one: the PCM buffer needs a third (3.8 instead of
+   11.5 KB) and the output waits a third as long for the next PCM. The PCM is
+   the same, opus_decode() does the same loop inside. */
+#define MAX_FRAME 960
+#define MAX_FRAMES 48 /* per packet, RFC 6716 */
 
 struct celt_stream
 {
@@ -38,6 +44,31 @@ void celt_stream_stats(uint64_t *decode_us, uint64_t *samples)
 int celt_stream_state_size(void)
 {
     return opus_decoder_get_size(2);
+}
+
+/* one frame as a packet of its own; false: decoding failed */
+static bool decode_frame(celt_stream_t *o, const uint8_t *p, int n)
+{
+    int64_t t0 = esp_timer_get_time();
+    int s = opus_decode(o->dec, p, n, o->pcm, MAX_FRAME, 0);
+    stat_us += esp_timer_get_time() - t0;
+    if (s < 0)
+    {
+        if (o->errors++ < 5)
+        {
+            ESP_LOGW(TAG, "Decoding failed: %s (%d bytes)", opus_strerror(s), n);
+        }
+        return false;
+    }
+    stat_samples += s;
+    int skip = o->preskip < s ? o->preskip : s;
+    o->preskip -= skip;
+    int bytes = (s - skip) * 2 * sizeof(int16_t);
+    if (bytes > 0 && !o->out(o->ctx, o->pcm + skip * 2, bytes))
+    {
+        o->out_done = true;
+    }
+    return true;
 }
 
 static void on_packet(void *ctx, const uint8_t *p, size_t n)
@@ -68,7 +99,7 @@ static void on_packet(void *ctx, const uint8_t *p, size_t n)
         return;
     }
     int frames = opus_packet_get_nb_samples(p, n, 48000);
-    if (frames <= 0 || frames > MAX_FRAME)
+    if (frames <= 0 || frames > MAX_PACKET_SAMPLES)
     {
         if (o->errors++ < 5)
         {
@@ -76,24 +107,29 @@ static void on_packet(void *ctx, const uint8_t *p, size_t n)
         }
         return;
     }
-    int64_t t0 = esp_timer_get_time();
-    int s = opus_decode(o->dec, p, n, o->pcm, MAX_FRAME, 0);
-    stat_us += esp_timer_get_time() - t0;
-    if (s < 0)
+    unsigned char toc;
+    const unsigned char *frame[MAX_FRAMES];
+    opus_int16 size[MAX_FRAMES];
+    int count = opus_packet_parse(p, n, &toc, frame, size, NULL);
+    if (count < 0)
     {
         if (o->errors++ < 5)
         {
-            ESP_LOGW(TAG, "Decoding failed: %s (%d bytes)", opus_strerror(s), (int)n);
+            ESP_LOGW(TAG, "Decoding failed: %s (%d bytes)", opus_strerror(count), (int)n);
         }
         return;
     }
-    stat_samples += s;
-    int skip = o->preskip < s ? o->preskip : s;
-    o->preskip -= skip;
-    int bytes = (s - skip) * 2 * sizeof(int16_t);
-    if (bytes > 0 && !o->out(o->ctx, o->pcm + skip * 2, bytes))
+    for (int i = 0; i < count && !o->out_done; i++)
     {
-        o->out_done = true;
+        /* The byte before a frame is the packet header or the end of the
+           frame before, both done with: it takes the TOC of a packet with
+           one frame. The packet is in our demuxer's buffer. */
+        uint8_t *one = (uint8_t *)frame[i] - 1;
+        *one = toc & 0xFC;
+        if (!decode_frame(o, one, size[i] + 1))
+        {
+            return;
+        }
     }
 }
 
