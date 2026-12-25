@@ -823,8 +823,8 @@ and a ring buffer.
   that stalls, ends and is requested again.
 - On a box with v0.7.8-beta.2 (25 Dec 2026, debug build, 66 min, 240 MHz): a
   figure to its end, 36 min in one go, resume after power off, no crash and
-  no gap, heap minimum 15-23 KB. Not on a box yet: live stream, release
-  build, 160 MHz.
+  no gap, heap minimum 15-23 KB. At 160 MHz: live stream (3 min) and figure
+  changes without a gap. Not on a box yet: release build.
 - The DAC and the board files still use ESP-ADF.
 - ESP-ADF's pipeline is still there to compare: `idf.py -D
   SDKCONFIG=build-adf/sdkconfig -D
