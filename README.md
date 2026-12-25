@@ -72,7 +72,7 @@ issues (templates "Idea", "Test report").
 | Freshness check (new episodes, changed content) | yes | yes, same protocol |
 | Downloads | to `.tmp`, renamed when complete | the same; plus SHA-1 check of every file against its header, damaged files are downloaded again |
 | Nightly content update | — | optional, at a set hour, on the charger or from 30 % battery (adjustable) |
-| Opus decoder | libopus, CELT only | the same (libopus 1.5.2, CELT only, fixed point), ESP-ADF as fallback |
+| Opus decoder | libopus, CELT only | the same (libopus 1.5.2, CELT only, fixed point), in our own audio pipeline |
 | SD card hangs during playback | own SD task with double buffers | own read-ahead task, 32 KB (about 2.7 s) |
 | Setup | manufacturer's app, hotspot `Toniebox-XXXX` | own setup page, hotspot `TeddyBox-XXXX` (big ear while switching on); WiFi of the original is used as is |
 | Settings | manufacturer's app / cloud | setup page, `teddybox.ini` on the SD card, Home Assistant; max volume (speaker/headphones), LED and slap also from teddyCloud |
@@ -391,8 +391,8 @@ Written by the setup page; all keys are optional.
 | `freshness_interval` | 60 | minutes between freshness checks (15-720), see below |
 | `timezone` | `CET-1CEST,M3.5.0,M10.5.0/3` | POSIX TZ |
 | `claim` | 0 | report placed figures to teddyCloud |
-| `decoder` | `celt` | `celt` or `adf` |
-| `cpu_mhz` | 160 | 160 or 240 (`decoder = adf` always uses 240) |
+| `decoder` | `celt` | `adf` only in a build with ESP-ADF's pipeline, otherwise `celt` is used |
+| `cpu_mhz` | 160 | 160 or 240 |
 | `download_playing` | 0 | KiB/s while a figure plays, 0 = unlimited |
 | `readahead` | 1 | 0 only for diagnosis |
 | `ears_poweroff` | 1 | both ears pressed briefly switch the box off |
@@ -540,7 +540,7 @@ QEMU test `tests/qemu/mkqrtnl.sh run` (checks teddyCloud's `/api/sse`).
   (`tests/qemu/qemu_dl_test.c`).
 - Full speed also while a figure plays (about 300 KiB/s; the decoder then
   needs about 40 % of one core at 160 MHz). `download_playing = <KiB/s>`
-  limits it. With `decoder = adf` at most 96 KiB/s.
+  limits it.
 - **Hash check** (`main/taf_verify.c`): after each download and once per start
   for every figure played, a background task compares the SHA-1 of the audio
   data with the one in the TAF header (`Verify: Audio hash OK` / `MISMATCH`,
@@ -770,32 +770,64 @@ read from the flash dump):
 
 ### Opus decoder and CPU clock
 
-`decoder = celt` (default): libopus 1.5.2, fixed point, only the CELT part,
-like the original firmware's decoder (`components/opus_celt`, symbols
-prefixed with `tb_` because ESP-ADF links its own libopus), with an own Ogg
-demuxer (`main/ogg_demux.c`). The figures' audio files are CELT only (also teddyCloud's
-encodes); a SILK/hybrid packet is skipped with a log hint to use
-`decoder = adf` (ESP-ADF's esp_audio_codec, full Opus, kept as fallback).
+libopus 1.5.2, fixed point, only the CELT part, like the original firmware's
+decoder (`components/opus_celt`, symbols prefixed with `tb_` because ESP-ADF
+links its own libopus), with an own Ogg demuxer (`main/ogg_demux.c`). The
+figures' audio files are CELT only (also teddyCloud's encodes); a SILK/hybrid
+packet (low bitrate speech) is skipped with a log line. ESP-ADF's decoder for
+them (`decoder = adf`) is only in a build with ESP-ADF's pipeline, see below.
 
-- The decoder task runs on core 1. ESP-ADF's default, core 0, shares the
+- The decoder runs on core 1. ESP-ADF's default, core 0, shares the
   core with WiFi, lwIP, esp_timer and the I2S output, and the decoder at the
   highest priority delayed the output there: small clicks, mostly at 160 MHz.
 - `cpu_mhz = 160` (default) or `240`: fixed clock via power management (no
   light sleep). CELT at 160 MHz: about 32 % of one core, about 40 % while
-  downloading. `decoder = adf` always runs at 240 MHz.
+  downloading.
 - RAM while decoding music: about 60 KB instead of 126 KB with ESP-ADF. On
   the box (v0.7.0) while playing and downloading at the same time: about
   50-60 KB free, largest block 17-28 KB (before v0.7.0: 8-15 KB free,
   largest block 7.5-11 KB).
-- The decoder task (18 KB stack, 11 KB used) is created for every
-  playback and needs one free block of that size. While nothing plays, a
-  block of that size is kept and given back right before the start, so a
-  heap cut up by downloads and TLS handshakes cannot stop it. If the start
-  fails anyway, the box tries once more and then gives up cleanly (LED
-  "failed", `Pipeline did not start`) instead of looking as if it played.
+- A packet of 60 ms is decoded and passed on in its three frames of 20 ms
+  (`main/celt_stream.c`, both pipelines): the PCM buffer takes 3.8 instead of
+  11.5 KB. Checked on the PC against libopus, bit exact; first test
+  on a box passed (25 Dec 2026, own pipeline).
+- The task that decodes (18 KB stack, 11 KB used) is created once at power on
+  and stays: a heap cut up by downloads and TLS handshakes cannot stop a
+  start. With ESP-ADF's pipeline it is created for every playback.
 - Output is bit exact with the libopus reference (32 bit multiply path, as
   on every 32 bit CPU): `tests/qemu/qemu_codec_test.c` and
   `celt_host_reference.c`.
+
+### Audio pipeline
+
+One task of our own reads the figure, decodes it and writes to the I2S DMA
+(#115). Up to v0.7.8-beta.1 ESP-ADF's audio pipeline did this with two tasks
+and a ring buffer.
+
+- `main/pb_pipe.h` is what `playback.c` uses, `pb_pipe_own.c` implements it.
+  The sequence (start, end, stop, errors) is in `audio_pipe.c` without
+  ESP-IDF, tested by `tests/host/test_audio_pipe.c`.
+- About 14 KB less RAM while playing (calculated: no I2S task and copy buffer
+  7 KB, PCM in frames of 20 ms 7.5 KB, no `esp_periph` task 4 KB, DMA 4 KB
+  larger), firmware 129 KB smaller. PCM buffer 107 ms, as much as with
+  ESP-ADF.
+- The SD card is mounted once at the start by a short-lived task. A card that
+  is not ready then gets one more try, not one every second.
+- On a box (25 Dec 2026, debug builds, 12 and 9 min): chapters, seeking,
+  figure changes, playing while downloading, 12 headphone changes and 5
+  starts with the figure on the box, no crash and no allocation failure, heap
+  minimum 21-27 KB. Still seen: a gap of 15-25 ms while the SD card writes a
+  download slowly (up to 80 ms with ESP-ADF).
+- In QEMU (`tests/qemu/mkqplay.sh`, `mkqpipe.sh`): PCM bit exact, figure
+  played to its end and started again, played while it downloads, live stream
+  that stalls, ends and is requested again. Not on a box yet: these, a
+  release build and longer playback.
+- The DAC and the board files still use ESP-ADF.
+- ESP-ADF's pipeline is still there to compare: `idf.py -D
+  SDKCONFIG=build-adf/sdkconfig -D
+  SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.adf-pipeline" -B build-adf
+  build` (`pb_pipe_adf.c`, with `decoder = adf` at 240 MHz and at most 96
+  KiB/s for downloads while playing).
 
 ### Resume position
 

@@ -105,7 +105,7 @@ implements all of them (`handleCloudClaim`, `handleCloudLog`, RTNL decoding).
   forwards claims to the manufacturer cloud when its cloud access is on, which
   would report every placed figure; Home Assistant shows the figure anyway
 - SD read-ahead in an own task (`main/readahead.c`, 8 blocks), after SD hangs right after a long download interrupted the sound (2026-11)
-- CELT-only decoder (`decoder = celt`, default since 2026-11 after a listening test on the box; ESP-ADF stays as `decoder = adf` fallback). With CELT the box runs at 160 MHz by default (33.8 % of one core while downloading); ADF forces 240 MHz
+- CELT-only decoder (`decoder = celt`, default since 2026-11 after a listening test on the box; since v0.7.8-beta.2 in our own audio pipeline, ESP-ADF's decoder only in a build with `sdkconfig.adf-pipeline`). With CELT the box runs at 160 MHz by default (33.8 % of one core while downloading)
 
 ## DAC3100 clocks (2026-11-21)
 

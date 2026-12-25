@@ -646,8 +646,15 @@ void app_main(void)
     bootsel_init();
     discharge_init();
 
+#if CONFIG_TEDDYBOX_OWN_PIPELINE
+    /* no esp_periph task; its init also installs the GPIO interrupt service,
+       which the NFC reader needs */
+    esp_periph_set_handle_t set = NULL;
+    ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_install_isr_service(ESP_INTR_FLAG_LEVEL2));
+#else
     esp_periph_config_t periph_cfg = DEFAULT_ESP_PERIPH_SET_CONFIG();
     esp_periph_set_handle_t set = esp_periph_set_init(&periph_cfg);
+#endif
 
     ESP_LOGI(TAG, "Board init");
     audio_board_handle_t board_handle = audio_board_init();
