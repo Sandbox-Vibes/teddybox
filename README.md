@@ -807,8 +807,10 @@ encodes); a SILK/hybrid packet is skipped with a log hint to use
 of our own that reads, decodes and writes to the I2S DMA (#115). It is a
 build option, not a setting, and off. First test on a box (25 Dec 2026, debug
 build, 12 min): no crash, no allocation failure, chapters, seeking, figure
-changes and playing while downloading work, heap minimum 26.7 KB. Not tested
-yet: a figure played to its end, live stream, headphones, longer playback.
+changes and playing while downloading work, heap minimum 26.7 KB; second one
+with headphones: silence after plugging them in, an older bug in the DAC
+driver and not in the pipeline, fixed on this branch. Not tested yet: a figure
+played to its end, live stream, headphones with the fix, longer playback.
 
 - `main/pb_pipe.h` is what `playback.c` uses; `pb_pipe_adf.c` (default) and
   `pb_pipe_own.c` implement it. The sequence (start, end, stop, errors) is in

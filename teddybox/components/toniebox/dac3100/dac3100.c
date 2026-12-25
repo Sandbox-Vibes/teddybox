@@ -23,6 +23,8 @@
  */
 
 #include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "esp_log.h"
 #include "driver/i2c.h"
 #include "i2c_bus.h"
@@ -38,6 +40,25 @@ static bool codec_init_flag;
 static i2c_bus_handle_t i2c_handle;
 static uint8_t reg_cache[14][256];
 static uint8_t reg_page = 0;
+
+/* The DAC has one page register for everybody: another task that selects its
+   page in the middle of a sequence sends the rest of it to the wrong
+   registers (headphones plugged in while the main task asked for the overflow
+   flags: silence until the next start). So every sequence holds this lock to
+   its end, recursive because some call each other. */
+static StaticSemaphore_t dac_lock_buf;
+static SemaphoreHandle_t dac_lock;
+
+static void dac_unlock(const int *unused)
+{
+    (void)unused;
+    xSemaphoreGiveRecursive(dac_lock);
+}
+
+/* until the end of the function; dac3100_init creates it before other tasks run */
+#define DAC_LOCK()                                                      \
+    xSemaphoreTakeRecursive(dac_lock, portMAX_DELAY);                   \
+    __attribute__((cleanup(dac_unlock), unused)) const int dac_locked = 1
 
 /*
  * Output and volume handling as in the original firmware (main/audio/CO3100.c
@@ -162,6 +183,7 @@ bool dac3100_initialized()
 
 void dac3100_read_all()
 {
+    DAC_LOCK();
     for (int i = 0; i < 50; i++)
     {
         uint8_t reg = 0;
@@ -172,6 +194,7 @@ void dac3100_read_all()
 
 esp_err_t dac3100_dump_reg(enum PAGE page, uint8_t reg)
 {
+    DAC_LOCK();
     uint8_t val = 0;
     dac3100_write_reg(PAGE_CONTROL, page);
     esp_err_t ret = dac3100_read_reg(reg, &val);
@@ -182,6 +205,7 @@ esp_err_t dac3100_dump_reg(enum PAGE page, uint8_t reg)
 
 uint8_t dac3100_headset_detected()
 {
+    DAC_LOCK();
     uint8_t val = 0;
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
     /* reset flags  */
@@ -193,6 +217,7 @@ uint8_t dac3100_headset_detected()
 
 uint8_t dac3100_overflow_flags(void)
 {
+    DAC_LOCK();
     uint8_t val = 0;
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
     if (dac3100_read_reg(OVERFLOW_FLAGS, &val) != ESP_OK)
@@ -204,6 +229,7 @@ uint8_t dac3100_overflow_flags(void)
 
 esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length)
 {
+    DAC_LOCK();
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
 
     dac3100_write_reg(BEEP_LEN_MSB, length >> 16);
@@ -232,6 +258,12 @@ esp_err_t dac3100_beep(uint16_t index, uint32_t length)
 esp_err_t dac3100_init(audio_hal_codec_config_t *cfg)
 {
     ESP_LOGI(TAG, "dac3100 init");
+
+    if (!dac_lock)
+    {
+        dac_lock = xSemaphoreCreateRecursiveMutexStatic(&dac_lock_buf);
+    }
+    DAC_LOCK();
 
     i2c_init();
 
@@ -319,6 +351,7 @@ esp_err_t dac3100_init(audio_hal_codec_config_t *cfg)
 
 esp_err_t dac3100_deinit(void)
 {
+    DAC_LOCK();
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
     dac3100_write_reg(SOFTWARE_RESET, 0x01);
     return ESP_OK;
@@ -337,6 +370,7 @@ esp_err_t dac3100_config_i2s(audio_hal_codec_mode_t mode, audio_hal_codec_i2s_if
 /* mutes the driver of the active output */
 esp_err_t dac3100_set_mute(bool mute)
 {
+    DAC_LOCK();
     cur_muted = mute;
     dac3100_write_reg(PAGE_CONTROL, DAC_OUT_VOL);
     if (cur_output == DAC3100_OUT_SPEAKER)
@@ -422,6 +456,7 @@ static void dac3100_apply_volume(void)
 
 void dac3100_set_volume_min(int half_db)
 {
+    DAC_LOCK();
     if (half_db > DAC3100_VOL_MIN_DEFAULT)
     {
         half_db = DAC3100_VOL_MIN_DEFAULT;
@@ -511,6 +546,7 @@ static void dac3100_dac_on(void)
 
 esp_err_t dac3100_set_speaker_eq(speaker_eq_t mode)
 {
+    DAC_LOCK();
     if ((unsigned)mode >= SPEAKER_EQ_COUNT)
     {
         return ESP_FAIL;
@@ -540,6 +576,7 @@ speaker_eq_t dac3100_get_speaker_eq(void)
 /* same sequence as the original firmware: everything off, then only the wanted output on */
 esp_err_t dac3100_set_output(dac3100_output_t output)
 {
+    DAC_LOCK();
     if (output == cur_output)
     {
         return ESP_OK;
@@ -580,6 +617,19 @@ esp_err_t dac3100_set_output(dac3100_output_t output)
     vTaskDelay(50 / portTICK_RATE_MS);
     dac3100_dac_on();
     dac3100_apply_volume();
+
+    /* does the DAC have what it was told? */
+    uint8_t hp = 0, spk = 0, path = 0;
+    dac3100_write_reg(PAGE_CONTROL, DAC_OUT_VOL);
+    dac3100_read_reg(HP_DRIVERS, &hp);
+    dac3100_read_reg(SPK_AMP, &spk);
+    dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
+    dac3100_read_reg(DAC_DATA_PATH_SETUP, &path);
+    bool is_hp = output == DAC3100_OUT_HEADPHONE;
+    if ((hp & 0xC0) != (is_hp ? 0xC0 : 0) || (spk & 0x80) != (is_hp ? 0 : 0x80) || path != cur_data_path)
+    {
+        ESP_LOGE(TAG, "output not switched: headphone drivers 0x%02x, speaker 0x%02x, data path 0x%02x", hp, spk, path);
+    }
     return ESP_OK;
 }
 
@@ -590,6 +640,7 @@ dac3100_output_t dac3100_get_output(void)
 
 esp_err_t dac3100_set_gain(int gain)
 {
+    DAC_LOCK();
     uint8_t reg_val = (reg_cache[1][0x2A] & ~0x18) | (gain << 3);
 
     dac3100_write_reg(PAGE_CONTROL, DAC_OUT_VOL);
@@ -600,6 +651,7 @@ esp_err_t dac3100_set_gain(int gain)
 /* volume in percent, mapped to the 16 steps of the original firmware */
 esp_err_t dac3100_set_volume(int volume)
 {
+    DAC_LOCK();
     cur_volume = volume;
     dac3100_apply_volume();
     return ESP_OK;
