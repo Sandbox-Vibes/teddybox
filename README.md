@@ -820,8 +820,11 @@ and a ring buffer.
   download slowly (up to 80 ms with ESP-ADF).
 - In QEMU (`tests/qemu/mkqplay.sh`, `mkqpipe.sh`): PCM bit exact, figure
   played to its end and started again, played while it downloads, live stream
-  that stalls, ends and is requested again. Not on a box yet: these, a
-  release build and longer playback.
+  that stalls, ends and is requested again.
+- On a box with v0.7.8-beta.2 (25 Dec 2026, debug build, 66 min, 240 MHz): a
+  figure to its end, 36 min in one go, resume after power off, no crash and
+  no gap, heap minimum 15-23 KB. Not on a box yet: live stream, release
+  build, 160 MHz.
 - The DAC and the board files still use ESP-ADF.
 - ESP-ADF's pipeline is still there to compare: `idf.py -D
   SDKCONFIG=build-adf/sdkconfig -D
