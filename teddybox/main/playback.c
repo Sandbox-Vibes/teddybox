@@ -290,7 +290,13 @@ static void pb_mon_start(void)
     {
         return;
     }
-    const esp_timer_create_args_t a = {.callback = pb_mon_cb, .name = "pb_mon"};
+    const esp_timer_create_args_t a = {
+        .callback = pb_mon_cb,
+        .name = "pb_mon",
+        /* held up, the timer would call many times at once to catch up: the
+           position stands still then, which looked like a gap of 200 ms */
+        .skip_unhandled_events = true,
+    };
     if (esp_timer_create(&a, &pb_mon_timer) == ESP_OK)
     {
         esp_timer_start_periodic(pb_mon_timer, PB_MON_US);

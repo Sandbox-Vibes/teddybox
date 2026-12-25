@@ -19,10 +19,10 @@
 
 static const char *TAG = "PIPE";
 
-/* 8 x 512 frames, 85 ms: as much as the DMA (43 ms) and the PCM ring buffer
-   (43 ms) of the ESP-ADF pipeline together, without the 19 ms in the copy
-   buffer of its I2S task */
-#define DMA_DESC 8
+/* 10 x 512 frames, 107 ms: as much as the ESP-ADF pipeline holds (DMA 43 ms,
+   PCM ring buffer 43 ms, copy buffer of its I2S task 19 ms). With 8 (85 ms)
+   the box had a gap of 25 ms while the SD card wrote a download slowly. */
+#define DMA_DESC 10
 #define DMA_FRAMES 512
 #define FRAME_BYTES 4
 #define DMA_BYTES (DMA_DESC * DMA_FRAMES * FRAME_BYTES)

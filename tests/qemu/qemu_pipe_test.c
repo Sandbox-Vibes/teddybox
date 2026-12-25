@@ -137,7 +137,7 @@ void app_main(void)
             seen[n++] = ev.type;
         }
         pb_pipe_level_t l;
-        CHECK(pb_pipe_level(&l) && l.fill >= 0 && l.fill <= 16384);
+        CHECK(pb_pipe_level(&l) && l.fill >= 0 && l.fill <= 20480);
         vTaskDelay(1);
     }
     CHECK(n == 3 && seen[0] == PB_PIPE_EV_RUNNING && seen[1] == PB_PIPE_EV_FORMAT && seen[2] == PB_PIPE_EV_FINISHED);
@@ -149,7 +149,7 @@ void app_main(void)
     total = bytes - pcm;
     ESP_LOGI(TAG, "PCM %u bytes, silence %u, hash with silence %08x", (unsigned)pcm, (unsigned)total,
              (unsigned)pcm_hash);
-    CHECK(total == 16384);
+    CHECK(total == 20480);
     ESP_LOGI(TAG, "decoder buffers %u bytes, stack left %u",
              (unsigned)(before - heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
              (unsigned)uxTaskGetStackHighWaterMark(xTaskGetHandle("dec")));

@@ -789,7 +789,8 @@ encodes); a SILK/hybrid packet is skipped with a log hint to use
   largest block 7.5-11 KB).
 - A packet of 60 ms is decoded and passed on in its three frames of 20 ms
   (`main/celt_stream.c`, both pipelines): the PCM buffer takes 3.8 instead of
-  11.5 KB. Checked on the PC against libopus, bit exact; not on a box yet.
+  11.5 KB. Checked on the PC against libopus, bit exact; first test
+  on a box passed (25 Dec 2026, own pipeline).
 - The decoder task (18 KB stack, 11 KB used) is created for every
   playback and needs one free block of that size. While nothing plays, a
   block of that size is kept and given back right before the start, so a
@@ -804,14 +805,17 @@ encodes); a SILK/hybrid packet is skipped with a log hint to use
 
 `CONFIG_TEDDYBOX_OWN_PIPELINE` replaces ESP-ADF's audio pipeline by one task
 of our own that reads, decodes and writes to the I2S DMA (#115). It is a
-build option, not a setting, and **has not run on a box yet**.
+build option, not a setting, and off. First test on a box (25 Dec 2026, debug
+build, 12 min): no crash, no allocation failure, chapters, seeking, figure
+changes and playing while downloading work, heap minimum 26.7 KB. Not tested
+yet: a figure played to its end, live stream, headphones, longer playback.
 
 - `main/pb_pipe.h` is what `playback.c` uses; `pb_pipe_adf.c` (default) and
   `pb_pipe_own.c` implement it. The sequence (start, end, stop, errors) is in
   `audio_pipe.c` without ESP-IDF, tested by `tests/host/test_audio_pipe.c`.
-- About 11 KB less RAM while playing (calculated: no I2S task and copy buffer
-  7 KB, no `esp_periph` task 4 KB), firmware 129 KB smaller. PCM buffer 85 ms
-  instead of about 105 ms.
+- About 7 KB less RAM while playing (calculated: no I2S task and copy buffer
+  7 KB, no `esp_periph` task 4 KB, DMA 4 KB larger), firmware 129 KB smaller.
+  PCM buffer 107 ms, as much as with ESP-ADF.
 - The SD card is mounted once at the start by a short-lived task. A card that
   is not ready then gets one more try, not one every second.
 - Without `decoder = adf`. The DAC and the board files still use ESP-ADF.
