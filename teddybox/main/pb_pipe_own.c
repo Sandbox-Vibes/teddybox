@@ -42,6 +42,7 @@ static void *read_ctx;
 
 static portMUX_TYPE level_lock = portMUX_INITIALIZER_UNLOCKED;
 static int32_t level;
+static uint32_t sent; /* bytes of ours that left the DMA since the start, wraps after 6 h */
 
 _Static_assert(PB_PIPE_READ_DONE == AUDIO_PIPE_READ_DONE && PB_PIPE_READ_AGAIN == AUDIO_PIPE_READ_AGAIN,
                "read results differ");
@@ -49,6 +50,7 @@ _Static_assert(PB_PIPE_READ_DONE == AUDIO_PIPE_READ_DONE && PB_PIPE_READ_AGAIN =
 static bool on_sent(i2s_chan_handle_t handle, i2s_event_data_t *event, void *ctx)
 {
     portENTER_CRITICAL_ISR(&level_lock);
+    sent += level < (int32_t)event->size ? level : (int32_t)event->size;
     level = audio_pipe_level_add(level, -(int32_t)event->size, DMA_BYTES);
     portEXIT_CRITICAL_ISR(&level_lock);
     return false;
@@ -206,6 +208,9 @@ esp_err_t pb_pipe_run(void)
         return ESP_ERR_INVALID_STATE;
     }
     audio_pipe_prepare(&s_pipe);
+    portENTER_CRITICAL(&level_lock);
+    sent = 0;
+    portEXIT_CRITICAL(&level_lock);
     xTaskNotifyGive(task);
     return ESP_OK;
 }
@@ -296,9 +301,12 @@ bool pb_pipe_level(pb_pipe_level_t *l)
     {
         return false;
     }
-    *l = (pb_pipe_level_t){.byte_pos = s_pipe.written, .sample_rate = RATE, .channels = 2, .bits = 16};
+    *l = (pb_pipe_level_t){.sample_rate = RATE, .channels = 2, .bits = 16};
     portENTER_CRITICAL(&level_lock);
     l->fill = level;
+    /* what left the DMA, not what was written: a late decoder looked like a
+       late output as long as the DMA had data (log 22) */
+    l->byte_pos = sent;
     portEXIT_CRITICAL(&level_lock);
     return true;
 }

@@ -810,8 +810,11 @@ build, 12 min): no crash, no allocation failure, chapters, seeking, figure
 changes and playing while downloading work, heap minimum 26.7 KB; second one
 with headphones: silence after plugging them in, an older bug in the DAC
 driver and not in the pipeline, and once no figure started after power on
-(started twice, `tests/qemu/mkqplay.sh`). Both fixed on this branch, not
-confirmed on the box yet. Not tested yet: a figure played to its end, live stream, headphones with the fix, longer playback.
+(started twice, `tests/qemu/mkqplay.sh`). Both fixed; third test (9 min):
+12 headphone changes and 5 starts with the figure on the box without a
+problem. Still seen: a gap of 15-25 ms while the SD card writes a download
+slowly. Not tested yet: a figure played to its end, live stream, longer
+playback.
 
 - `main/pb_pipe.h` is what `playback.c` uses; `pb_pipe_adf.c` (default) and
   `pb_pipe_own.c` implement it. The sequence (start, end, stop, errors) is in

@@ -143,13 +143,13 @@ void app_main(void)
     CHECK(n == 3 && seen[0] == PB_PIPE_EV_RUNNING && seen[1] == PB_PIPE_EV_FORMAT && seen[2] == PB_PIPE_EV_FINISHED);
     pb_pipe_level_t l;
     pb_pipe_level(&l);
-    pcm = (uint32_t)l.byte_pos;
+    CHECK(l.byte_pos + l.fill == bytes);
+    pcm = bytes - 20480;
     pcm_hash = hash;
     /* the reference's hash needs the same zeros: h = h * 16777619 each */
-    total = bytes - pcm;
+    total = 20480;
     ESP_LOGI(TAG, "PCM %u bytes, silence %u, hash with silence %08x", (unsigned)pcm, (unsigned)total,
              (unsigned)pcm_hash);
-    CHECK(total == 20480);
     ESP_LOGI(TAG, "decoder buffers %u bytes, stack left %u",
              (unsigned)(before - heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
              (unsigned)uxTaskGetStackHighWaterMark(xTaskGetHandle("dec")));
