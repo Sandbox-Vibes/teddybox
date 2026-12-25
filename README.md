@@ -483,6 +483,12 @@ version is played instead. `.old` files are removed once the new version is
 complete. A figure that is playing during the check is handled next time.
 Up to 128 figures per check.
 
+With a figure on the box at power on, it plays at once (the file on the card)
+and the check waits until the figure is removed and the hash check of its file
+is done, which can take a minute or more for a large file. Placing a figure
+again before that postpones it further. To fetch changed content right away:
+switch the box on without a figure, wait about 15 seconds, then place it.
+
 The answer also carries the box settings from teddyCloud (*Settings →
 box*, per box in the overlay; with "override cloud" off the values from
 the manufacturer's app). TeddyBox takes over the ones that **changed there** since
