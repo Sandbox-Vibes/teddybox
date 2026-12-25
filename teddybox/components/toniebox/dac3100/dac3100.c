@@ -49,16 +49,22 @@ static uint8_t reg_page = 0;
 static StaticSemaphore_t dac_lock_buf;
 static SemaphoreHandle_t dac_lock;
 
-static void dac_unlock(const int *unused)
+static bool dac_take(void)
 {
-    (void)unused;
-    xSemaphoreGiveRecursive(dac_lock);
+    /* none before dac3100_init, only one task runs then */
+    return dac_lock && xSemaphoreTakeRecursive(dac_lock, portMAX_DELAY);
 }
 
-/* until the end of the function; dac3100_init creates it before other tasks run */
-#define DAC_LOCK()                                                      \
-    xSemaphoreTakeRecursive(dac_lock, portMAX_DELAY);                   \
-    __attribute__((cleanup(dac_unlock), unused)) const int dac_locked = 1
+static void dac_give(const bool *taken)
+{
+    if (*taken)
+    {
+        xSemaphoreGiveRecursive(dac_lock);
+    }
+}
+
+/* until the end of the function */
+#define DAC_LOCK() __attribute__((cleanup(dac_give))) const bool dac_taken = dac_take()
 
 /*
  * Output and volume handling as in the original firmware (main/audio/CO3100.c

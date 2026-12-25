@@ -1698,6 +1698,8 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
        begins seconds after it was asked for, and what waits for
        pb_settling() came too early (log 17, #148) */
     pb_mark_start();
+    /* still held by a start whose events never came: it would wait for itself */
+    pb_mempeak_release();
     pb_mempeak_taken = mempeak_enter("playback start", 5000);
     pb_mempeak_since = xTaskGetTickCount();
     pb_dec_reserve_give();
@@ -1729,6 +1731,13 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
         pb_default_content = false;
         ledman_change("failed");
         return ESP_FAIL;
+    }
+    /* playing from now on, not only with the "Run" event: the second request
+       of a figure (with the token) can be the very next one and started it
+       again, the file was closed under the reader (log 21) */
+    if (pb_pipe_busy())
+    {
+        pb_playing = true;
     }
     return ESP_OK;
 }

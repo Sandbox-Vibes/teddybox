@@ -13,5 +13,5 @@ static inline SemaphoreHandle_t xSemaphoreCreateRecursiveMutexStatic(StaticSemap
     pthread_mutex_init(m, &a);
     return m;
 }
-#define xSemaphoreTakeRecursive(m, t) pthread_mutex_lock(m)
+#define xSemaphoreTakeRecursive(m, t) (pthread_mutex_lock(m) == 0)
 #define xSemaphoreGiveRecursive(m) pthread_mutex_unlock(m)
