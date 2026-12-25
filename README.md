@@ -859,6 +859,25 @@ often right after a long download.
   only in real time, so this was finite content played to its end
   (`Stream played to the end …: not requested again`).
 
+### Full SD card
+
+TeddyBox never deletes a figure to make room, and a download does not check
+the free space first. Read in the code, not tried on a box:
+
+- Hardly any space left: after several attempts the network error sound
+  plays, although the network is fine (the log says `Connection lost` too).
+  If the freshness check had parked a previous version (`.old`), that one is
+  played instead.
+- Space for the beginning only: the figure plays up to where the card was
+  full and stops without a sound. The part stays as `.tmp`; the nightly
+  update tries it again and does not get further either.
+- Figures that are complete on the card play as before.
+- Setup page: an upload that does not fit is refused. Settings are written to
+  a new file first, so the old `teddybox.ini` stays if that fails.
+
+The tab Figures on the setup page shows the free space; delete figures there
+to make room. Making room automatically is an idea (#199).
+
 ### Diagnostics in the log
 
 - `Decoder <adf|celt> at <MHz> MHz: <x> % CPU (of one core)` after 10 s of a
