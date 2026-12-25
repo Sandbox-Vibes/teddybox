@@ -253,11 +253,6 @@ static esp_err_t cloud_content_flush(cloud_content_req_t *req)
     xSemaphoreGive(req->update_sem);
     int64_t now = esp_timer_get_time();
     uint16_t kib_s = settings_get()->dl_playing_kib_s;
-    if (!settings_get()->decoder_celt && (!kib_s || kib_s > 96))
-    {
-        /* the ESP-ADF decoder stuttered with faster downloads */
-        kib_s = 96;
-    }
     if (kib_s && pb_is_playing())
     {
         /* evenly spaced blocks: waiting here stops reading from the socket,
@@ -274,7 +269,7 @@ static esp_err_t cloud_content_flush(cloud_content_req_t *req)
     {
         req->next_block_us = 0;
         /* give others the chance to react */
-        vTaskDelay(1 / portTICK_RATE_MS);
+        vTaskDelay(1 / portTICK_PERIOD_MS);
     }
     return ESP_OK;
 }

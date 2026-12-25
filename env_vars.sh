@@ -7,13 +7,8 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     exit 1
 fi
 
-echo "[ENV] Setting ADF/IDF paths"
-export ADF_PATH=$PWD/esp-adf
+echo "[ENV] Setting the IDF path"
 export IDF_PATH=$PWD/esp-idf
-if [ -d $PWD/idf-extra ]; then
-    export IDF_EXTRA_COMPONENTS=$PWD/idf-extra
-    export IDF_COMPONENT_MANAGER=0
-fi
 
 echo "[ENV] Exporting IDF vars"
 . $IDF_PATH/export.sh

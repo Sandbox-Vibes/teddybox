@@ -1,8 +1,8 @@
 #pragma once
 /*
- * Core of our own audio pipeline (CONFIG_TEDDYBOX_OWN_PIPELINE, #115): one
+ * Core of our own audio pipeline (#115): one
  * task reads the file, decodes and writes the PCM straight to the I2S DMA.
- * ESP-ADF needs a second task, a copy buffer and a ring buffer for that.
+ * ESP-ADF needed a second task, a copy buffer and a ring buffer for that.
  *
  * Only the sequence is in here (start, end, stop, errors), no ESP-IDF: it is
  * tested on the PC (tests/host/test_audio_pipe.c). The hardware side is in

@@ -25,7 +25,9 @@
 #ifndef __NEW_CODEC_H__
 #define __NEW_CODEC_H__
 
-#include "audio_hal.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include "esp_err.h"
 #include "speaker_eq.h"
 
 #ifdef __cplusplus
@@ -33,7 +35,7 @@ extern "C" {
 #endif
 
 
-#define DAC3100_ADDR (0x18 << 1)
+#define DAC3100_ADDR 0x18
 
 #define DAC_FLAG_REG2_WAIT 0b00010001
 
@@ -106,15 +108,14 @@ enum ADDR_P3_MCLK {
 };
 
 /**
- * @brief Initialize dac3100 chip
- *
- * @param cfg configuration of dac3100
+ * @brief Initialize dac3100 chip: clocks, headphones or speaker, muted.
+ *        After tb_i2c_init().
  *
  * @return
  *     - ESP_OK
  *     - ESP_FAIL
  */
-esp_err_t dac3100_init(audio_hal_codec_config_t *cfg);
+esp_err_t dac3100_init(void);
 
 /**
  * @brief Deinitialize dac3100 chip
@@ -124,37 +125,6 @@ esp_err_t dac3100_init(audio_hal_codec_config_t *cfg);
  *     - ESP_FAIL
  */
 esp_err_t dac3100_deinit(void);
-
-/**
- * The functions dac3100_ctrl_state and dac3100_config_i2s are not used by this driver.
- * They are kept here to maintain the uniformity and convenience of the interface
- * of the ADF project.
- * These settings for dac3100 are burned in firmware and configuration files.
- * Default i2s configuration: 48000Hz, 16bit, Left-Right channels.
- * Use resampling to be compatible with different file types.
- *
- * @brief Control dac3100 chip
- *
- * @param mode codec mode
- * @param ctrl_state start or stop decode or encode progress
- *
- * @return
- *     - ESP_FAIL Parameter error
- *     - ESP_OK   Success
- */
-esp_err_t dac3100_ctrl_state(audio_hal_codec_mode_t mode, audio_hal_ctrl_t ctrl_state);
-
-/**
- * @brief Configure dac3100 codec mode and I2S interface
- *
- * @param mode codec mode
- * @param iface I2S config
- *
- * @return
- *     - ESP_FAIL Parameter error
- *     - ESP_OK   Success
- */
-esp_err_t dac3100_config_i2s(audio_hal_codec_mode_t mode, audio_hal_codec_i2s_iface_t *iface);
 
 /**
  * @brief mute or unmute the codec
@@ -177,18 +147,6 @@ esp_err_t dac3100_set_mute(bool mute);
  *     - ESP_FAIL
  */
 esp_err_t dac3100_set_volume(int volume);
-
-/**
- * @brief Get volume
- *
- * @param[out] *volume:  volume (0~100)
- *
- * @return
- *     - ESP_OK
- *     - ESP_FAIL
- */
-esp_err_t dac3100_get_volume(int *volume);
-
 
 esp_err_t dac3100_set_gain(int gain);
 

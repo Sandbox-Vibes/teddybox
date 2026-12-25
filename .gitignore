@@ -1,13 +1,12 @@
-# fetched by setup_libs.sh
-esp-adf
+# fetched by setup_libs.sh (up to v0.7.8-beta.2 also esp-adf and idf-extra)
 esp-idf
+esp-adf
 idf-extra
 idf-extra-src
 teddybox/build
 teddybox/build-debug
-teddybox/build-adf
 teddybox/managed_components
-# written by the component manager when it fetches jsmn, nghttp and zlib
+# written by the component manager
 teddybox/dependencies.lock
 tests/host/battery_sim/sim
 tests/host/battery_sim/battery_copy.c
@@ -23,6 +22,8 @@ tests/host/test_*
 !tests/host/test_*.mjs
 __pycache__/
 tests/host/dac_sim/test_dac
+tests/host/hw_sim/test_i2c
+tests/host/hw_sim/test_sdcard
 tests/host/nfc_sim/sim
 tests/host/nfc_sim/sim2
 tests/host/accel_sim/sim

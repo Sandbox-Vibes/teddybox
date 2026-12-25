@@ -16,7 +16,7 @@ int main(void)
 
     settings_t *s = settings_get_mutable();
     /* compiled-in defaults */
-    CHECK(s->decoder_celt && s->cpu_mhz == 160 && !s->claim && s->dl_playing_kib_s == 0 && s->readahead && s->volume_max_hdp == 100 && s->tc_box_settings && s->ears_poweroff && !s->charge_led && !s->text_de);
+    CHECK(s->cpu_mhz == 160 && !s->claim && s->dl_playing_kib_s == 0 && s->readahead && s->volume_max_hdp == 100 && s->tc_box_settings && s->ears_poweroff && !s->charge_led && !s->text_de);
     strcpy(s->cloud_host, "192.168.178.20");
     s->cloud_port = 8443;
     s->freshness_min = 30;
@@ -156,22 +156,19 @@ int main(void)
     CHECK(s->update_battery == -1);
     s->update_battery = 30;
 
-    /* decoder and CPU clock */
-    s->decoder_celt = false; s->cpu_mhz = 240;
-    f = fopen(SETTINGS_INI_PATH, "w"); fputs("decoder = mp3\ncpu_mhz = 80\n", f); fclose(f);
+    /* CPU clock; "decoder" (up to v0.7.8-beta.2) is ignored, also adf */
+    s->cpu_mhz = 240;
+    f = fopen(SETTINGS_INI_PATH, "w"); fputs("decoder = adf\ncpu_mhz = 80\n", f); fclose(f);
     settings_load_ini();
-    CHECK(!s->decoder_celt && s->cpu_mhz == 240);
+    CHECK(s->cpu_mhz == 240);
     f = fopen(SETTINGS_INI_PATH, "w"); fputs("decoder = celt\ncpu_mhz = 160\n", f); fclose(f);
     settings_load_ini();
-    CHECK(s->decoder_celt && s->cpu_mhz == 160);
+    CHECK(s->cpu_mhz == 160);
     CHECK(settings_save_ini(SETTINGS_INI_PATH) == 0);
-    s->decoder_celt = false; s->cpu_mhz = 240;
+    s->cpu_mhz = 240;
     settings_load_ini();
-    CHECK(s->decoder_celt && s->cpu_mhz == 160);
-    f = fopen(SETTINGS_INI_PATH, "w"); fputs("decoder = adf\n", f); fclose(f);
-    settings_load_ini();
-    CHECK(!s->decoder_celt);
-    s->decoder_celt = true; s->cpu_mhz = 240;
+    CHECK(s->cpu_mhz == 160);
+    s->cpu_mhz = 240;
 
     /* read-ahead switch */
     s->readahead = true;

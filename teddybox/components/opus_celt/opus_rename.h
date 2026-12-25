@@ -1,5 +1,5 @@
 /* generated: all global symbols of the vendored libopus get a "tb_" prefix,
-   ESP-ADF (libesp_codec.a) links its own libopus with the same names */
+   ESP-ADF (libesp_codec.a) linked its own libopus with the same names */
 #pragma once
 #define _celt_autocorr tb__celt_autocorr
 #define _celt_lpc tb__celt_lpc

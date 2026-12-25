@@ -2,7 +2,7 @@
 # decoder like the original toniebox firmware: tonie files are CELT only.
 # Fixed point, SILK replaced by stubs (silk_stubs.c); only the libopus files
 # the build uses are kept (no ARM/x86/MIPS code, no float tables). All symbols get a
-# tb_ prefix (opus_rename.h): ESP-ADF links its own libopus.
+# tb_ prefix (opus_rename.h), from the time when ESP-ADF linked its own libopus.
 set(OPUS opus)
 idf_component_register(
     SRCS

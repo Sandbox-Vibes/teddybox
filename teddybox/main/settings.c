@@ -54,7 +54,6 @@ static settings_t settings = {
     .tc_remote = true,
     .tc_log = false,
     .tc_firmware = false,
-    .decoder_celt = true,
     .cpu_mhz = 160,
     .dl_playing_kib_s = 0,
     .timezone = "CET-1CEST,M3.5.0,M10.5.0/3",
@@ -163,8 +162,6 @@ int settings_save_ini(const char *path)
                      "# report placed figures to teddyCloud like the original box; off: teddyCloud forwards them to the manufacturer cloud\n"
                      "# if its cloud access is on (\"Forward claim\"), and Home Assistant shows the figure anyway\n"
                      "claim = %u\n"
-                     "# Opus decoder: celt (default, libopus CELT only, like the original firmware) or adf (only in a build with ESP-ADF's pipeline, otherwise celt)\n"
-                     "decoder = %s\n"
                      "# CPU clock in MHz: 160 (default, about 34 %% of one core for decoding) or 240\n"
                      "cpu_mhz = %u\n"
                      "# download speed while a figure plays in KiB/s (playback needs about 12), 0 = unlimited (default, about 300);\n"
@@ -188,7 +185,7 @@ int settings_save_ini(const char *path)
                      s->ha_discovery_prefix,
                      s->lang_id, s->volume_max, s->volume_max_hdp, s->volume_default, s->volume_min_db, (unsigned)s->idle_timeout_s,
                      speaker_eq_name(s->speaker_eq), s->led_brightness, s->ears_poweroff ? 1 : 0, s->charge_led ? 1 : 0, s->battery_test ? 1 : 0,
-                     s->slap_level, s->slap_reverse ? 1 : 0, s->tilt_level, s->mem_log ? 1 : 0, s->update_hour, s->update_battery, s->timezone, s->claim ? 1 : 0, s->decoder_celt ? "celt" : "adf", s->cpu_mhz, s->dl_playing_kib_s, s->readahead ? 1 : 0, s->tc_box_settings ? 1 : 0, s->rtnl ? 1 : 0) > 0;
+                     s->slap_level, s->slap_reverse ? 1 : 0, s->tilt_level, s->mem_log ? 1 : 0, s->update_hour, s->update_battery, s->timezone, s->claim ? 1 : 0, s->cpu_mhz, s->dl_playing_kib_s, s->readahead ? 1 : 0, s->tc_box_settings ? 1 : 0, s->rtnl ? 1 : 0) > 0;
     ok = fprintf(f,
                  "# freshness check with teddyCloud (new figure versions, box settings): every n minutes while\n"
                  "# nothing plays and after a figure was removed (at most every 15 minutes), 15-720\n"
@@ -400,22 +397,10 @@ void settings_load_ini(void)
         }
         else if (!strcmp(key, "decoder"))
         {
-            if (!strcmp(val, "adf") || !strcmp(val, "celt"))
+            /* up to v0.7.8-beta: celt or adf (ESP-ADF's), only celt is left */
+            if (strcmp(val, "celt"))
             {
-                settings.decoder_celt = !strcmp(val, "celt");
-#if CONFIG_TEDDYBOX_OWN_PIPELINE
-                if (!settings.decoder_celt)
-                {
-                    /* only ESP-ADF's pipeline has it; the 240 MHz and the
-                       download limit for it must not apply either */
-                    ESP_LOGW(TAG, "decoder = adf is not part of this build, using celt");
-                    settings.decoder_celt = true;
-                }
-#endif
-            }
-            else
-            {
-                ESP_LOGW(TAG, "Invalid decoder '%s' (adf or celt)", val);
+                ESP_LOGW(TAG, "decoder = %s does not exist any more, using celt", val);
             }
         }
         else if (!strcmp(key, "cpu_mhz"))

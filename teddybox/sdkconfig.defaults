@@ -13,10 +13,6 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="part.lst"
 CONFIG_PARTITION_TABLE_FILENAME="part.lst"
 
-CONFIG_TONIEBOX_ESP32_V1_6_C=y
-CONFIG_AUDIO_BOARD_CUSTOM=y
-
-
 CONFIG_ESPTOOLPY_BAUD_921600B=y
 CONFIG_ESPTOOLPY_FLASHMODE="qio"
 CONFIG_ESPTOOLPY_BAUD=921600
@@ -97,9 +93,6 @@ CONFIG_SPI_MASTER_ISR_IN_IRAM=n
 # security: TLS 1.2 only (teddyCloud does not need 1.3, which costs RAM)
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_2=y
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=n
-
-# ESP-ADF headers still use the old FreeRTOS type names
-CONFIG_FREERTOS_ENABLE_BACKWARD_COMPATIBILITY=y
 
 # faster WiFi after waking up: keep the last DHCP address and the PHY (radio)
 # calibration in NVS instead of a full DHCP exchange / calibration every time

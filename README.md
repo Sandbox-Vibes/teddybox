@@ -9,7 +9,7 @@ hold both ears for 20 seconds, let go (or a button on the setup page).
 In this README a *figure* is one of the NFC figures (or other NFC tags) that
 are placed on the box to play their audio content.
 
-Built with ESP-IDF 5.5 and ESP-ADF 2.8. Tested on one box (ESP32-S3, 8 MB
+Built with ESP-IDF 5.5. Tested on one box (ESP32-S3, 8 MB
 flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 "Other board revisions and SD cards".
 
@@ -391,7 +391,6 @@ Written by the setup page; all keys are optional.
 | `freshness_interval` | 60 | minutes between freshness checks (15-720), see below |
 | `timezone` | `CET-1CEST,M3.5.0,M10.5.0/3` | POSIX TZ |
 | `claim` | 0 | report placed figures to teddyCloud |
-| `decoder` | `celt` | `adf` only in a build with ESP-ADF's pipeline, otherwise `celt` is used |
 | `cpu_mhz` | 160 | 160 or 240 |
 | `download_playing` | 0 | KiB/s while a figure plays, 0 = unlimited |
 | `readahead` | 1 | 0 only for diagnosis |
@@ -771,29 +770,27 @@ read from the flash dump):
 ### Opus decoder and CPU clock
 
 libopus 1.5.2, fixed point, only the CELT part, like the original firmware's
-decoder (`components/opus_celt`, symbols prefixed with `tb_` because ESP-ADF
-links its own libopus), with an own Ogg demuxer (`main/ogg_demux.c`). The
+decoder (`components/opus_celt`, symbols prefixed with `tb_`), with an own Ogg demuxer (`main/ogg_demux.c`). The
 figures' audio files are CELT only (also teddyCloud's encodes); a SILK/hybrid
-packet (low bitrate speech) is skipped with a log line. ESP-ADF's decoder for
-them (`decoder = adf`) is only in a build with ESP-ADF's pipeline, see below.
+packet (low bitrate speech) is skipped with a log line. The setting `decoder`
+(up to v0.7.8-beta.2) is ignored.
 
-- The decoder runs on core 1. ESP-ADF's default, core 0, shares the
-  core with WiFi, lwIP, esp_timer and the I2S output, and the decoder at the
-  highest priority delayed the output there: small clicks, mostly at 160 MHz.
+- The decoder runs on core 1. Core 0 has WiFi, lwIP and esp_timer; a decoder
+  there delayed the output: small clicks, mostly at 160 MHz.
 - `cpu_mhz = 160` (default) or `240`: fixed clock via power management (no
   light sleep). CELT at 160 MHz: about 32 % of one core, about 40 % while
   downloading.
-- RAM while decoding music: about 60 KB instead of 126 KB with ESP-ADF. On
+- RAM while decoding music: about 60 KB (126 KB with ESP-ADF). On
   the box (v0.7.0) while playing and downloading at the same time: about
   50-60 KB free, largest block 17-28 KB (before v0.7.0: 8-15 KB free,
   largest block 7.5-11 KB).
 - A packet of 60 ms is decoded and passed on in its three frames of 20 ms
-  (`main/celt_stream.c`, both pipelines): the PCM buffer takes 3.8 instead of
+  (`main/celt_stream.c`): the PCM buffer takes 3.8 instead of
   11.5 KB. Checked on the PC against libopus, bit exact; first test
   on a box passed (25 Dec 2026, own pipeline).
 - The task that decodes (18 KB stack, 11 KB used) is created once at power on
   and stays: a heap cut up by downloads and TLS handshakes cannot stop a
-  start. With ESP-ADF's pipeline it is created for every playback.
+  start.
 - Output is bit exact with the libopus reference (32 bit multiply path, as
   on every 32 bit CPU): `tests/qemu/qemu_codec_test.c` and
   `celt_host_reference.c`.
@@ -825,12 +822,20 @@ and a ring buffer.
   figure to its end, 36 min in one go, resume after power off, no crash and
   no gap, heap minimum 15-23 KB. At 160 MHz: live stream (3 min) and figure
   changes without a gap. Not on a box yet: release build.
-- The DAC and the board files still use ESP-ADF.
-- ESP-ADF's pipeline is still there to compare: `idf.py -D
-  SDKCONFIG=build-adf/sdkconfig -D
-  SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.adf-pipeline" -B build-adf
-  build` (`pb_pipe_adf.c`, with `decoder = adf` at 240 MHz and at most 96
-  KiB/s for downloads while playing).
+
+### Board drivers
+
+Without ESP-ADF since the branch after v0.7.8-beta.2 (#115), not on a box yet:
+
+- `components/tb_i2c`: the I2C bus of DAC, accelerometer and board check on
+  ESP-IDF's `i2c_master`, 400 kHz, one transfer at a time.
+- `sdcard.c` (board files): mounts the card in a short-lived task, second try
+  after 300 ms, never formats; unmounts it before power off.
+- `dac3100.c` is called directly. It sends the DAC the same registers in the
+  same order as before (compared over 1799 accesses).
+- Tests: `tests/host/dac_sim`, `tests/host/hw_sim` (I2C bus with two tasks,
+  parts that do not answer, SD mount and retry),
+  `tests/qemu/mkqboard.sh` (ESP-IDF's real drivers, nothing connected).
 
 ### Resume position
 
@@ -897,7 +902,7 @@ often right after a long download.
 
 ### Diagnostics in the log
 
-- `Decoder <adf|celt> at <MHz> MHz: <x> % CPU (of one core)` after 10 s of a
+- `Decoder celt at <MHz> MHz: <x> % CPU (of one core)` after 10 s of a
   figure, then every 30 s
 - `[PB]: Audio: ...`: the output did not get its 192000 B/s over 5 s
 - `Audio gap near m:ss: decoder late n x (longest x ms), output late n x
@@ -1247,27 +1252,17 @@ updates, switch to the original firmware.
 ## Build
 
 Built and tested on Linux with ESP-IDF v5.5.6 (supported by Espressif until
-January 2028) and ESP-ADF v2.8 (only its components and esp-adf-libs; ADF's
-own esp-idf copy is not used).
+January 2028). Nothing else is needed; ESP-ADF was up to v0.7.8-beta.2.
 
 ```sh
-./setup_libs.sh            # clones esp-idf v5.5.6 and esp-adf v2.8
+./setup_libs.sh            # clones esp-idf v5.5.6
 . ./env_vars.sh
 cd teddybox && idf.py build
 ```
 
-Without access to components.espressif.com (the IDF component manager),
-`./setup_libs.sh offline` fetches the three registry components ESP-ADF needs
-(jsmn, nghttp, zlib) from GitHub; `env_vars.sh` then sets
-`IDF_EXTRA_COMPONENTS` and turns the component manager off.
-
 Notes on the IDF 5 port:
 
-- `components/audio_stream` is a slim copy of ADF's: only the I2S and raw
-  streams (the original pulls in esp-sr on the ESP32-S3).
 - The project only builds what `main` needs (`set(COMPONENTS main)`).
-- ESP-ADF headers still use the old FreeRTOS type names, hence
-  `CONFIG_FREERTOS_ENABLE_BACKWARD_COMPATIBILITY`.
 - TRF7962A direct commands need an extra SPI clock; the ESP32-S3 cannot send
   a single extra bit, so it sends two (`trf7962a_command`). At start the
   driver checks that a direct command (software init) has an effect.

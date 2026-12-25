@@ -98,8 +98,8 @@ static uint32_t pb_last_audio_id = 0;
 
 static const char *TAG = "[PB]";
 
-/* decoder CPU load while playing, first after 10 s, then every 30 s: compares "decoder = adf/celt"
-   and "cpu_mhz = 160/240" (FreeRTOS run time of the "dec" task) */
+/* decoder CPU load while playing, first after 10 s, then every 30 s: compares
+   "cpu_mhz = 160/240" (FreeRTOS run time of the "dec" task) */
 #define PB_LOAD_LOG_MS 30000
 static void pb_decoder_load_log(void)
 {
@@ -154,7 +154,7 @@ static void pb_decoder_load_log(void)
     {
         uint32_t mhz = 0;
         esp_clk_tree_src_get_freq_hz(SOC_MOD_CLK_CPU, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &mhz);
-        ESP_LOGI(TAG, "Decoder %s at %u MHz: %u.%u %% CPU (of one core)", settings_get()->decoder_celt ? "celt" : "adf",
+        ESP_LOGI(TAG, "Decoder celt at %u MHz: %u.%u %% CPU (of one core)",
                  (unsigned)(mhz / 1000000), (unsigned)((uint64_t)(run - run0) * 100 / (total - total0)),
                  (unsigned)((uint64_t)(run - run0) * 1000 / (total - total0) % 10));
         logged++;
@@ -1505,36 +1505,6 @@ void pb_set_last(uint64_t nfc_uid, uint32_t play_position, uint32_t audio_id)
 /********************************************************/
 
 /* the decoder start is one of the two big memory peaks, see mempeak.h */
-/* The decoder task is created anew for every playback (ADF elements end
-   their task on terminate) and needs one free block of its stack size
-   (18 KB). After downloads and TLS handshakes the heap can be cut up so
-   that no block is that large any more (27 Nov: "allocation of 22528
-   bytes failed", playback silent and stuck). So a block of that size is
-   kept while nothing plays and given back right before the pipeline
-   starts: the task gets that very hole. */
-static void *pb_dec_reserve;
-static TickType_t pb_idle_since;
-
-static void pb_dec_reserve_take(void)
-{
-    size_t need = pb_pipe_task_reserve();
-    if (pb_dec_reserve || !need)
-    {
-        return;
-    }
-    /* only when such a block is there: a failed malloc would log */
-    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= need + 64)
-    {
-        pb_dec_reserve = heap_caps_malloc(need, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    }
-}
-
-static void pb_dec_reserve_give(void)
-{
-    free(pb_dec_reserve);
-    pb_dec_reserve = NULL;
-}
-
 static bool pb_mempeak_taken = false;
 static TickType_t pb_mempeak_since = 0;
 #define PB_MEMPEAK_MAX_MS 3000
@@ -1702,7 +1672,6 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
     pb_mempeak_release();
     pb_mempeak_taken = mempeak_enter("playback start", 5000);
     pb_mempeak_since = xTaskGetTickCount();
-    pb_dec_reserve_give();
     esp_err_t run = pb_pipe_run();
     if (run != ESP_OK)
     {
@@ -2081,17 +2050,6 @@ void pb_mainthread(void *arg)
         pb_audio_rate_check();
         pb_decoder_load_log();
 
-        /* keep the block for the next decoder task (see pb_dec_reserve):
-           a moment after the end, the old task's stack is freed by then */
-        if (pb_playing)
-        {
-            pb_idle_since = xTaskGetTickCount();
-        }
-        else if (!pb_dec_reserve && xTaskGetTickCount() - pb_idle_since > pdMS_TO_TICKS(1000))
-        {
-            pb_dec_reserve_take();
-        }
-
         /* the decoder normally reports its format within a few 100 ms */
         if (pb_mempeak_taken && xTaskGetTickCount() - pb_mempeak_since > pdMS_TO_TICKS(PB_MEMPEAK_MAX_MS))
         {
@@ -2175,7 +2133,6 @@ void pb_mainthread(void *arg)
                 /* decoder buffers are allocated now */
                 pb_mempeak_release();
                 memdiag_log("playback running");
-                pb_pipe_apply_format();
                 break;
             case PB_PIPE_EV_PAUSED:
                 ESP_LOGW(TAG, "[Event] [%s] Pause", source);
@@ -2234,7 +2191,6 @@ void pb_mainthread(void *arg)
                     pb_default_content = false;
                     pb_playing = false;
                     pb_progress_reset();
-                    pb_pipe_reset_finished();
 
                     /* close handle and free stuff, if not done before */
                     pb_toniefile_close(&pb_toniefile_info);
@@ -2254,14 +2210,14 @@ void pb_mainthread(void *arg)
     }
 }
 
-void pb_init(esp_periph_set_handle_t set)
+void pb_init(void)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
 
     playback_queue = xQueueCreate(PB_QUEUE_SIZE, sizeof(char *));
     ESP_LOGI(TAG, "Create audio pipeline for playback");
     pb_mon_start();
-    ESP_ERROR_CHECK(pb_pipe_init(set, pb_toniefile_read, &pb_toniefile_info));
+    ESP_ERROR_CHECK(pb_pipe_init(pb_toniefile_read, &pb_toniefile_info));
 
     xTaskCreatePinnedToCore(pb_mainthread, "[TB] Playback", PB_TASK_STACK, NULL, PB_TASK_PRIO, NULL, tskNO_AFFINITY);
 }

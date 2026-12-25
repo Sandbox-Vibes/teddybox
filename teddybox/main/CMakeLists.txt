@@ -2,14 +2,14 @@
 set(srcs
     "ledman.c" "main.c" "cloud.c" "cloud_check.c" "charge_model.c" "charge_led.c" "discharge_model.c" "discharge_rec.c" "cloud_download.c" "cloud_resume.c" "cloud_claim.c" "cloud_http.c" "memdiag.c" "mempeak.c"
     "tls_slot.c" "tls_write.c"
-    "tls_mfl.c" "ogg_pos.c" "nfc.c" "ota.c" "playback.c" "pipeline_reset.c" "pb_pipe_adf.c" "pb_pipe_own.c" "audio_pipe.c" "wifi.c" "accel.c"
+    "tls_mfl.c" "ogg_pos.c" "nfc.c" "ota.c" "playback.c" "pb_pipe_own.c" "audio_pipe.c" "wifi.c" "accel.c"
     "settings.c" "sfx.c" "battery.c" "battery_pct.c" "bootsel.c" "freshness.c" "tonie_names.c"
     "tonie_names_tc.c" "tonies_portal.c" "tonie_seen.c" "crashlog.c" "sdlog.c"
     "ear_gestures.c" "sleep_timer.c" "tc_box_settings.c" "rtnl.c"
     "rtnl_encode.c" "proto/proto/toniebox.pb.freshness-check.fc-request.pb-c.c"
     "proto/proto/toniebox.pb.freshness-check.fc-response.pb-c.c" "mqtt_ha.c"
     "mqtt_ha_payload.c" "box_state.c" "tc_remote.c" "setup_portal.c" "backup.c" "backup_zip.c" "maint.c"
-    "ogg_demux.c" "tb_opus_dec.c" "celt_stream.c" "readahead.c" "taf_verify.c"
+    "ogg_demux.c" "celt_stream.c" "readahead.c" "taf_verify.c"
     "proto/protobuf-c.c" "proto/proto/toniebox.pb.taf-header.pb-c.c"
     "taskwatch.c" "mdns_min.c" "fw_fetch.c" "ofw_patch.c")
 
@@ -19,9 +19,8 @@ set(embed_files)
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS . proto proto/proto
                        EMBED_FILES ${embed_files}
-                       REQUIRES toniebox lis3dh trf7962a audio_pipeline audio_stream audio_hal audio_board audio_sal opus_celt
-                                esp-adf-libs esp_peripherals esp_dispatcher display_service
-                                espcoredump esp_wifi esp_netif esp_event esp-tls mbedtls esp_http_server esp_http_client mqtt json nvs_flash app_update spi_flash
+                       REQUIRES toniebox lis3dh trf7962a opus_celt
+                                espcoredump esp_wifi wpa_supplicant esp_netif esp_event esp-tls mbedtls esp_http_server esp_http_client mqtt json nvs_flash app_update spi_flash
                                 esp_partition fatfs vfs wear_levelling spiffs driver esp_adc esp_timer bootloader_support efuse esp_eth protobuf-c)
 # see tls_mfl.c; -u because nothing else references that file
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_ssl_conf_ca_chain" "-u __wrap_mbedtls_ssl_conf_ca_chain")

@@ -10,25 +10,25 @@
 #include "esp_attr.h"
 #include "lis3dh.h"
 #include "lis3dh_regs.h"
-#include "i2c_bus.h"
+#include "tb_i2c.h"
 
 static const char *TAG = "LIS3DH";
 
 esp_err_t lis3dh_get_reg(lis3dh_t ctx, uint8_t reg, uint8_t *val)
 {
-    return i2c_bus_read_bytes(ctx->i2c_handle, LIS3DH_ADDR, &reg, 1, val, 1);
+    return tb_i2c_read(LIS3DH_ADDR, reg, val, 1);
 }
 
 esp_err_t lis3dh_set_reg(lis3dh_t ctx, uint8_t reg, uint8_t val)
 {
-    return i2c_bus_write_bytes(ctx->i2c_handle, LIS3DH_ADDR, &reg, 1, &val, 1);
+    return tb_i2c_write_reg(LIS3DH_ADDR, reg, val);
 }
 
 esp_err_t lis3dh_get_range(lis3dh_t ctx);
 
 esp_err_t lis3dh_read_burst(lis3dh_t ctx, uint8_t reg, uint8_t *buf, int len)
 {
-    return i2c_bus_read_bytes(ctx->i2c_handle, LIS3DH_ADDR, &reg, 1, buf, len);
+    return tb_i2c_read(LIS3DH_ADDR, reg, buf, len);
 }
 
 /* configuration of the original firmware (from the dump of a box with
@@ -176,13 +176,12 @@ esp_err_t lis3dh_set_data_rate(lis3dh_t ctx, int rate)
     return rate;
 }
 
-lis3dh_t lis3dh_init(i2c_bus_handle_t i2c_handle)
+lis3dh_t lis3dh_init(void)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
     ESP_LOGI(TAG, "Initialize");
 
     lis3dh_t ctx = calloc(1, sizeof(struct lis3dh_s));
-    ctx->i2c_handle = i2c_handle;
     ctx->fetch = &lis3dh_fetch;
     ctx->set_data_rate = &lis3dh_set_data_rate;
 

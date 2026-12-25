@@ -106,8 +106,6 @@ typedef struct
     bool tc_remote;
     bool tc_log;
     bool tc_firmware;
-    /* Opus decoder: true = own CELT decoder (libopus, default), false = ESP-ADF (esp_audio_codec, fallback) */
-    bool decoder_celt;
     /* CPU clock: 160 or 240 MHz */
     uint16_t cpu_mhz;
     /* download speed limit while a tonie plays, KiB/s, 0 = unlimited */

@@ -40,6 +40,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	$(MAKE) -C accel_sim
 	$(MAKE) -C battery_sim
 	$(MAKE) -C dac_sim
+	$(MAKE) -C hw_sim
 	./test_settings
 	./test_freshness
 	./test_mqtt_ha_payload
@@ -140,4 +141,5 @@ clean:
 	$(MAKE) -C accel_sim clean
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
+	$(MAKE) -C hw_sim clean
 	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe

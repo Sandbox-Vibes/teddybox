@@ -2,7 +2,6 @@
 #pragma once
 
 #include <stdio.h>
-#include "esp_peripherals.h"
 #include "toniebox.pb.taf-header.pb-c.h"
 
 #define PB_TASK_PRIO 10
@@ -108,7 +107,7 @@ typedef struct
     struct readahead *ra;
 } pb_toniefile_t;
 
-void pb_init(esp_periph_set_handle_t set);
+void pb_init(void);
 void pb_mainthread(void *arg);
 esp_err_t pb_seek(int32_t blocks);
 esp_err_t pb_seek_chapter(int32_t chapters);

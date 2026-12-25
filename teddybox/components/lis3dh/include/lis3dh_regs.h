@@ -1,6 +1,6 @@
 #pragma once
 
-#define LIS3DH_ADDR 0x32
+#define LIS3DH_ADDR 0x19 /* SA0 high */
 
 #define LIS3DH_TEMP_CFG_REG 0x1F 
 #define LIS3DH_CTRL_REG1 0x20    

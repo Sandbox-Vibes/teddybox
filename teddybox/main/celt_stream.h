@@ -1,8 +1,7 @@
 #pragma once
 /*
  * Ogg/Opus (CELT only) stream to PCM with our libopus: demuxer, decoder and
- * PCM buffer. Used by the ESP-ADF element (tb_opus_dec.c) and by our own
- * pipeline (pb_pipe_own.c).
+ * PCM buffer. Used by our audio pipeline (pb_pipe_own.c).
  */
 #include <stdbool.h>
 #include <stddef.h>

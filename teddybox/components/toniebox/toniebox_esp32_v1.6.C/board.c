@@ -23,16 +23,12 @@
  */
 
 #include "sdkconfig.h"
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "board.h"
-#include "audio_mem.h"
-#include "esp_lcd_panel_ops.h"
-#include "periph_sdcard.h"
-#include "periph_lcd.h"
-#include "periph_adc_button.h"
 #include "esp_sleep.h"
 
 #include "driver/rtc_io.h"
@@ -42,6 +38,7 @@
 #include "esp_sleep.h"
 
 #include "dac3100.h"
+#include "tb_i2c.h"
 #include "driver/gpio.h"
 #include "lis3dh.h"
 #include "trf7962a.h"
@@ -49,53 +46,28 @@
 
 static const char *TAG = "TB-ESP32";
 
+/* until main.c sets the stored one */
+#define DEFAULT_VOLUME 70
+
 static audio_board_handle_t board_handle = 0;
-/* esp_peripherals lib/sdcard: mounts; unmounts the FAT volume and frees the
-   card and the SDMMC host (esp_vfs_fat_sdcard_unmount) */
-extern esp_err_t sdcard_mount(const char *base_path, periph_sdcard_mode_t mode);
-extern esp_err_t sdcard_unmount(const char *base_path, periph_sdcard_mode_t mode);
-#if CONFIG_TEDDYBOX_OWN_PIPELINE
-static volatile bool sd_mounted;
-static bool sd_is_mounted(void)
-{
-    return sd_mounted;
-}
-#else
-static esp_periph_handle_t sdcard_handle = 0;
-static bool sd_is_mounted(void)
-{
-    return sdcard_handle && periph_sdcard_is_mounted(sdcard_handle);
-}
-#endif
 static bool i2c_lis3dh_ok = false;
 static bool i2c_dac_ok = false;
 /* which accelerometer answers on I2C: other board revisions may carry
    another part or address; only the LIS3DH at 0x19 is supported */
 static const char *accel_part = "none";
 
-static esp_err_t i2c_init(audio_board_handle_t board)
+static void i2c_init(void)
 {
-    i2c_config_t i2c_cfg = {
-        .mode = I2C_MODE_MASTER,
-        .sda_pullup_en = GPIO_PULLUP_ENABLE,
-        .scl_pullup_en = GPIO_PULLUP_ENABLE,
-        .master.clk_speed = 400000};
-    int res = get_i2c_pins(I2C_NUM_0, &i2c_cfg);
-    board->i2c_handle = i2c_bus_create(I2C_NUM_0, &i2c_cfg);
-
-    if (!board->i2c_handle)
+    if (tb_i2c_init(I2C_SDA_GPIO, I2C_SCL_GPIO) != ESP_OK)
     {
-        ESP_LOGE(TAG, "I2C init failed");
-        return ESP_FAIL;
+        return;
     }
 
-    uint8_t reg_add = 0;
     uint8_t reg_data = 0;
     esp_err_t ret;
 
     ESP_LOGE(TAG, "I2C checks:");
-    reg_add = 0x0F;
-    ret = i2c_bus_read_bytes(board->i2c_handle, 0x32, &reg_add, 1, &reg_data, 1);
+    ret = tb_i2c_read(0x19, 0x0F, &reg_data, 1);
     i2c_lis3dh_ok = (ret == ESP_OK) && (reg_data == 0x33);
     ESP_LOGE(TAG, "  LIS3DH:  %s", i2c_lis3dh_ok ? "[OK]" : "[FAIL]");
     if (i2c_lis3dh_ok)
@@ -104,17 +76,16 @@ static esp_err_t i2c_init(audio_board_handle_t board)
     }
     else
     {
-        /* 8-bit addresses: LIS3DH with SA0 low (0x18), MMA8451 (0x1C/0x1D, WHO_AM_I 0x0D = 0x1A) */
+        /* LIS3DH with SA0 low (0x18), MMA8451 (0x1C/0x1D, WHO_AM_I 0x0D = 0x1A) */
         static const struct
         {
             uint8_t addr, reg, id;
             const char *name;
-        } other[] = {{0x30, 0x0F, 0x33, "LIS3DH at 0x18"}, {0x38, 0x0D, 0x1A, "MMA8451"}, {0x3A, 0x0D, 0x1A, "MMA8451"}};
+        } other[] = {{0x18, 0x0F, 0x33, "LIS3DH at 0x18"}, {0x1C, 0x0D, 0x1A, "MMA8451"}, {0x1D, 0x0D, 0x1A, "MMA8451"}};
         for (size_t i = 0; i < sizeof(other) / sizeof(other[0]); i++)
         {
-            reg_add = other[i].reg;
             reg_data = 0;
-            if (i2c_bus_read_bytes(board->i2c_handle, other[i].addr, &reg_add, 1, &reg_data, 1) == ESP_OK && reg_data == other[i].id)
+            if (tb_i2c_read(other[i].addr, other[i].reg, &reg_data, 1) == ESP_OK && reg_data == other[i].id)
             {
                 accel_part = other[i].name;
                 break;
@@ -124,12 +95,9 @@ static esp_err_t i2c_init(audio_board_handle_t board)
                       "the ear gestures work upright", accel_part);
     }
 
-    reg_add = 0x00;
-    ret = i2c_bus_read_bytes(board->i2c_handle, DAC3100_ADDR, &reg_add, 1, &reg_data, 1);
+    ret = tb_i2c_read(DAC3100_ADDR, 0x00, &reg_data, 1);
     i2c_dac_ok = ret == ESP_OK;
     ESP_LOGE(TAG, "  DAC3100: %s", i2c_dac_ok ? "[OK]" : "[FAIL]");
-
-    return res;
 }
 
 static esp_err_t spi_init(audio_board_handle_t board)
@@ -173,8 +141,12 @@ audio_board_handle_t audio_board_init(void)
         ESP_LOGW(TAG, "The board has already been initialized!");
         return board_handle;
     }
-    board_handle = (audio_board_handle_t)audio_calloc(1, sizeof(struct audio_board_handle));
-    AUDIO_MEM_CHECK(TAG, board_handle, return NULL);
+    board_handle = calloc(1, sizeof(struct audio_board_handle));
+    if (!board_handle)
+    {
+        ESP_LOGE(TAG, "No memory for the board");
+        return NULL;
+    }
 
     ESP_LOGI(TAG, "Initializing GPIO");
     gpio_config_t io_conf = {0};
@@ -213,9 +185,9 @@ audio_board_handle_t audio_board_init(void)
     audio_board_power(true);
 
     gpio_set_level(DAC3100_RESET_GPIO, 0);
-    vTaskDelay(10 / portTICK_RATE_MS);
+    vTaskDelay(pdMS_TO_TICKS(10));
     gpio_set_level(DAC3100_RESET_GPIO, 1);
-    vTaskDelay(10 / portTICK_RATE_MS);
+    vTaskDelay(pdMS_TO_TICKS(10));
 
     ESP_LOGI(TAG, " Initializing SPI");
     spi_init(board_handle);
@@ -224,13 +196,14 @@ audio_board_handle_t audio_board_init(void)
     board_handle->trf7962a = trf7962a_init(board_handle->spi_dev, SPI_SS_GPIO);
 
     ESP_LOGI(TAG, " Initializing I²C");
-    i2c_init(board_handle);
+    i2c_init();
 
     ESP_LOGI(TAG, "  - LS3DH");
-    board_handle->lis3dh = lis3dh_init(board_handle->i2c_handle);
+    board_handle->lis3dh = lis3dh_init();
 
     ESP_LOGI(TAG, "  - DAC3100");
-    board_handle->audio_hal = audio_board_codec_init();
+    dac3100_init();
+    dac3100_set_volume(DEFAULT_VOLUME);
 
     /* setup ISRs for INT lines */
     gpio_isr_handler_add(HEADPHONE_DETECT, headset_isr, NULL);
@@ -245,51 +218,10 @@ audio_board_handle_t audio_board_init(void)
     return board_handle;
 }
 
-audio_hal_handle_t audio_board_codec_init(void)
-{
-    audio_hal_codec_config_t audio_codec_cfg = AUDIO_CODEC_DEFAULT_CONFIG();
-    audio_hal_handle_t codec_hal = audio_hal_init(&audio_codec_cfg, &AUDIO_CODEC_DAC3100_DEFAULT_HANDLE);
-    AUDIO_NULL_CHECK(TAG, codec_hal, return NULL);
-    return codec_hal;
-}
-
-esp_err_t audio_board_sdcard_unmount()
-{
-#if !CONFIG_TEDDYBOX_OWN_PIPELINE
-    if (!sdcard_handle)
-    {
-        return ESP_OK;
-    }
-    /* no more card detect events (esp_periph_stop only sets a flag: it does
-       not unmount anything, #97) */
-    esp_periph_stop(sdcard_handle);
-#endif
-    if (!sd_is_mounted())
-    {
-        return ESP_OK;
-    }
-    /* unregisters the volume (waits for an access in progress: the volume
-       lock), frees the card and stops the SDMMC host, so no transfer runs
-       when the card loses its power. Files still open lose what they did not
-       sync: settings are saved and closed before, a download resumes from its
-       .tmp next time. */
-    esp_err_t err = sdcard_unmount("/sdcard", SD_MODE_4_LINE);
-    if (err != ESP_OK)
-    {
-        ESP_LOGE(TAG, "SD card unmount failed: %s", esp_err_to_name(err));
-        return err;
-    }
-#if CONFIG_TEDDYBOX_OWN_PIPELINE
-    sd_mounted = false;
-#endif
-    ESP_LOGI(TAG, "SD card unmounted");
-    return ESP_OK;
-}
-
 bool audio_board_selftest(char *failed, size_t size)
 {
     failed[0] = 0;
-    bool sd = sd_is_mounted();
+    bool sd = sdcard_is_mounted();
     bool nfc = board_handle && board_handle->trf7962a && board_handle->trf7962a->valid;
     bool accel = board_handle && board_handle->lis3dh && board_handle->lis3dh->valid;
     /* a LIS3DH that does not answer at all while the DAC on the same bus does
@@ -308,111 +240,20 @@ const char *audio_board_accel_part(void)
 
 void audio_board_hw_status(bool *sd, bool *dac, bool *accel, bool *nfc)
 {
-    *sd = sd_is_mounted();
+    *sd = sdcard_is_mounted();
     *dac = i2c_dac_ok;
     *accel = i2c_lis3dh_ok && board_handle && board_handle->lis3dh && board_handle->lis3dh->valid;
     *nfc = board_handle && board_handle->trf7962a && board_handle->trf7962a->valid;
 }
-
-#if CONFIG_TEDDYBOX_OWN_PIPELINE
-/* Without esp_periph, whose task (4 KB stack) stays for good although the box
-   has no card detect pin. A short-lived task, because mounting needs more
-   stack than the main task has to spare. */
-static void sd_mount_task(void *arg)
-{
-    for (int i = 0; i < 2 && !sd_mounted; i++)
-    {
-        if (i)
-        {
-            vTaskDelay(pdMS_TO_TICKS(300));
-        }
-        sd_mounted = sdcard_mount("/sdcard", SD_MODE_4_LINE) == ESP_OK;
-    }
-    xTaskNotifyGive((TaskHandle_t)arg);
-    vTaskDelete(NULL);
-}
-
-esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mode_t mode)
-{
-    if (mode != SD_MODE_4_LINE)
-    {
-        ESP_LOGE(TAG, "Current board only support 4-line SD mode!");
-        return ESP_FAIL;
-    }
-    /* core 0 like the esp_periph task before: the SDMMC interrupt stays on the
-       core of the task that mounts, core 1 belongs to the decoder */
-    if (xTaskCreatePinnedToCore(sd_mount_task, "sd mount", 4096, xTaskGetCurrentTaskHandle(), 5, NULL, 0) != pdPASS)
-    {
-        return ESP_ERR_NO_MEM;
-    }
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    if (!sd_mounted)
-    {
-        ESP_LOGE(TAG, "SD card mount failed");
-        return ESP_FAIL;
-    }
-    return ESP_OK;
-}
-#else
-esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mode_t mode)
-{
-    if (mode != SD_MODE_4_LINE)
-    {
-        ESP_LOGE(TAG, "Current board only support 4-line SD mode!");
-        return ESP_FAIL;
-    }
-    periph_sdcard_cfg_t sdcard_cfg = {
-        .root = "/sdcard",
-        .card_detect_pin = -1,
-        .mode = mode};
-    sdcard_handle = periph_sdcard_init(&sdcard_cfg);
-    esp_err_t ret = esp_periph_start(set, sdcard_handle);
-    int retry_time = 5;
-    bool mount_flag = false;
-    while (retry_time--)
-    {
-        if (periph_sdcard_is_mounted(sdcard_handle))
-        {
-            mount_flag = true;
-            break;
-        }
-        else
-        {
-            vTaskDelay(100 / portTICK_PERIOD_MS);
-        }
-    }
-    if (mount_flag == false)
-    {
-        ESP_LOGE(TAG, "SD card mount failed");
-        esp_periph_stop(sdcard_handle);
-        return ESP_FAIL;
-    }
-    return ret;
-}
-#endif
 
 audio_board_handle_t audio_board_get_handle(void)
 {
     return board_handle;
 }
 
-audio_hal_handle_t audio_board_get_hal(void)
-{
-    return board_handle->audio_hal;
-}
-
 trf7962a_t audio_board_get_trf(void)
 {
     return board_handle->trf7962a;
-}
-
-esp_err_t audio_board_deinit(audio_board_handle_t audio_board)
-{
-    esp_err_t ret = ESP_OK;
-    ret |= audio_hal_deinit(audio_board->audio_hal);
-    audio_free(audio_board);
-    board_handle = NULL;
-    return ret;
 }
 
 bool audio_board_ear_big()

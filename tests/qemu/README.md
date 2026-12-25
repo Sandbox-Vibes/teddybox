@@ -9,15 +9,15 @@ media), builds it, patches out the ADC calibration QEMU does not have
 
 | script | test | needs |
 |---|---|---|
-| `mkqcodec.sh` | CELT and ESP-ADF decoder, seek; CELT bit exact against `celt_host_reference.c` (host libopus build with `OPUS_FAST_INT64=0`) | |
+| `mkqcodec.sh` | the decoder `celt_stream.c`: PCM bit exact against the same libopus on the PC (`celt_host_reference.c`), data in odd pieces, a jump into the middle (`run` builds and runs) | |
 | `mkqstream.sh` | teddyCloud streams: detection, no `Range` for a left-over stream, no resume, `.tmp` deleted, transfer end recorded; a complete file with an odd length is kept as a figure | `fake_stream_server.py 4444 <server cert> <server key>` running (the local teddyCloud's server certificate, so the box trusts it) |
 | `mkqresume.sh` | automatic resume after lost connections, abort while waiting | as `mkqdl.sh`, plus `cut_proxy.py 4443 127.0.0.1 443 50000` running (cuts every connection after 50 KB) |
 | `mkqdl.sh` | downloads: abort, resume, `.tmp` handling, migration | a local teddyCloud with cloud access off, client certificate in the assets FAT under `CERT/` |
 | `mkqofw.sh` | teddyCloud patch of the original firmware: names, checksum, SHA-256, CA; undo byte for byte, also after an interrupted run (`run` builds and runs) | the original firmware in a slot of the base image, CA and client certificate under `CERT/` |
 | `mkqtcr.sh` | remote control through teddyCloud: status.json, crash.txt, commands from cmd.json once and in id order, old commands skipped, last status before power off (`run` builds and runs) | as `mkqdl.sh`, teddyCloud web API on 127.0.0.1:80 |
 | `mkqra.sh` | read-ahead: SD hangs, seek, growing file, ending during a hang | |
-| `mkqstartfail.sh` | playback start after a failed pipeline start (no RAM for the decoder task): the old reset left the pipeline dead, `pipeline_reset.c` makes the next run decode again (`run` builds and runs) | |
 | `mkqplay.sh` | `playback.c`: play and play-with-token right after each other (figure on the box at power on), also while a TLS handshake holds the memory gate, taken off and put back; a figure to its end, three times; played while it downloads; a live stream that stalls, ends, is requested again and is taken off (`run` builds and runs) | |
+| `mkqboard.sh` | I2C bus, DAC, accelerometer and SD card drivers on ESP-IDF's real drivers with nothing connected: errors in time, no crash, no memory lost (`run` builds and runs) | |
 | `mkqpipe.sh` | the audio pipeline with a replaced I2S driver: PCM bit exact against `celt_host_reference.c` (plus 20480 zeros), 300 stops at random moments, second start, stack and heap (`run` builds and runs) | |
 | `mkqtcset.sh` | box settings from teddyCloud: baseline, change taken over, box change stays (`run` drives teddyCloud's web API) | as `mkqdl.sh`, teddyCloud web API on 127.0.0.1:80 |
 | `mkqtonies.sh` | Figures tab: list, upload (good, damaged, too short, made in the browser), protection, delete; TAF encoder files served gzip; crash log view/delete (`run` drives it with curl through a port forward) | |

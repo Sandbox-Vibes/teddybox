@@ -25,18 +25,13 @@
 #ifndef _AUDIO_BOARD_H_
 #define _AUDIO_BOARD_H_
 
-#include "audio_hal.h"
 #include "board_def.h"
-#include "board_pins_config.h"
-#include "esp_peripherals.h"
-#include "display_service.h"
-#include "periph_sdcard.h"
-#include "periph_lcd.h"
-#include "driver/i2c.h"
-#include "i2c_bus.h"
+#include "driver/spi_master.h"
+#include "esp_err.h"
 #include "lis3dh.h"
 #include "trf7962a.h"
 #include "led.h"
+#include "sdcard.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,11 +41,9 @@ extern "C" {
  * @brief Audio board handle
  */
 struct audio_board_handle {
-    audio_hal_handle_t audio_hal; /*!< audio hardware abstract layer handle */
     lis3dh_t lis3dh;
     trf7962a_t trf7962a;
     spi_host_device_t spi_dev;
-    i2c_bus_handle_t i2c_handle;
 };
 
 typedef struct audio_board_handle *audio_board_handle_t;
@@ -73,59 +66,6 @@ const char *audio_board_accel_part(void);
 void audio_board_hw_status(bool *sd, bool *dac, bool *accel, bool *nfc);
 
 /**
- * @brief Initialize codec chip
- *
- * @return The audio hal handle
- */
-audio_hal_handle_t audio_board_codec_init(void);
-
-/**
- * @brief Initialize adc
- *
- * @return The adc hal handle
- */
-audio_hal_handle_t audio_board_adc_init(void);
-
-/**
- * @brief Initialize lcd peripheral
- *
- * @param set The handle of esp_periph_set_handle_t
- * @param cb  The `on_color_trans_done` callback in `esp_lcd_panel_io_spi_config_t`
- *
- * @return The `esp_lcd_panel_handle_t` handle
- */
-void *audio_board_lcd_init(esp_periph_set_handle_t set, void *cb);
-
-/**
- * @brief Initialize led peripheral and display service
- *
- * @return The audio display service handle
- */
-display_service_handle_t audio_board_blue_led_init(void);
-
-/**
- * @brief Initialize key peripheral
- *
- * @param set The handle of esp_periph_set_handle_t
- *
- * @return
- *     - ESP_OK, success
- *     - Others, fail
- */
-esp_err_t audio_board_key_init(esp_periph_set_handle_t set);
-
-/**
- * @brief Initialize sdcard peripheral
- *
- * @param set The handle of esp_periph_set_handle_t
- *
- * @return
- *     - ESP_OK, success
- *     - Others, fail
- */
-esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mode_t mode);
-
-/**
  * @brief Query audio_board_handle
  *
  * @return The audio board handle
@@ -133,20 +73,7 @@ esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mod
 audio_board_handle_t audio_board_get_handle(void);
 
 
-audio_hal_handle_t audio_board_get_hal(void);
-
 trf7962a_t audio_board_get_trf(void);
-
-/**
- * @brief Uninitialize the audio board
- *
- * @param audio_board The handle of audio board
- *
- * @return  0       success,
- *          others  fail
- */
-esp_err_t audio_board_deinit(audio_board_handle_t audio_board);
-
 
 bool audio_board_ear_big(void);
 bool audio_board_ear_small(void);
@@ -180,7 +107,6 @@ bool audio_board_ears_pressed(void);
 void audio_board_sleep_again(void);
 /* additional timer wake for the next deep sleep (0 = none) */
 void audio_board_set_timer_wakeup(uint64_t us);
-esp_err_t audio_board_sdcard_unmount(void);
 
 #ifdef __cplusplus
 }

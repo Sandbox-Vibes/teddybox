@@ -25,8 +25,7 @@
 #include "esp_event.h"
 #include "esp_sleep.h"
 
-#include "esp_peripherals.h"
-#include "periph_sdcard.h"
+#include "driver/gpio.h"
 #include "board.h"
 #include "playback.h"
 #include "taf_verify.h"
@@ -560,7 +559,7 @@ static void storage_stop(void)
     sdlog_stop();
     if (unmount)
     {
-        sd_unmount_result = audio_board_sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
+        sd_unmount_result = sdcard_unmount() == ESP_OK ? SD_UNMOUNT_OK : SD_UNMOUNT_FAILED;
     }
     else
     {
@@ -646,15 +645,8 @@ void app_main(void)
     bootsel_init();
     discharge_init();
 
-#if CONFIG_TEDDYBOX_OWN_PIPELINE
-    /* no esp_periph task; its init also installs the GPIO interrupt service,
-       which the NFC reader needs */
-    esp_periph_set_handle_t set = NULL;
+    /* for the NFC reader and the headphone jack */
     ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_install_isr_service(ESP_INTR_FLAG_LEVEL2));
-#else
-    esp_periph_config_t periph_cfg = DEFAULT_ESP_PERIPH_SET_CONFIG();
-    esp_periph_set_handle_t set = esp_periph_set_init(&periph_cfg);
-#endif
 
     ESP_LOGI(TAG, "Board init");
     audio_board_handle_t board_handle = audio_board_init();
@@ -681,7 +673,7 @@ void app_main(void)
     setup_request_magic = 0;
 
     ESP_LOGI(TAG, "Mount sdcard");
-    audio_board_sdcard_init(set, SD_MODE_4_LINE);
+    sdcard_mount();
 
     /* A just installed firmware first checks the hardware: a new framework
        version could break a driver (SD, I2S/DAC, I2C, SPI). Then it goes back
@@ -721,12 +713,6 @@ void app_main(void)
     /* fixed CPU clock from teddybox.ini (power management only for that, no light sleep) */
     {
         int mhz = settings_get()->cpu_mhz;
-        if (!settings_get()->decoder_celt && mhz < 240)
-        {
-            /* the ESP-ADF decoder stuttered at 160 MHz on some tonies */
-            ESP_LOGW(TAG, "decoder = adf needs 240 MHz, ignoring cpu_mhz = %d", mhz);
-            mhz = 240;
-        }
         esp_pm_config_t pm = {.max_freq_mhz = mhz, .min_freq_mhz = mhz, .light_sleep_enable = false};
         esp_err_t err = esp_pm_configure(&pm);
         ESP_LOGI(TAG, "CPU clock %d MHz%s", mhz, err == ESP_OK ? "" : " (failed)");
@@ -734,12 +720,9 @@ void app_main(void)
     memdiag_enable(settings_get()->mem_log);
     sfx_install(settings_get()->lang_id);
 
-    ESP_LOGI(TAG, "Start codec chip");
-    audio_hal_ctrl_codec(audio_board_get_hal(), AUDIO_HAL_CODEC_MODE_DECODE, AUDIO_HAL_CTRL_START);
-
     ESP_LOGI(TAG, "Start handlers");
 
-    pb_init(set);
+    pb_init();
 
 
     if (rtc_storage.rtc_magic != 0xDEADC0DE || !rtc_checksum_valid())
@@ -769,7 +752,7 @@ void app_main(void)
         rtc_storage.volume = ctrl_volume_max();
         rtc_checksum_update();
     }
-    audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
+    dac3100_set_volume(rtc_storage.volume);
 
     dac3100_set_mute(true);
 
@@ -880,7 +863,7 @@ void app_main(void)
             {
                 ESP_LOGI(TAG, "Volume up");
                 rtc_storage.volume = vol_up;
-                audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
+                dac3100_set_volume(rtc_storage.volume);
                 rtnl_volume(rtc_storage.volume);
                 dac3100_beep(0, 0x140);
             }
@@ -904,7 +887,7 @@ void app_main(void)
             {
                 ESP_LOGI(TAG, "Volume down");
                 rtc_storage.volume = vol_down;
-                audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
+                dac3100_set_volume(rtc_storage.volume);
                 rtnl_volume(rtc_storage.volume);
                 dac3100_beep(2, 0x140);
             }
@@ -923,7 +906,7 @@ void app_main(void)
         {
             small_ear_used = true;
             rtc_storage.volume = small_ear_volume;
-            audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
+            dac3100_set_volume(rtc_storage.volume);
             ctrl_request_sleep_timer(sleep_timer_active(&sleep_timer) ? 0 : SLEEP_TIMER_GESTURE_MIN);
         }
         if (!ear_small || ear_big)
@@ -952,7 +935,7 @@ void app_main(void)
             {
                 /* fade stopped (timer off or restarted): full volume again */
                 sleep_fade_volume = -1;
-                audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
+                dac3100_set_volume(rtc_storage.volume);
             }
         }
         sleep_timer_left_min = sleep_timer_remaining_min(&sleep_timer, cur_time);
@@ -973,7 +956,7 @@ void app_main(void)
                 {
                     sleep_fade_volume = vol;
                     sleep_fade_base = rtc_storage.volume;
-                    audio_hal_set_volume(audio_board_get_hal(), vol);
+                    dac3100_set_volume(vol);
                 }
             }
         }
@@ -989,7 +972,7 @@ void app_main(void)
         {
             ESP_LOGI(TAG, "Volume set to %d", vol_req);
             rtc_storage.volume = vol_req;
-            audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
+            dac3100_set_volume(rtc_storage.volume);
             rtnl_volume(rtc_storage.volume);
             last_activity_time = cur_time;
         }
@@ -1017,7 +1000,7 @@ void app_main(void)
         {
             rtc_storage.volume = ctrl_volume_max();
             ESP_LOGI(TAG, "Volume lowered to the limit %u %%", (unsigned)rtc_storage.volume);
-            audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
+            dac3100_set_volume(rtc_storage.volume);
         }
         int led_req = ctrl_take(&ctrl_led_request);
         if (led_req >= 0)

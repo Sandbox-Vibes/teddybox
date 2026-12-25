@@ -1,8 +1,6 @@
 /* Our own audio pipeline on the box, see audio_pipe.h (#115). One task for
    everything, created once: a start needs no new stack and cannot fail for
    lack of one, only the decoder buffers come with the first file. */
-#include "sdkconfig.h"
-#if CONFIG_TEDDYBOX_OWN_PIPELINE
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -10,24 +8,26 @@
 #include "freertos/task.h"
 #include "driver/i2s_std.h"
 #include "esp_log.h"
-#include "board_pins_config.h"
+#include "board_def.h"
 #include "audio_pipe.h"
 #include "celt_stream.h"
 #include "pb_pipe.h"
-#include "tb_opus_dec.h" /* TB_OPUS_TASK_STACK */
 
 static const char *TAG = "PIPE";
 
-/* 10 x 512 frames, 107 ms: as much as the ESP-ADF pipeline holds (DMA 43 ms,
+/* 10 x 512 frames, 107 ms: as much as the ESP-ADF pipeline held (DMA 43 ms,
    PCM ring buffer 43 ms, copy buffer of its I2S task 19 ms). With 8 (85 ms)
    the box had a gap of 25 ms while the SD card wrote a download slowly. */
 #define DMA_DESC 10
 #define DMA_FRAMES 512
 #define FRAME_BYTES 4
 #define DMA_BYTES (DMA_DESC * DMA_FRAMES * FRAME_BYTES)
-#define RATE 48000
+#define RATE 48000 /* libopus decodes everything to 48 kHz stereo */
 #define IN_BUF 2048
 #define WRITE_WAIT_MS 100
+/* libopus works on the stack: 11 KB used with 60 ms stereo frames on the box
+   (27 Nov), up to 16 KB measured earlier */
+#define TASK_STACK (18 * 1024)
 
 static i2s_chan_handle_t tx;
 static TaskHandle_t task;
@@ -115,8 +115,6 @@ static void pipe_task(void *arg)
 
 static esp_err_t output_init(void)
 {
-    board_i2s_pin_t pins = {0};
-    get_i2s_pins(I2S_NUM_0, &pins);
     i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan.dma_desc_num = DMA_DESC;
     chan.dma_frame_num = DMA_FRAMES;
@@ -128,11 +126,11 @@ static esp_err_t output_init(void)
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg =
             {
-                .mclk = pins.mck_io_num,
-                .bclk = pins.bck_io_num,
-                .ws = pins.ws_io_num,
-                .dout = pins.data_out_num,
-                .din = pins.data_in_num,
+                .mclk = I2S_GPIO_UNUSED,
+                .bclk = I2S_BCK_GPIO,
+                .ws = I2S_WS_GPIO,
+                .dout = I2S_DATA_GPIO,
+                .din = I2S_GPIO_UNUSED,
             },
     };
     const i2s_event_callbacks_t cbs = {.on_sent = on_sent};
@@ -152,7 +150,7 @@ static esp_err_t output_init(void)
     return err;
 }
 
-esp_err_t pb_pipe_init(esp_periph_set_handle_t set, pb_pipe_read_t read, void *ctx)
+esp_err_t pb_pipe_init(pb_pipe_read_t read, void *ctx)
 {
     read_cb = read;
     read_ctx = ctx;
@@ -185,7 +183,7 @@ esp_err_t pb_pipe_init(esp_periph_set_handle_t set, pb_pipe_read_t read, void *c
     xSemaphoreGive(idle);
     /* core 0 has WiFi, lwIP and esp_timer, see README "Opus decoder and CPU
        clock"; named "dec" for the load log in playback.c */
-    if (xTaskCreatePinnedToCore(pipe_task, "dec", TB_OPUS_TASK_STACK, NULL, configMAX_PRIORITIES - 1, &task, 1) !=
+    if (xTaskCreatePinnedToCore(pipe_task, "dec", TASK_STACK, NULL, configMAX_PRIORITIES - 1, &task, 1) !=
         pdPASS)
     {
         task = NULL;
@@ -237,10 +235,6 @@ void pb_pipe_reset_failed(void)
     pb_pipe_discard_events();
 }
 
-void pb_pipe_reset_finished(void)
-{
-}
-
 void pb_pipe_discard_events(void)
 {
     if (events)
@@ -275,16 +269,6 @@ bool pb_pipe_get_event(pb_pipe_event_t *ev)
     return true;
 }
 
-void pb_pipe_apply_format(void)
-{
-    /* always 48 kHz stereo: libopus decodes everything to that */
-}
-
-int pb_pipe_task_reserve(void)
-{
-    return 0; /* the task stays */
-}
-
 bool pb_pipe_ready(void)
 {
     return task != NULL;
@@ -305,4 +289,3 @@ bool pb_pipe_level(pb_pipe_level_t *l)
     portEXIT_CRITICAL(&level_lock);
     return true;
 }
-#endif

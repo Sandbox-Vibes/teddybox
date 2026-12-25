@@ -3,7 +3,7 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "opus_rename.h" /* our libopus, not the one in ESP-ADF */
+#include "opus_rename.h"
 #include "opus.h"
 #include "ogg_demux.h"
 #include "celt_stream.h"
