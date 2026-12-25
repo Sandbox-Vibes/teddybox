@@ -79,7 +79,7 @@ issues (templates "Idea", "Test report").
 | Live events (RTNL: figure, playback, volume, ears, slap, tilt, charger) | to the manufacturer (`rtnl.bxcl.de`), or to teddyCloud with a patched CA | to teddyCloud only (`rtnl`, on) |
 | Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
-| Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent) |
+| Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent); one volume for speaker and headphones, the original keeps one for each (#197) |
 | System sounds | yes | the same sounds, read from the box's assets |
 | Firmware updates | from the manufacturer, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
 | Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant; back to TeddyBox: boot slot switch in the plugin's installer |
@@ -736,6 +736,10 @@ read from the flash dump):
 - 16 volume steps per output, speaker -20 dB to +2.5 dB, headphones -20 dB
   to -2 dB; each ear press moves one step. The percent values in Home
   Assistant and in the settings map onto these steps.
+- different from the original: one volume for both outputs. The original
+  keeps one for the speaker and one for the headphones; here only the maximum
+  is separate (`volume_max`, `volume_max_hdp`), and a volume above the maximum
+  of the output in use is lowered for good (#197).
 - `volume_min_db` (setup page: Box, "Lowest step"): the lowest step down to
   -40 dB; the steps up to the middle one are spread evenly down to it, the
   middle (the usual default volume) and everything above stay as in the

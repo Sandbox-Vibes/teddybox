@@ -170,6 +170,11 @@ after the reset; the box had only the original firmware):
 - DAC clock registers: see "DAC3100 clocks" below. Processing block PRB_P25.
 - The 16 volume steps for speaker and headphones are identical to
   `vol_table_spk` and `vol_table_hp` in `dac3100.c`.
+- Speaker and headphones each have their own current step and their own
+  maximum step. An ear press changes only the output in use, switching the
+  output applies the stored step of the new one. Both start at step 8 (0 to
+  15) and are kept in RTC memory during sleep. TeddyBox has one volume for
+  both so far (#197).
 - Ear press sounds come from the DAC's beep generator, 20 ms each: 500 Hz
   down, 800 Hz up, twice 300 Hz at the lowest step, twice 1000 Hz at the
   highest.
