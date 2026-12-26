@@ -8,6 +8,7 @@
  * tested on the PC (tests/host/test_audio_pipe.c). The hardware side is in
  * pb_pipe_own.c.
  */
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -47,7 +48,7 @@ typedef struct
     char *in_buf;
     int in_len;
     int drain; /* bytes of silence after the end: the last PCM leaves the DMA */
-    volatile bool stop;
+    atomic_bool stop; /* set by another task */
     bool failed;
     bool format_sent;
     volatile uint32_t written; /* PCM bytes since the start, wraps after 6 h */

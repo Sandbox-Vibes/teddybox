@@ -20,7 +20,7 @@ static struct fake_dev devs[8];
 static int dev_count, bus_count, bus_fails;
 static uint8_t regs[128][256];
 static bool present[128] = {[0x18] = true, [0x19] = true};
-static volatile int busy, overlaps, transfers;
+static volatile int busy, overlaps, transfers, disturbed;
 static i2c_master_bus_config_t bus_cfg;
 
 esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *c, i2c_master_bus_handle_t *bus)
@@ -55,6 +55,11 @@ static esp_err_t start(i2c_master_dev_handle_t dev, int ms)
     __sync_fetch_and_add(&transfers, 1);
     CHECK(ms > 0);
     nanosleep(&(struct timespec){.tv_nsec = 20000}, NULL);
+    if (disturbed)
+    {
+        disturbed--;
+        return ESP_ERR_INVALID_STATE;
+    }
     return present[dev->addr] ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t dev, const uint8_t *tx, size_t len, int ms)
@@ -134,6 +139,25 @@ int main(void)
     }
     pthread_join(t, NULL);
     CHECK(wrong == 0 && wrong_dac == 0 && overlaps == 0);
+
+    /* one disturbed transfer is repeated, two in a row are an error */
+    log_errors = 0;
+    disturbed = 1;
+    CHECK(tb_i2c_write_reg(0x18, 0x42, 0x5A) == ESP_OK && regs[0x18][0x42] == 0x5A);
+    disturbed = 1;
+    CHECK(tb_i2c_read(0x18, 0x42, v, 1) == ESP_OK && v[0] == 0x5A && log_errors == 0);
+    disturbed = 2;
+    CHECK(tb_i2c_write_reg(0x18, 0x42, 1) == ESP_FAIL && regs[0x18][0x42] == 0x5A && log_errors == 1);
+    /* a dead bus is not asked twice every time */
+    disturbed = 1000;
+    int asked = transfers;
+    for (int i = 0; i < 10; i++)
+    {
+        CHECK(tb_i2c_read(0x18, 0x42, v, 1) == ESP_FAIL);
+    }
+    CHECK(transfers == asked + 10);
+    disturbed = 0;
+    CHECK(tb_i2c_read(0x18, 0x42, v, 1) == ESP_OK);
 
     /* the part stops answering, then it is back */
     present[0x19] = false;

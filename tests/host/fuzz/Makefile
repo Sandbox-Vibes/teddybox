@@ -9,7 +9,7 @@ MAIN := ../../../teddybox/main
 CC := clang
 FLAGS := -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -I$(MAIN) -I../stub
 FUZZ_SECONDS ?= 60
-NAMES := mdns http ha_command freshness ogg tonie_names settings
+NAMES := mdns http ha_command freshness ogg tonie_names settings celt taf_read
 
 all: $(addprefix fuzz_,$(NAMES))
 
@@ -28,6 +28,19 @@ fuzz_tonie_names: fuzz_tonie_names.c $(MAIN)/tonie_names.c
 fuzz_settings: fuzz_settings.c $(MAIN)/settings.c ../../../teddybox/components/toniebox/dac3100/speaker_eq.c
 	$(CC) $(FLAGS) -Wno-unused-parameter -I../../../teddybox/components/toniebox/dac3100 -DSETTINGS_INI_PATH='"/tmp/teddybox_fuzz.ini"' $^ -lm -o $@
 
+# the vendored libopus with the options of its CMakeLists.txt
+O := ../../../teddybox/components/opus_celt
+OPUS_SRCS := $(patsubst silk_stubs.c,$(O)/silk_stubs.c,$(patsubst $${OPUS}/%,$(O)/opus/%,$(shell sed -n '/SRCS/,/INCLUDE_DIRS/p' $(O)/CMakeLists.txt | grep -o '[^ ]*[.]c')))
+fuzz_celt: fuzz_celt.c $(MAIN)/celt_stream.c $(MAIN)/ogg_demux.c $(OPUS_SRCS)
+	$(CC) $(FLAGS) -w -DFIXED_POINT=1 -DOPUS_BUILD=1 -DVAR_ARRAYS=1 -DDISABLE_FLOAT_API=1 -DHAVE_LRINT=1 -DHAVE_LRINTF=1 -include $(O)/opus_rename.h -I../hw_sim/stub -I../stub_rtos $(addprefix -I$(O)/,. opus opus/include opus/celt opus/silk opus/src) $^ -lm -o $@
+
+# the reader of the TAF file, from its header to the chapter functions
+taf_read_copy.c: $(MAIN)/playback.c
+	sed -n '/^static bool hdr_varint/,/^esp_err_t pb_seek_chapter/p' $< | sed '$$d' > $@
+	sed -n '/^esp_err_t pb_seek_chapter/,/^}/p' $< >> $@
+fuzz_taf_read: fuzz_taf_read.c taf_read_copy.c $(MAIN)/ogg_pos.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c
+	$(CC) $(FLAGS) -fno-sanitize=function,shift -Wno-format -I../stub_rtos -I$(MAIN)/proto -I$(MAIN)/proto/proto $(filter-out taf_read_copy.c,$^) -o $@
+
 run: all
 	@for n in $(NAMES); do $(MAKE) --no-print-directory run-$$n || exit 1; done
 
@@ -37,4 +50,4 @@ run-%: fuzz_%
 	@! ls crash-* leak-* timeout-* oom-* 2>/dev/null | grep -q .
 
 clean:
-	rm -f $(addprefix fuzz_,$(NAMES))
+	rm -f $(addprefix fuzz_,$(NAMES)) taf_read_copy.c

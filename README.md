@@ -1300,6 +1300,7 @@ Notes on the IDF 5 port:
 ```sh
 make -C tests/host             # host unit tests, no ESP-IDF needed
 make -C tests/host test-asan   # the same with AddressSanitizer and UBSan
+make -C tests/host test-tsan   # audio pipeline: random starts, stops, errors (ThreadSanitizer)
 make -C tests/host/fuzz run    # libFuzzer, 60 s per parser (needs clang)
 ```
 
@@ -1308,7 +1309,9 @@ compiler): `env -i HOME=$HOME PATH=/usr/local/bin:/usr/bin:/bin make -C tests/ho
 
 The fuzzers (`tests/host/fuzz/`) cover the parsers that read data from
 outside: mDNS, HTTP responses, Home Assistant commands, the freshness check,
-Ogg pages, the figure names file and `teddybox.ini`. Each runs
+Ogg pages, the figure names file and `teddybox.ini`, as well as the decoder
+(`celt`) and the reading of a figure's file while it plays, with chapters,
+a running download and SD card errors (`taf_read`). Each runs
 `FUZZ_SECONDS` (default 60) from a small seed corpus (`corpus/<name>`, made
 up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 `crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails

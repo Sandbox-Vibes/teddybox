@@ -500,6 +500,12 @@ static long hdr_compact(FILE *fd, uint32_t size, uint8_t *out, size_t out_size)
 
 TonieboxAudioFileHeader *pb_toniefile_get_header(FILE *fd)
 {
+    /* a download that could not open its file again after SD card errors */
+    if (!fd)
+    {
+        ESP_LOGE(TAG, "No file to read the header from");
+        return NULL;
+    }
     fseek(fd, 0, SEEK_SET);
 
     uint8_t proto_be[4];
@@ -508,7 +514,7 @@ TonieboxAudioFileHeader *pb_toniefile_get_header(FILE *fd)
         ESP_LOGE(TAG, "Failed to read header size");
         return NULL;
     }
-    uint32_t proto_size = (proto_be[0] << 24) | (proto_be[1] << 16) | (proto_be[2] << 8) | proto_be[3];
+    uint32_t proto_size = ((uint32_t)proto_be[0] << 24) | (proto_be[1] << 16) | (proto_be[2] << 8) | proto_be[3];
     if (proto_size > TONIEFILE_FRAME_SIZE)
     {
         ESP_LOGE(TAG, "Invalid header size: 0x%04X", proto_size);
@@ -633,6 +639,7 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
     info->current_block = 0;
     pb_dur_tried = false;
     info->current_chapter = 0;
+    info->chapter_count = info->taf->n_track_page_nums;
     info->target_chapter = -1;
     info->target_pos = -1;
     info->seek_blocks = 0;
@@ -1041,7 +1048,7 @@ static int pb_toniefile_read(void *context, char *buffer, int len)
         {
             int32_t start = info->taf->track_page_nums[chap];
             int32_t end = chap + 1 < n ? (int32_t)info->taf->track_page_nums[chap + 1] : audio_blocks;
-            chap_prog = pb_percent(block - start, end - start);
+            chap_prog = pb_percent((int64_t)block - start, (int64_t)end - start);
         }
         taskENTER_CRITICAL(&pb_prog_lock);
         pb_prog.position_ds = pos_ds;
@@ -1172,12 +1179,11 @@ bool pb_headphones_connected()
 
 int32_t pb_get_chapter_count()
 {
-    TonieboxAudioFileHeader *taf = pb_toniefile_info.taf;
-    if (!pb_toniefile_info.valid || !taf || pb_default_content)
+    if (!pb_toniefile_info.valid || pb_default_content)
     {
         return 0;
     }
-    return taf->n_track_page_nums;
+    return pb_toniefile_info.chapter_count;
 }
 
 int32_t pb_get_chapter()
@@ -1201,9 +1207,11 @@ esp_err_t pb_seek_chapter(int32_t chapters)
     {
         target = 0;
     }
-    if (target >= pb_toniefile_info.taf->n_track_page_nums)
+    /* not from taf: the pipeline's task may just be closing the file */
+    int32_t count = pb_toniefile_info.chapter_count;
+    if (target >= count)
     {
-        target = pb_toniefile_info.taf->n_track_page_nums - 1;
+        target = count - 1;
     }
     return pb_set_chapter(target);
 }

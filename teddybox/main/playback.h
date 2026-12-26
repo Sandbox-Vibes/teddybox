@@ -95,6 +95,7 @@ typedef struct
     int32_t current_pos;
     int32_t target_pos;
     int32_t current_chapter;
+    int32_t chapter_count; /* for other tasks, taf is only safe in the reader's */
     int32_t target_chapter;
     int32_t seek_blocks;
     bool initialized;

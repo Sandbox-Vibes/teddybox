@@ -7,8 +7,9 @@ XFLAGS ?=
 export XFLAGS
 SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 
-test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe
+test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe
 	./test_audio_pipe
+	./test_pb_pipe
 	./test_tls_slot
 	./test_names_slot
 	./test_readahead
@@ -73,6 +74,16 @@ test_sleep_timer: test_sleep_timer.c $(MAIN)/sleep_timer.c
 # one TLS connection at a time, FreeRTOS semaphores on pthreads
 test_names_slot: test_names_slot.c $(MAIN)/tonie_names_tc.c $(MAIN)/tls_slot.c
 	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Istub_names -Istub_rtos -Istub -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto $^ -lpthread -o $@
+
+# the task around it on pthreads: random starts, stops and errors
+PB_PIPE := $(MAIN)/pb_pipe_own.c $(MAIN)/audio_pipe.c
+PB_PIPE_FLAGS := -Wall -Wextra -Wno-unused-parameter -O1 -g -Istub_pipe -Istub_rtos -Ihw_sim/stub -I../../teddybox/components/toniebox/toniebox_esp32_v1.6.C -I$(MAIN)
+test_pb_pipe: test_pb_pipe.c $(PB_PIPE) $(MAIN)/audio_pipe.h $(MAIN)/pb_pipe.h
+	$(CC) $(XFLAGS) $(PB_PIPE_FLAGS) test_pb_pipe.c $(PB_PIPE) -lpthread -o $@
+# the same with ThreadSanitizer
+test-tsan: test_pb_pipe.c $(PB_PIPE)
+	$(CC) -fsanitize=thread $(PB_PIPE_FLAGS) $^ -lpthread -o test_pb_pipe_tsan
+	TSAN_OPTIONS=halt_on_error=1 ./test_pb_pipe_tsan 4000 2
 
 test_audio_pipe: test_audio_pipe.c $(MAIN)/audio_pipe.c $(MAIN)/audio_pipe.h
 	$(CC) $(XFLAGS) $(CFLAGS) -Wno-unused-parameter test_audio_pipe.c $(MAIN)/audio_pipe.c -o $@
@@ -142,4 +153,4 @@ clean:
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
 	$(MAKE) -C hw_sim clean
-	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe
+	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan

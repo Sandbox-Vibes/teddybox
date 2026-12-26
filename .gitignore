@@ -32,6 +32,7 @@ tests/host/accel_sim/stub/accel.h
 tests/host/test_battery_pct
 tests/host/fuzz/fuzz_*
 !tests/host/fuzz/fuzz_*.c
+tests/host/fuzz/taf_read_copy.c
 tests/host/fuzz/crash-*
 tests/host/fuzz/leak-*
 tests/host/fuzz/timeout-*

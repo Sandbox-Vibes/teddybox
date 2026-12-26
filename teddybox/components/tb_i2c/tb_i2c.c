@@ -9,6 +9,11 @@ static const char *TAG = "I2C";
 
 #define CLOCK_HZ 400000
 #define TIMEOUT_MS 200
+/* a disturbed transfer once more: the DAC has pages, one lost page register
+   sends the rest of a sequence to the wrong registers, up to no sound until
+   the next restart. Repeating a register write or read does no harm. Only
+   after a transfer that worked: a dead bus costs TIMEOUT_MS every time. */
+static bool last_ok = true;
 /* DAC3100 (0x18), LIS3DH (0x19) and the other accelerometer addresses board.c
    tries (0x1C, 0x1D) */
 #define MAX_DEVICES 6
@@ -91,11 +96,12 @@ static esp_err_t transfer(uint8_t addr, const uint8_t *tx, size_t tx_len, uint8_
     xSemaphoreTake(lock, portMAX_DELAY);
     i2c_master_dev_handle_t dev = device(addr);
     esp_err_t err = ESP_ERR_NO_MEM;
-    if (dev)
+    for (int tries = last_ok ? 2 : 1; dev && err != ESP_OK && tries > 0; tries--)
     {
         err = rx_len ? i2c_master_transmit_receive(dev, tx, tx_len, rx, rx_len, TIMEOUT_MS)
                      : i2c_master_transmit(dev, tx, tx_len, TIMEOUT_MS);
     }
+    last_ok = err == ESP_OK;
     xSemaphoreGive(lock);
     if (err != ESP_OK)
     {
