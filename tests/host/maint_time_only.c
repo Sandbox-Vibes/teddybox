@@ -11,7 +11,12 @@ time_t maint_next_time(time_t now, int hour, int minute, time_t last, int min_ga
     tm.tm_sec = 0;
     tm.tm_isdst = -1;
     time_t t = mktime(&tm);
-    while (t <= now || (last && t - last < min_gap_s))
+    /* a run may start up to a minute early (maint_due()) */
+    time_t last_min = last + 60;
+    struct tm l;
+    localtime_r(&last_min, &l);
+    /* the same hour of the same day again: 2 to 3 h when summer time ends */
+    while (t <= now || (last && (t - last < min_gap_s || (t - last < 3 * 3600 && tm.tm_mday == l.tm_mday && tm.tm_hour == l.tm_hour))))
     {
         tm.tm_mday++;
         tm.tm_hour = hour;

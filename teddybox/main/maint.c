@@ -131,7 +131,12 @@ time_t maint_next_time(time_t now, int hour, int minute, time_t last, int min_ga
     tm.tm_sec = 0;
     tm.tm_isdst = -1;
     time_t t = mktime(&tm);
-    while (t <= now || (last && t - last < min_gap_s))
+    /* a run may start up to a minute early (maint_due()) */
+    time_t last_min = last + 60;
+    struct tm l;
+    localtime_r(&last_min, &l);
+    /* the same hour of the same day again: 2 to 3 h when summer time ends */
+    while (t <= now || (last && (t - last < min_gap_s || (t - last < 3 * 3600 && tm.tm_mday == l.tm_mday && tm.tm_hour == l.tm_hour))))
     {
         tm.tm_mday++;
         tm.tm_hour = hour;
@@ -159,9 +164,8 @@ void maint_schedule_next(void)
         return;
     }
     /* some minutes later than the full hour, not every box at once */
-    /* at least two hours after the last run: not twice in one night, also
-       when 2 to 3 h comes twice (end of summer time), but a new hour set on
-       the same day still works */
+    /* at least an hour after the last run: not twice in one night, but a new
+       hour set on the same day still works */
     rtc.next = maint_next_time(now, hour, esp_random() % 30, rtc.last, MAINT_MIN_GAP_S);
     rtc.plan_hour = hour;
     struct tm tm;
