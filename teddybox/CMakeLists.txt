@@ -5,4 +5,8 @@ set(EXTRA_COMPONENT_DIRS "components")
 set(COMPONENTS main)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
+# cJSON recurses for every [ or {: with its limit of 1000 a reply of nothing
+# but brackets overflowed the stack of the task that parses it (4 to 8 KB)
+idf_build_set_property(COMPILE_DEFINITIONS "-DCJSON_NESTING_LIMIT=16" APPEND)
+
 project(teddybox)

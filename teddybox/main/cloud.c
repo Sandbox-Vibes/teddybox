@@ -582,7 +582,7 @@ bool cloud_stop(uint32_t wait_ms)
 static void cloud_task(void *ctx)
 {
     bool cloud_available = false;
-    TickType_t next_try = 0;
+    TickType_t next_try = xTaskGetTickCount();
     bool fc_done = false;
     TickType_t fc_last = 0;
     bool fc_played = false;
@@ -606,7 +606,7 @@ static void cloud_task(void *ctx)
             xTaskGetTickCount() - backend_since >= pdMS_TO_TICKS(BACKEND_RETRY_PREFERRED_MS))
         {
             cloud_available = false;
-            next_try = 0;
+            next_try = xTaskGetTickCount();
         }
 
         if (wifi_is_connected() && !cloud_available && (int32_t)(xTaskGetTickCount() - next_try) >= 0)
@@ -642,6 +642,11 @@ static void cloud_task(void *ctx)
             next_try = xTaskGetTickCount() + pdMS_TO_TICKS(10000);
         }
 
+        if (cloud_available)
+        {
+            /* never far in the past: after 124 days it would look like the future */
+            next_try = xTaskGetTickCount();
+        }
         teddycloud_up = cloud_available && active_backend == BACKEND_TEDDYCLOUD;
         cloud_ready = cloud_available && wifi_is_connected();
         /* names, freshness and claim wait for a tonie start to settle (#148: at a start the
@@ -663,7 +668,9 @@ static void cloud_task(void *ctx)
             fc_played = true;
         }
         TickType_t fc_age = xTaskGetTickCount() - fc_last;
-        TickType_t fc_interval = pdMS_TO_TICKS((uint32_t)settings_get()->freshness_min * FRESHNESS_MINUTE_MS);
+        /* the minutes outside: pdMS_TO_TICKS() counts in 32 bits, from 358
+           minutes on the interval became a few seconds or minutes */
+        TickType_t fc_interval = settings_get()->freshness_min * pdMS_TO_TICKS(FRESHNESS_MINUTE_MS);
         bool after_play = fc_played && fc_age >= pdMS_TO_TICKS(FRESHNESS_AFTER_PLAY_MIN * FRESHNESS_MINUTE_MS);
         /* and not while a file is checked in the background (its buffers and
            stack): 28 Nov, end of a tonie: check of the new download, RTNL

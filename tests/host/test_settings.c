@@ -41,6 +41,7 @@ int main(void)
     CHECK(!strcmp(s->boxine_ca, "/spiflash/cert/ca.der"));
     strcpy(s->boxine_ca, "/sdcard/teddybox/boxine-ca.der");
     s->text_de = true;
+    strcpy(s->mqtt_user, " blank ");      /* kept, too */
     CHECK(settings_save_ini(SETTINGS_INI_PATH) == 0);
     CHECK(settings_ini_exists());
 
@@ -56,6 +57,7 @@ int main(void)
     CHECK(!strcmp(s->ca_path, saved.ca_path));
     CHECK(!strcmp(s->mqtt_host, "ha.local"));
     CHECK(!strcmp(s->mqtt_pass, "p#ss=wo;rd"));
+    CHECK(!strcmp(s->mqtt_user, " blank "));
     CHECK(s->lang_id == 3 && s->volume_max == 70 && s->idle_timeout_s == 300);
     CHECK(s->volume_max_hdp == 40 && !s->tc_box_settings);
     CHECK(s->boxine_fallback && s->user_agent_original);

@@ -211,6 +211,12 @@ void sdlog_init(void)
     prev = esp_log_set_vprintf(hook);
 }
 
+static long file_size(const char *p)
+{
+    struct stat st;
+    return stat(p, &st) == 0 ? (long)st.st_size : 0;
+}
+
 void sdlog_start(void)
 {
     if (!lock || writer)
@@ -221,6 +227,13 @@ void sdlog_start(void)
     if (stat("/sdcard", &st) != 0)
     {
         return;
+    }
+    if (file_size(LOG_FILE) >= LOG_MAX && file_size(LOG_FILE) == file_size(LOG_OLD))
+    {
+        /* power failed in the rename of rotate(): two names for the same
+           clusters. Going on with them could damage other files (safe_file.h). */
+        remove(LOG_OLD);
+        remove(LOG_FILE);
     }
     xSemaphoreTake(lock, portMAX_DELAY);
     const esp_app_desc_t *app = esp_app_get_description();
@@ -253,12 +266,6 @@ static void touch_page(void)
     {
         log_touch();
     }
-}
-
-static long file_size(const char *p)
-{
-    struct stat st;
-    return stat(p, &st) == 0 ? (long)st.st_size : 0;
 }
 
 static esp_err_t send_file(httpd_req_t *req, const char *path, char *buf)

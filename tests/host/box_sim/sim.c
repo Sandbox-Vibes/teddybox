@@ -85,16 +85,17 @@ static unsigned next_rnd(uint64_t *s)
     *s = *s * 6364136223846793005ULL + 1442695040888963407ULL;
     return (unsigned)(*s >> 33);
 }
+static __thread uint64_t rnd_state;
+static void sim_rnd_reset(void) { rnd_state = 0; }
 unsigned sim_rnd(unsigned n)
 {
-    static __thread uint64_t s;
     static atomic_uint threads;
-    if (!s)
+    if (!rnd_state)
     {
-        s = seed * 1000003ULL + atomic_fetch_add(&threads, 1) * 77ULL + 1;
-        next_rnd(&s);
+        rnd_state = seed * 1000003ULL + atomic_fetch_add(&threads, 1) * 77ULL + 1;
+        next_rnd(&rnd_state);
     }
-    return next_rnd(&s) % n;
+    return next_rnd(&rnd_state) % n;
 }
 #define NOTE(...) sim_log('*', "SIM", __VA_ARGS__)
 
@@ -102,13 +103,14 @@ unsigned sim_rnd(unsigned n)
 #define FIGURES 4
 #define UID(i) (0xE004035000000001ULL + (i))
 #define SOUND_ID 0xF00D
-typedef struct { uint32_t id; size_t len; uint8_t *data; } content_t;
+typedef struct { uint32_t id; int blocks; size_t len; uint8_t *data; } content_t;
 static content_t figure[FIGURES]; /* what teddyCloud has now */
 static pthread_mutex_t content_mux = PTHREAD_MUTEX_INITIALIZER;
 
-static content_t make_content(uint32_t id, int blocks, int last)
+static content_t make_content(uint32_t id, int blocks)
 {
-    content_t c = {.id = id, .len = 4096 * (size_t)(1 + blocks) + last};
+    content_t c = {.id = id, .len = 4096 * (size_t)(1 + blocks)};
+    c.blocks = blocks;
     c.data = calloc(1, c.len);
     for (size_t o = 4096; o + 64 <= c.len; o += 64)
     {
@@ -193,6 +195,7 @@ int esp_tls_conn_destroy(esp_tls_t *t)
 {
     if (t)
     {
+        connection = NULL;
         free(t->body);
         sim_free(t);
     }
@@ -207,11 +210,11 @@ int esp_tls_conn_http_new_sync(const char *url, const esp_tls_cfg_t *cfg, esp_tl
     connections++;
     if (!wifi_up || t->mode == S_REFUSE)
     {
-        vTaskDelay(sim_rnd(2) ? 50 : cfg->timeout_ms);
+        sim_sleep(sim_rnd(2) ? 50 : cfg->timeout_ms);
         return -1;
     }
     void *records = sim_alloc(16384, "esp_tls", 2);
-    vTaskDelay(300 + sim_rnd(calm ? 200 : 1500));
+    sim_sleep(300 + sim_rnd(calm ? 200 : 1500));
     sim_free(records);
     return records && wifi_up ? 1 : -1;
 }
@@ -220,6 +223,12 @@ int esp_tls_conn_new_sync(const char *host, int len, int port, const esp_tls_cfg
     (void)len, (void)port;
     return esp_tls_conn_http_new_sync(host, cfg, t);
 }
+#ifdef SIM_DAYS
+static time_t true_time(void);
+static int freshness_answer(esp_tls_t *t);
+#else
+static time_t true_time(void) { return 1766740000; }
+#endif
 static void answer(esp_tls_t *t)
 {
     unsigned long long hi, lo;
@@ -238,8 +247,8 @@ static void answer(esp_tls_t *t)
     size_t total = 0;
     if (strstr(t->request, "GET /v1/time"))
     {
-        t->body = (uint8_t *)strdup("1766740000");
-        t->body_len = 10;
+        t->body = malloc(24);
+        t->body_len = snprintf((char *)t->body, 24, "%lld", (long long)true_time());
         t->event_at = 0;
     }
     else if (sscanf(t->request, "GET /v2/content/%8llx%8llx", &hi, &lo) == 2)
@@ -271,6 +280,12 @@ static void answer(esp_tls_t *t)
             t->event_at = sim_rnd(t->body_len + 1);
         }
     }
+#ifdef SIM_DAYS
+    else if (strstr(t->request, "POST /v1/freshness-check"))
+    {
+        code = freshness_answer(t);
+    }
+#endif
     int n = snprintf(t->header, sizeof(t->header), "HTTP/1.1 %d X\r\nContent-Length: %zu\r\n", code, t->body_len);
     if (code == 206)
     {
@@ -287,7 +302,8 @@ ssize_t esp_tls_conn_write(esp_tls_t *t, const void *data, size_t len)
     }
     memcpy(t->request + t->request_len, data, len);
     t->request_len += len;
-    if (strstr(t->request, "\r\n\r\n"))
+    const char *end = strstr(t->request, "\r\n\r\n"), *body = strstr(t->request, "Content-Length: ");
+    if (end && t->request + t->request_len >= end + 4 + (body && body < end ? atoi(body + 16) : 0))
     {
         answer(t);
     }
@@ -300,14 +316,14 @@ ssize_t esp_tls_conn_read(esp_tls_t *t, void *data, size_t len)
         BUG("reads without a request");
     }
     len = 1 + sim_rnd(len);
-    vTaskDelay(1 + len / server_kib_s);
+    sim_sleep(1 + len / server_kib_s);
     bool strike = t->header_pos == t->header_len && t->body_pos >= t->event_at;
     if (!wifi_up || t->mode == S_SILENT || (strike && t->mode == S_STALL && !calm))
     {
         /* nothing comes any more: the socket's timeout */
         for (int i = 0; i < t->wait_ms / 100; i++)
         {
-            vTaskDelay(100);
+            sim_sleep(100);
         }
         return ESP_TLS_ERR_SSL_WANT_READ;
     }
@@ -435,7 +451,7 @@ esp_err_t i2s_channel_write(i2s_chan_handle_t h, const void *src, size_t len, si
     {
         if (!part)
         {
-            if (!xSemaphoreTake(room, ms))
+            if (!xSemaphoreTake(room, pdMS_TO_TICKS(ms)))
             {
                 return ESP_ERR_TIMEOUT;
             }
@@ -468,10 +484,12 @@ void ledman_change(const char *name) { led = name; }
 void rtnl_audio_id(uint32_t id) { (void)id; }
 void rtnl_event(uint32_t type) { (void)type; }
 bool rtnl_is_connected(void) { return false; }
+void memdiag_log(const char *where) { (void)where; }
+#ifndef SIM_DAYS
 void maint_token_save(uint64_t uid, const uint8_t token[32]) { (void)uid, (void)token; }
 void maint_clock_synced(time_t t) { (void)t; }
-void memdiag_log(const char *where) { (void)where; }
 esp_err_t freshness_run(void) { return ESP_OK; }
+#endif
 void tonie_names_tc_step(void) {}
 bool bootsel_get_original_desc(esp_app_desc_t *d) { (void)d; return false; }
 battery_state_t battery_get_state(void) { return BATTERY_OK; }
@@ -536,7 +554,7 @@ static int longest_ms[S_MODES + 1], starts, stops;
         {                                                                     \
             BUG("%s: not after %d s", what, (int)((ms) / 1000));              \
         }                                                                     \
-        vTaskDelay(20);                                                       \
+        sim_sleep(20);                                                       \
     }
 
 static void place(int i)
@@ -544,7 +562,7 @@ static void place(int i)
     placed = UID(i);
     starts++;
     pb_play_content(UID(i));
-    vTaskDelay(sim_rnd(3) ? 100 + sim_rnd(300) : 0);
+    sim_sleep(sim_rnd(3) ? 100 + sim_rnd(300) : 0);
     pb_play_content_token(UID(i), token);
 }
 static void take_off(void)
@@ -563,7 +581,7 @@ static void faults_off(void)
 }
 static void new_content(int i, uint32_t id)
 {
-    content_t c = make_content(id, 24 + sim_rnd(40), sim_rnd(4) ? 0 : 0);
+    content_t c = make_content(id, 24 + sim_rnd(40));
     pthread_mutex_lock(&content_mux);
     free(figure[i].data);
     figure[i] = c;
@@ -654,7 +672,7 @@ static void storm(void)
             break;
         }
         int64_t wait = sim_rnd(3) ? sim_rnd(800) : sim_rnd(9000);
-        for (int64_t e = esp_timer_get_time() + wait * 1000; esp_timer_get_time() < e; vTaskDelay(20))
+        for (int64_t e = esp_timer_get_time() + wait * 1000; esp_timer_get_time() < e; sim_sleep(20))
         {
             if (until && esp_timer_get_time() > until)
             {
@@ -684,12 +702,14 @@ static bool one_failure(int n)
     place(i);
     for (int t = 0; t < 12000 && oom_nth > 0; t += 50)
     {
-        vTaskDelay(50);
+        sim_sleep(50);
     }
-    vTaskDelay(3000);
+    sim_sleep(3000);
     return atomic_exchange(&oom_nth, 0) <= 0;
 }
 
+static bool watch_heap;
+static bool tmp_may_stay; /* the previous version is played while the new one is not complete */
 static void after_the_storm(void)
 {
     char path[64], tmp[64];
@@ -711,14 +731,14 @@ static void after_the_storm(void)
 
     faults_off();
     NOTE("calm");
-    vTaskDelay(500);
+    sim_sleep(500);
     WAIT(cloud_is_ready(), 180000, "cloud ready again");
     int i = sim_rnd(FIGURES);
     pb_set_last(0, 0, 0);
     memset(&heard, 0, sizeof(heard));
     placed = UID(i);
     pb_play_content(UID(i));
-    vTaskDelay(200);
+    sim_sleep(200);
     pb_play_content_token(UID(i), token);
     /* the whole figure, also when it is downloaded first */
     WAIT(heard.id && heard.id != SOUND_ID && pb_is_playing(), 60000, "figure plays");
@@ -729,17 +749,18 @@ static void after_the_storm(void)
     }
     WAIT(!pb_is_busy(), 60000, "end of the figure");
     char *name = pb_build_filename(UID(i));
-    snprintf(path, sizeof(path), "%s%s", sd_root, name);
-    snprintf(tmp, sizeof(tmp), "%s%s.tmp", sd_root, name);
+    snprintf(path, sizeof(path), "%s", name);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", name);
     sim_free(name);
     struct stat st;
     /* an SD error can look like a missing file, the new download is given up
        then and leaves its .tmp */
-    if (stat(path, &st) != 0 || (stat(tmp, &st) == 0 && !sd_faults))
+    bool there = sim_stat(path, &st) == 0, tmp_there = sim_stat(tmp, &st) == 0;
+    if (!there || (tmp_there && !sd_faults && !tmp_may_stay))
     {
-        BUG("after playing: file %s, .tmp %s", stat(path, &st) ? "missing" : "there", stat(tmp, &st) ? "gone" : "there");
+        BUG("after playing: file %s, .tmp %s", there ? "there" : "missing", tmp_there ? "there" : "gone");
     }
-    stat(path, &st);
+    sim_stat(path, &st);
     if (heard.jumps || heard.bytes != st.st_size - 4096)
     {
         BUG("heard %ld of %ld bytes with %d jumps", heard.bytes, (long)st.st_size - 4096, heard.jumps);
@@ -755,14 +776,38 @@ static void after_the_storm(void)
     int64_t t = esp_timer_get_time();
     while (heap_live() > 0 && esp_timer_get_time() - t < 8000000)
     {
-        vTaskDelay(50);
+        sim_sleep(50);
     }
-    if (round_no)
+    if (watch_heap)
     {
         heap_check("after the storm");
     }
 }
 
+/* the card as it comes: with the box's own sounds */
+static void new_card(void)
+{
+    sd_new();
+    sim_mkdir("/sdcard/CONTENT");
+    sim_mkdir("/sdcard/CONTENT/00000000");
+    content_t sound = make_content(SOUND_ID, 2);
+    FILE *f = sim_fopen("/sdcard/CONTENT/00000000/0000000F", "wb");
+    if (!f || sim_fwrite(sound.data, 1, sound.len, f) != sound.len || sim_fclose(f) != 0)
+    {
+        BUG("sound file");
+    }
+}
+static void switch_on(void)
+{
+    faults_off();
+    cloud_init();
+    pb_init();
+    esp_timer_handle_t w;
+    esp_timer_create(&(esp_timer_create_args_t){.callback = check_watch}, &w);
+    esp_timer_start_periodic(w, 500000);
+}
+
+#ifndef SIM_STORY
 int main(int argc, char **argv)
 {
     seed = argc > 1 ? (unsigned)atoi(argv[1]) : 1;
@@ -770,37 +815,17 @@ int main(int argc, char **argv)
     faults = argc > 3 ? argv[3] : "wsm";
     verbose = argc > 4;
     setvbuf(stdout, NULL, _IOLBF, 0);
-    snprintf(sd_root, sizeof(sd_root), "/dev/shm/tb_sim_XXXXXX");
-    if (!mkdtemp(sd_root))
-    {
-        perror(sd_root);
-        return 1;
-    }
-    sim_mkdir("/sdcard");
-    sim_mkdir("/sdcard/CONTENT");
-    sim_mkdir("/sdcard/CONTENT/00000000");
-    char path[128];
-    snprintf(path, sizeof(path), "%s/sdcard/CONTENT/00000000/0000000F", sd_root);
-    content_t sound = make_content(SOUND_ID, 2, 0);
-    FILE *f = fopen(path, "wb");
-    if (!f || fwrite(sound.data, 1, sound.len, f) != sound.len || fclose(f) != 0)
-    {
-        BUG("sound file");
-    }
+    new_card();
     for (int i = 0; i < FIGURES; i++)
     {
         new_content(i, 0x1000 + i);
     }
-    faults_off();
-    cloud_init();
-    pb_init();
-    esp_timer_handle_t w;
-    esp_timer_create(&(esp_timer_create_args_t){.callback = check_watch}, &w);
-    esp_timer_start_periodic(w, 500000);
+    switch_on();
 
     /* what is allocated once and kept is there after the first figure */
     after_the_storm();
     heap_mark();
+    watch_heap = true;
     for (round_no = 1; round_no <= (unsigned)rounds; round_no++)
     {
         if (has(faults, 'n'))
@@ -824,7 +849,8 @@ int main(int argc, char **argv)
         }
     }
     puts("");
-    snprintf(path, sizeof(path), "rm -r '%s'", sd_root);
-    int r = system(path);
-    _exit(r != 0);
+    fflush(stdout);
+    sd_remove();
+    _exit(0);
 }
+#endif

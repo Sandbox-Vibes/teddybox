@@ -1,6 +1,6 @@
 #pragma once
-/* FreeRTOS on pthreads for box_sim: every task is a thread, 1 tick = 1 ms of
-   the box's time, which runs SIM_SPEED times faster than the real one */
+/* FreeRTOS on pthreads for box_sim: every task is a thread. 1 tick = 5 ms of
+   the box's time as on the box (CONFIG_FREERTOS_HZ=200); it runs SIM_SPEED times faster than the real one */
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -14,9 +14,10 @@ typedef unsigned UBaseType_t;
 #define pdTRUE 1
 #define pdFALSE 0
 #define pdPASS 1
-#define portTICK_PERIOD_MS 1
-#define portTICK_RATE_MS 1
-#define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
+#define portTICK_PERIOD_MS 5
+#define portTICK_RATE_MS 5
+/* 32 bits, overflows from 6 hours on, as the real one */
+#define pdMS_TO_TICKS(ms) ((TickType_t)((TickType_t)(ms) * (TickType_t)200 / (TickType_t)1000))
 #define portMAX_DELAY 0xffffffffu
 #define configMAX_PRIORITIES 25
 #define tskNO_AFFINITY 0x7fffffff

@@ -7,7 +7,9 @@
 #include "esp_timer.h"
 #include "playback.h"
 
-int64_t esp_timer_get_time(void)
+_Atomic int64_t sim_skipped_us; /* time that nobody had to wait for (days.c) */
+/* without the skipped time */
+static int64_t lived_us(void)
 {
     static int64_t t0;
     struct timespec ts;
@@ -17,8 +19,10 @@ int64_t esp_timer_get_time(void)
     __atomic_compare_exchange_n(&t0, &zero, us, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
     return (us - __atomic_load_n(&t0, __ATOMIC_SEQ_CST)) * SIM_SPEED + 1000000;
 }
-TickType_t xTaskGetTickCount(void) { return (TickType_t)(esp_timer_get_time() / 1000); }
-void vTaskDelay(TickType_t t) { usleep(t ? t * 1000 / SIM_SPEED : 1); }
+int64_t esp_timer_get_time(void) { return lived_us() + sim_skipped_us; }
+TickType_t xTaskGetTickCount(void) { return (TickType_t)(esp_timer_get_time() / 5000); }
+void vTaskDelay(TickType_t t) { sim_sleep(t * 5LL); }
+void sim_sleep(long long ms) { usleep(ms ? ms * 1000 / SIM_SPEED : 1); }
 
 /* --- queues */
 QueueHandle_t playback_requests;
@@ -68,7 +72,7 @@ static struct timespec *deadline(TickType_t ticks, struct timespec *ts)
         return NULL;
     }
     clock_gettime(CLOCK_MONOTONIC, ts);
-    long long ns = ts->tv_nsec + ticks * 1000000LL / SIM_SPEED;
+    long long ns = ts->tv_nsec + ticks * 5000000LL / SIM_SPEED;
     ts->tv_sec += ns / 1000000000LL;
     ts->tv_nsec = ns % 1000000000LL;
     return ts;
@@ -189,11 +193,11 @@ struct sim_timer { esp_timer_create_args_t a; uint64_t us; };
 static void *timer_run(void *p)
 {
     struct sim_timer *t = p;
-    int64_t next = esp_timer_get_time();
+    int64_t next = lived_us();
     while (true)
     {
         next += t->us;
-        int64_t now = esp_timer_get_time();
+        int64_t now = lived_us();
         if (next > now)
         {
             usleep((next - now) / SIM_SPEED + 1);

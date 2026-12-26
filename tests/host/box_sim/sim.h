@@ -1,6 +1,7 @@
 #pragma once
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 /* something the box must never do: prints the last log lines and the stack */
 #define BUG(...) sim_bug(__FILE__, __LINE__, __VA_ARGS__)
@@ -13,7 +14,12 @@ extern atomic_int oom_permille;      /* of the allocations fail */
 extern atomic_int oom_over;          /* allocations of this size and more fail */
 extern atomic_int oom_nth;           /* only the n-th allocation from now on fails */
 extern atomic_int sd_faults, oom_faults;
-extern char sd_root[64];
+bool sim_oom(size_t size);
+extern _Atomic int64_t sim_skipped_us;
+void sim_sleep(long long ms);
+/* sd.c: a directory of the PC as the card; ../power_sim/fat.c: FatFs */
+void sd_new(void);
+void sd_remove(void);
 void heap_mark(void);
 void heap_check(const char *when);
 int heap_live(void);

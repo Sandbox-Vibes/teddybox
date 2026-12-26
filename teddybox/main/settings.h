@@ -138,5 +138,7 @@ const settings_t *settings_get(void);
 settings_t *settings_get_mutable(void);
 /* writes all INI keys to path (SETTINGS_INI_PATH on the box), returns 0 on success */
 int settings_save_ini(const char *path);
+/* after a start: power failed while the INI file was saved */
+bool settings_recover_ini(void);
 /* true if SETTINGS_INI_PATH exists */
 int settings_ini_exists(void);

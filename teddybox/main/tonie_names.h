@@ -31,6 +31,8 @@ const char *tonie_names_find(const tonie_name_t *a, int n, uint64_t uid);
 bool tonie_names_set(const char *path, uint64_t uid, const char *name);
 /* cuts name to at most max-1 bytes at a UTF-8 boundary, control characters to spaces */
 void tonie_names_clean(char *name, size_t max);
+/* after a start: power failed while a name was saved */
+bool tonie_names_recover(void);
 /* own name, else teddyCloud's; false if neither */
 bool tonie_name_lookup(uint64_t uid, char *out, size_t len);
 /* bumped on every change (to refresh what shows the current name) */

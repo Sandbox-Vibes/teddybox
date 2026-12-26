@@ -1,4 +1,4 @@
-/* The SD card and the heap of box_sim. The card behaves like FatFs without
+/* The SD card of box_sim. It behaves like FatFs without
    file locks: 5 open files, a failed access breaks the handle until it is
    opened again, a second handle sees the size of the last sync, a seek past
    the end makes a written file longer. Removing, renaming or truncating a
@@ -9,113 +9,7 @@
 #include <pthread.h>
 #include "freertos/FreeRTOS.h"
 
-atomic_int sd_fault_permille, oom_nth, oom_permille, oom_over, sd_faults, oom_faults;
-char sd_root[64];
-
-/* --- heap */
-typedef struct { uint32_t magic, site; size_t size; } head_t;
-#define MAGIC 0x7EDD1E5u
-#define SITES 200
-static struct { const char *file; int line, live, mark; } site[SITES];
-static int n_sites;
-static pthread_mutex_t heap_mux = PTHREAD_MUTEX_INITIALIZER;
-
-static bool oom(size_t size)
-{
-    int over = oom_over, p = oom_permille;
-    if ((oom_nth > 0 && atomic_fetch_sub(&oom_nth, 1) == 1) || (over && size >= (size_t)over) || (p && sim_rnd(1000) < (unsigned)p))
-    {
-        oom_faults++;
-        return true;
-    }
-    return false;
-}
-
-void *sim_alloc(size_t size, const char *file, int line)
-{
-    if (oom(size))
-    {
-        return NULL;
-    }
-    head_t *h = malloc(sizeof(*h) + size);
-    memset(h + 1, 0xA5, size);
-    pthread_mutex_lock(&heap_mux);
-    int i = 0;
-    while (i < n_sites && (site[i].line != line || strcmp(site[i].file, file)))
-    {
-        i++;
-    }
-    if (i == n_sites)
-    {
-        if (++n_sites > SITES)
-        {
-            BUG("too many allocation sites");
-        }
-        site[i].file = file;
-        site[i].line = line;
-    }
-    site[i].live++;
-    pthread_mutex_unlock(&heap_mux);
-    *h = (head_t){MAGIC, i, size};
-    return h + 1;
-}
-void *sim_calloc(size_t size, const char *file, int line)
-{
-    void *p = sim_alloc(size, file, line);
-    return p ? memset(p, 0, size) : NULL;
-}
-void sim_free(void *p)
-{
-    if (!p)
-    {
-        return;
-    }
-    head_t *h = (head_t *)p - 1;
-    if (h->magic != MAGIC)
-    {
-        BUG("free() of something else");
-    }
-    h->magic = 0;
-    pthread_mutex_lock(&heap_mux);
-    site[h->site].live--;
-    pthread_mutex_unlock(&heap_mux);
-    free(h);
-}
-char *sim_strdup(const char *s, const char *file, int line)
-{
-    char *p = sim_alloc(strlen(s) + 1, file, line);
-    return p ? strcpy(p, s) : NULL;
-}
-void heap_mark(void)
-{
-    pthread_mutex_lock(&heap_mux);
-    for (int i = 0; i < n_sites; i++)
-    {
-        site[i].mark = site[i].live;
-    }
-    pthread_mutex_unlock(&heap_mux);
-}
-int heap_live(void)
-{
-    int n = 0;
-    pthread_mutex_lock(&heap_mux);
-    for (int i = 0; i < n_sites; i++)
-    {
-        n += site[i].live > site[i].mark ? site[i].live - site[i].mark : 0;
-    }
-    pthread_mutex_unlock(&heap_mux);
-    return n;
-}
-void heap_check(const char *when)
-{
-    for (int i = 0; i < n_sites; i++)
-    {
-        if (site[i].live > site[i].mark)
-        {
-            BUG("%s: %d block(s) more than before from %s:%d", when, site[i].live - site[i].mark, site[i].file, site[i].line);
-        }
-    }
-}
+static char sd_root[64];
 
 /* --- card */
 #define MAX_OPEN 5
@@ -225,7 +119,7 @@ FILE *sim_fopen(const char *path, const char *mode)
     {
         BUG("fopen(NULL)");
     }
-    if (fault() || oom(600))
+    if (fault() || sim_oom(600))
     {
         return NULL;
     }
@@ -443,4 +337,28 @@ int sim_mkdir(const char *path)
 {
     char b[200];
     return mkdir(real(path, b), 0700);
+}
+DIR *sim_opendir(const char *path)
+{
+    char b[200];
+    return fault() ? NULL : opendir(real(path, b));
+}
+
+void sd_new(void)
+{
+    snprintf(sd_root, sizeof(sd_root), "/dev/shm/tb_sim_XXXXXX");
+    if (!mkdtemp(sd_root))
+    {
+        BUG("%s", sd_root);
+    }
+    sim_mkdir("/sdcard");
+}
+void sd_remove(void)
+{
+    char b[100];
+    snprintf(b, sizeof(b), "rm -r '%s'", sd_root);
+    if (system(b) != 0)
+    {
+        BUG("%s", b);
+    }
 }

@@ -26,6 +26,11 @@ tests/host/hw_sim/test_i2c
 tests/host/hw_sim/test_sdcard
 tests/host/box_sim/sim
 tests/host/box_sim/build/
+tests/host/box_sim/days
+tests/host/box_sim/build_days/
+tests/host/power_sim/box
+tests/host/power_sim/test_replace
+tests/host/power_sim/build/
 tests/host/nfc_sim/sim
 tests/host/nfc_sim/sim2
 tests/host/accel_sim/sim
@@ -35,6 +40,8 @@ tests/host/test_battery_pct
 tests/host/fuzz/fuzz_*
 !tests/host/fuzz/fuzz_*.c
 tests/host/fuzz/taf_read_copy.c
+tests/host/fuzz/portal_copy.c
+tests/host/fuzz/build_portal/
 tests/host/fuzz/crash-*
 tests/host/fuzz/leak-*
 tests/host/fuzz/timeout-*

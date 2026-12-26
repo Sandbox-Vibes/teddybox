@@ -159,8 +159,9 @@ void maint_schedule_next(void)
         return;
     }
     /* some minutes later than the full hour, not every box at once */
-    /* at least an hour after the last run: not twice in one night, but a new
-       hour set on the same day still works */
+    /* at least two hours after the last run: not twice in one night, also
+       when 2 to 3 h comes twice (end of summer time), but a new hour set on
+       the same day still works */
     rtc.next = maint_next_time(now, hour, esp_random() % 30, rtc.last, MAINT_MIN_GAP_S);
     rtc.plan_hour = hour;
     struct tm tm;

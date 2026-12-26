@@ -675,6 +675,23 @@ static esp_err_t save_handler(httpd_req_t *req)
         cJSON_Delete(o);
         return send_result(req, false, L("No WiFi given", "Kein WLAN angegeben"));
     }
+    /* cut to the size of its field, a password would just not work */
+    const struct { const char *key; size_t size; } fields[] = {
+        {"wifi_ssid", sizeof(ssid)}, {"wifi_pass", sizeof(wpass)}, {"cloud_host", sizeof(s->cloud_host)},
+        {"mqtt_host", sizeof(s->mqtt_host)}, {"mqtt_user", sizeof(s->mqtt_user)}, {"mqtt_pass", sizeof(s->mqtt_pass)},
+        {"mqtt_topic", sizeof(s->mqtt_topic)}, {"ha_discovery_prefix", sizeof(s->ha_discovery_prefix)}, {"timezone", sizeof(s->timezone)}};
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+    {
+        const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, fields[i].key));
+        if (t && strlen(t) >= fields[i].size)
+        {
+            cJSON_Delete(o);
+            char msg[80];
+            snprintf(msg, sizeof(msg), L("Too long (at most %u characters): %s", "Zu lang (höchstens %u Zeichen): %s"),
+                     (unsigned)fields[i].size - 1, fields[i].key);
+            return send_result(req, false, msg);
+        }
+    }
     /* validate everything before anything is stored */
     char chost[sizeof(s->cloud_host)] = "", mhost[sizeof(s->mqtt_host)] = "";
     get_str(o, "cloud_host", chost, sizeof(chost));
@@ -748,7 +765,7 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         s->volume_max_hdp = v;
     }
-    if (get_int(o, "volume_min_db", -64, -20, &v))
+    if (get_int(o, "volume_min_db", -64, -20, &v) && (v == -64 || v >= -40))
     {
         s->volume_min_db = v;
     }
@@ -1158,6 +1175,11 @@ static void dns_task(void *arg)
         struct sockaddr_in from;
         socklen_t from_len = sizeof(from);
         int len = recvfrom(sock, buf, sizeof(buf) - 16, 0, (struct sockaddr *)&from, &from_len);
+        if (len < 0)
+        {
+            vTaskDelay(pdMS_TO_TICKS(100)); /* an error comes back at once, again and again */
+            continue;
+        }
         if (len < 12 || (buf[2] & 0x80) || buf[4] != 0 || buf[5] != 1)
         {
             continue; /* not a query with exactly one question */
@@ -1247,6 +1269,11 @@ static void mdns_task(void *arg)
         struct sockaddr_in from;
         socklen_t from_len = sizeof(from);
         int len = recvfrom(sock, in, sizeof(in), 0, (struct sockaddr *)&from, &from_len);
+        if (len < 0)
+        {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
         bool legacy = ntohs(from.sin_port) != MDNS_PORT;
         int n = mdns_min_answer(in, len, mdns_host, ip, legacy, out, sizeof(out));
         mdns_send(sock, legacy ? &from : &group, out, n);

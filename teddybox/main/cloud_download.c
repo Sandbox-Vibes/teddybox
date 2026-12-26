@@ -198,7 +198,8 @@ static esp_err_t cloud_content_flush(cloud_content_req_t *req)
     }
     int64_t t0 = esp_timer_get_time();
     uint32_t end = req->received + req->wbuf_len;
-    bool sync = end - req->synced >= CLOUD_SYNC_BYTES || end >= req->content_length;
+    /* the first block at once: a resume reads the header from it */
+    bool sync = !req->synced || end - req->synced >= CLOUD_SYNC_BYTES || end >= req->content_length;
     bool ok = false;
     for (int attempt = 0; attempt < SD_RETRIES && !ok; attempt++)
     {

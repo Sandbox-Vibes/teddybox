@@ -43,6 +43,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	$(MAKE) -C dac_sim
 	$(MAKE) -C hw_sim
 	$(MAKE) -C box_sim ROUNDS=8
+	$(MAKE) -C power_sim CUTS=10
 	./test_settings
 	./test_freshness
 	./test_mqtt_ha_payload
@@ -54,7 +55,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 test_mdns_min: test_mdns_min.c $(MAIN)/mdns_min.c
 	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
-test_tonie_names: test_tonie_names.c $(MAIN)/tonie_names.c
+test_tonie_names: test_tonie_names.c $(MAIN)/tonie_names.c $(MAIN)/safe_file.c
 	$(CC) $(XFLAGS) $(CFLAGS) -DTONIE_NAMES_DIR=\"/tmp/tb_names_test\" $^ -o $@
 
 test_ear_gestures: test_ear_gestures.c $(MAIN)/ear_gestures.c
@@ -117,7 +118,7 @@ test_mqtt_ha_payload: test_mqtt_ha_payload.c $(MAIN)/mqtt_ha_payload.c $(MAIN)/d
 test_freshness: test_freshness.c $(MAIN)/freshness.c
 	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto $^ stub/freshness_stubs.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c $(MAIN)/proto/proto/toniebox.pb.freshness-check.fc-request.pb-c.c -o $@
 
-test_settings: test_settings.c $(MAIN)/settings.c $(DAC)/speaker_eq.c
+test_settings: test_settings.c $(MAIN)/settings.c $(MAIN)/safe_file.c $(DAC)/speaker_eq.c
 	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(DAC) -DSETTINGS_INI_PATH='"/tmp/teddybox_test.ini"' $^ -lm -o $@
 
 # certificate backup ZIP, checked with python's zipfile
@@ -143,6 +144,11 @@ test_speaker_eq: test_speaker_eq.c $(DAC)/speaker_eq.c
 # all host tests again with AddressSanitizer and UndefinedBehaviorSanitizer:
 # any out of bounds access, use after free, leak, overflow or misaligned access
 # stops the test with a report
+# weeks of the box in minutes, see box_sim/days.c
+test-days:
+	$(MAKE) -C box_sim days
+	cd box_sim && ./days $(or $(SEED),1) $(or $(DAYS),7)
+
 test-asan:
 	$(MAKE) clean
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 $(MAKE) test XFLAGS="$(SANFLAGS)"
@@ -155,4 +161,5 @@ clean:
 	$(MAKE) -C dac_sim clean
 	$(MAKE) -C hw_sim clean
 	$(MAKE) -C box_sim clean
+	$(MAKE) -C power_sim clean
 	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan

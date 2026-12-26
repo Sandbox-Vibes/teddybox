@@ -3,6 +3,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "tonie_names.h"
+#include "safe_file.h"
 
 static volatile uint32_t version;
 
@@ -146,14 +147,19 @@ bool tonie_names_set(const char *path, uint64_t uid, const char *name)
     free(a);
     if (ok)
     {
-        unlink(path);
-        ok = rename(tmp, path) == 0;
+        ok = safe_file_replace(tmp, path);
     }
     if (ok)
     {
         version++;
     }
     return ok;
+}
+
+bool tonie_names_recover(void)
+{
+    bool own = safe_file_recover(TONIE_NAMES_DIR "/tb_alias.new", TONIE_ALIAS_FILE);
+    return safe_file_recover(TONIE_NAMES_DIR "/tb_names.new", TONIE_TCNAME_FILE) || own;
 }
 
 bool tonie_name_lookup(uint64_t uid, char *out, size_t len)

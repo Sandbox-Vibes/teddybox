@@ -1311,7 +1311,9 @@ The fuzzers (`tests/host/fuzz/`) cover the parsers that read data from
 outside: mDNS, HTTP responses, Home Assistant commands, the freshness check,
 Ogg pages, the figure names file and `teddybox.ini`, as well as the decoder
 (`celt`) and the reading of a figure's file while it plays, with chapters,
-a running download and SD card errors (`taf_read`). Each runs
+a running download and SD card errors (`taf_read`). With ESP-IDF at hand
+also the whole API of the setup page (`portal`) and what teddyCloud's web
+interface answers (`tc_json`). Each runs
 `FUZZ_SECONDS` (default 60) from a small seed corpus (`corpus/<name>`, made
 up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 `crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails
@@ -1325,6 +1327,20 @@ with the right data, without a lost block of memory or a file renamed while
 it is open. `./sim <seed> <rounds> [w|s|m|n]` runs more of it, a failure
 prints the last log lines and can be repeated with its seed (nearly: the
 threads are real).
+
+`make test-days` (`SEED=`, `DAYS=`; not part of `make test`, a day takes 10 to
+60 seconds) lets that box live for weeks: used by day, asleep or awake on the
+charger, the nightly update, new episodes at teddyCloud, hours without WiFi.
+It checks that new versions are noticed in time, that the update runs once a
+night at its hour (also when the clocks change) and that nothing gets lost.
+`./days <seed> <days> <uptime>` starts after that many days of uptime, for the
+counters that turn over after 25 to 248 days.
+
+`tests/host/power_sim` takes the power away after any sector written, on
+ESP-IDF's own FatFs (needs `IDF_PATH` or `./setup_libs.sh`, else skipped):
+at every point of saving the settings and the figure names, and at random
+points of downloads and playback (`./box <seed> <cuts>`). Afterwards the
+card must be sound, and the old or the new state there completely.
 
 QEMU tests (decoder, downloads, read-ahead, hash check, setup and figures
 pages, nightly update, a playback start after a failed pipeline start, ...):

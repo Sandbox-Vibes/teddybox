@@ -56,6 +56,8 @@
 #include "sleep_timer.h"
 #include "mqtt_ha.h"
 #include "tc_remote.h"
+#include "ofw_patch.h"
+#include "tonie_names.h"
 #include "setup_portal.h"
 
 #include "config.h"
@@ -700,6 +702,12 @@ void app_main(void)
     }
 
     /* first boot: no settings file yet */
+    bool ini = settings_recover_ini(), names = tonie_names_recover(), ca = ofw_patch_recover();
+    if (ini || names || ca)
+    {
+        ESP_LOGW(TAG, "Finished what was being saved when the power failed:%s%s%s", ini ? " settings" : "",
+                 names ? " names" : "", ca ? " CA in flash" : "");
+    }
     bool setup_mode = setup_requested || !settings_ini_exists();
     settings_load_ini();
     sdlog_start();

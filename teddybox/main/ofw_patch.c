@@ -19,6 +19,7 @@
  * first.
  */
 #include "ofw_patch.h"
+#include "safe_file.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -362,8 +363,12 @@ static bool flash_ca_write(const uint8_t *d, size_t len)
         unlink(FLASH_CA_NEW);
         return false;
     }
-    unlink(FLASH_CA);
-    return rename(FLASH_CA_NEW, FLASH_CA) == 0;
+    return safe_file_replace(FLASH_CA_NEW, FLASH_CA);
+}
+
+bool ofw_patch_recover(void)
+{
+    return safe_file_recover(FLASH_CA_NEW, FLASH_CA);
 }
 
 esp_err_t ofw_patch_status(ofw_patch_status_t *st)
