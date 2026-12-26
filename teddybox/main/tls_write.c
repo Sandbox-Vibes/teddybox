@@ -8,14 +8,26 @@
 
 static const char *TAG = "TLS";
 
-void tls_send_timeout(esp_tls_t *tls)
+static bool set_timeout(esp_tls_t *tls, int option, int ms)
 {
     int fd = -1;
-    struct timeval tv = {.tv_sec = TLS_SEND_TIMEOUT_MS / 1000, .tv_usec = (TLS_SEND_TIMEOUT_MS % 1000) * 1000};
-    if (esp_tls_get_conn_sockfd(tls, &fd) != ESP_OK || fd < 0 ||
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0)
+    struct timeval tv = {.tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000};
+    return esp_tls_get_conn_sockfd(tls, &fd) == ESP_OK && fd >= 0 && setsockopt(fd, SOL_SOCKET, option, &tv, sizeof(tv)) == 0;
+}
+
+void tls_send_timeout(esp_tls_t *tls)
+{
+    if (!set_timeout(tls, SO_SNDTIMEO, TLS_SEND_TIMEOUT_MS))
     {
         ESP_LOGW(TAG, "Send timeout not set");
+    }
+}
+
+void tls_receive_timeout(esp_tls_t *tls, int ms)
+{
+    if (!set_timeout(tls, SO_RCVTIMEO, ms))
+    {
+        ESP_LOGW(TAG, "Receive timeout not set");
     }
 }
 

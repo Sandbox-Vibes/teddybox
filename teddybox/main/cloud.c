@@ -130,8 +130,13 @@ esp_tls_t *cloud_connect_teddycloud(void)
     return tls;
 }
 
-/* the socket timeout is 10 s: 6 idle reads = 1 minute without any data */
-#define CLOUD_READ_IDLE_MAX 6
+/* while nothing comes, the request looks this often whether it is still
+   wanted: with the 10 s of the handshake, a figure taken off while the WiFi
+   was gone left the box busy with its download for up to a minute, and no
+   other figure played */
+#define CLOUD_READ_TIMEOUT_MS 1000
+/* 1 minute without any data */
+#define CLOUD_READ_IDLE_MAX 60
 int cloud_taskwatch = -1;
 
 /* a TLS request of the cloud task is running (see cloud_tls_busy) */
@@ -253,6 +258,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
 
     ESP_LOGI(TAG, "Connection to '%s' established...", req->host);
     tls_send_timeout(tls);
+    tls_receive_timeout(tls, CLOUD_READ_TIMEOUT_MS);
 
     if (!tls_write_all(tls, request, strlen(request)) ||
         (req->body && !tls_write_all(tls, req->body, req->body_len)))
@@ -263,6 +269,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
 
     bool connected = true;
     int idle = 0;
+    const int idle_max = req->idle_s ? req->idle_s * 1000 / CLOUD_READ_TIMEOUT_MS : CLOUD_READ_IDLE_MAX;
 
     ret = ESP_OK;
 
@@ -274,9 +281,11 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
         {
             /* the socket timeout (timeout_ms) passed without data; a server
                that stays silent must not keep the cloud task forever */
-            if (++idle >= CLOUD_READ_IDLE_MAX)
+            bool abort = req->abort && __atomic_load_n(req->abort, __ATOMIC_RELAXED);
+            if (++idle >= idle_max || abort)
             {
-                ESP_LOGE(TAG, "No data for %d s, giving up the connection", idle * 10);
+                ESP_LOGE(TAG, "No data for %d s, %s", idle * CLOUD_READ_TIMEOUT_MS / 1000,
+                         abort ? "not wanted any more" : "giving up the connection");
                 if (req->connection_closed_cbr)
                 {
                     req->connection_closed_cbr(req->connection_closed_ctx);
@@ -285,7 +294,10 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
                 connected = false;
                 continue;
             }
-            ESP_LOGI(TAG, "TLS socket idle");
+            if (idle % 10 == 0)
+            {
+                ESP_LOGI(TAG, "TLS socket idle");
+            }
             continue;
         }
         idle = 0;
@@ -403,6 +415,7 @@ esp_err_t cloud_set_time(void)
         .host = CLOUD_HOST,
         .port = CLOUD_PORT,
         .path = "/v1/time",
+        .idle_s = 10,
         .data_received_cbr = &http_parser_received_cbr,
         .data_received_ctx = &http_parser_handler_ctx};
 
@@ -689,8 +702,10 @@ static void cloud_task(void *ctx)
 
         if (connection_failed)
         {
-            /* check reachability again before the next request */
+            /* check reachability again before the next request; a figure
+               placed meanwhile waits for that instead of failing at once */
             cloud_available = false;
+            cloud_ready = false;
         }
     }
     vTaskDelete(NULL);

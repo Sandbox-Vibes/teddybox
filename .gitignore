@@ -24,6 +24,8 @@ __pycache__/
 tests/host/dac_sim/test_dac
 tests/host/hw_sim/test_i2c
 tests/host/hw_sim/test_sdcard
+tests/host/box_sim/sim
+tests/host/box_sim/build/
 tests/host/nfc_sim/sim
 tests/host/nfc_sim/sim2
 tests/host/accel_sim/sim

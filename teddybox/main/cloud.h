@@ -18,6 +18,11 @@ typedef struct
     /* optional request body, turns the request into a POST */
     const uint8_t *body;
     size_t body_len;
+    /* optional: the request ends within a second once this is true, also
+       while the server sends nothing */
+    const bool *abort;
+    /* seconds without any data until the request is given up, 0: 60 */
+    int idle_s;
     esp_err_t (*data_received_cbr)(void *ctx, uint8_t *data, size_t length);
     void *data_received_ctx;
     esp_err_t (*connection_closed_cbr)(void *ctx);

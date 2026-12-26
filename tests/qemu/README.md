@@ -10,7 +10,7 @@ media), builds it, patches out the ADC calibration QEMU does not have
 | script | test | needs |
 |---|---|---|
 | `mkqcodec.sh` | the decoder `celt_stream.c`: PCM bit exact against the same libopus on the PC (`celt_host_reference.c`), data in odd pieces, a jump into the middle (`run` builds and runs) | |
-| `mkqstream.sh` | teddyCloud streams: detection, no `Range` for a left-over stream, no resume, `.tmp` deleted, transfer end recorded; a complete file with an odd length is kept as a figure | `fake_stream_server.py 4444 <server cert> <server key>` running (the local teddyCloud's server certificate, so the box trusts it) |
+| `mkqstream.sh` | teddyCloud streams: detection, no `Range` for a left-over stream, no resume, `.tmp` deleted, transfer end recorded; a complete file with an odd length is kept as a figure; a server that pauses for 5 s (nothing lost) and one that goes silent (figure taken off: ends at once) | `fake_stream_server.py 4444 <server cert> <server key>` running (the local teddyCloud's server certificate, so the box trusts it) |
 | `mkqresume.sh` | automatic resume after lost connections, abort while waiting | as `mkqdl.sh`, plus `cut_proxy.py 4443 127.0.0.1 443 50000` running (cuts every connection after 50 KB) |
 | `mkqdl.sh` | downloads: abort, resume, `.tmp` handling, migration | a local teddyCloud with cloud access off, client certificate in the assets FAT under `CERT/` |
 | `mkqofw.sh` | teddyCloud patch of the original firmware: names, checksum, SHA-256, CA; undo byte for byte, also after an interrupted run (`run` builds and runs) | the original firmware in a slot of the base image, CA and client certificate under `CERT/` |

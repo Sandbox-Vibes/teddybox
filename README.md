@@ -1317,6 +1317,15 @@ up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 `crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails
 the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
 
+`tests/host/box_sim` runs the playback and the whole cloud code together,
+50 times faster than on the box: figures are placed, swapped and taken off
+while the WiFi drops, teddyCloud answers strangely, the SD card fails and
+the memory runs out. After every such storm a figure has to play completely
+with the right data, without a lost block of memory or a file renamed while
+it is open. `./sim <seed> <rounds> [w|s|m|n]` runs more of it, a failure
+prints the last log lines and can be repeated with its seed (nearly: the
+threads are real).
+
 QEMU tests (decoder, downloads, read-ahead, hash check, setup and figures
 pages, nightly update, a playback start after a failed pipeline start, ...):
 see `tests/qemu/README.md`. The TAF encoder of

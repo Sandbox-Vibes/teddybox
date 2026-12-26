@@ -3,9 +3,11 @@
 teddyCloud stream (Content-Length 251658239, no multiple of 4096, TAF header
 announcing that length), sends 50000 bytes and closes the connection.
 UID E004035011223344 gets a complete TAF with a short last page instead.
+UID E004035011223345 gets the same with a pause of 5 s in the middle,
+UID E004035011223346 half of it, then nothing for 90 s.
 /v1/time answers the time. A request with a Range header gets 416, the test fails then.
 Usage: fake_stream_server.py <port> <server cert.pem> <server key.pem>"""
-import socket, ssl, sys, threading
+import socket, ssl, sys, threading, time
 
 STREAM_LEN = 1024 * 1024 * 40 * 6 - 1  # teddyCloud encode.stream_max_size default
 SEND = 50000
@@ -44,22 +46,27 @@ def handle(conn):
         has_range = any(h.lower().startswith('range:') for h in head.split('\r\n')[1:])
         print(f'{line} range={has_range}', flush=True)
         if ' /v1/time ' in line:
-            import time
             now = b'%d' % int(time.time())
             conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' % (len(now), now))
             return
         if has_range:
             conn.sendall(b'HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
             return
-        if '/44332211' in line:
+        if any(u in line for u in ('/44332211', '/45332211', '/46332211')):
             # a complete TAF whose last page is short: length no multiple of 4096
             import hashlib
             audio = bytes((i * 13) & 0xff for i in range(SHORT_AUDIO))
             body = taf_header(SHORT_AUDIO, sha=hashlib.sha1(audio).digest()) + audio
             conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n'
                          b'Content-Length: %d\r\nConnection: close\r\n\r\n' % len(body))
-            for i in range(0, len(body), 2048):
-                conn.sendall(body[i:i + 2048])
+            half = len(body) // 2
+            conn.sendall(body[:half])
+            if '/45332211' in line:
+                time.sleep(5)
+            elif '/46332211' in line:
+                time.sleep(90)
+                return
+            conn.sendall(body[half:])
             return
         conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n'
                      b'Content-Length: %d\r\nConnection: close\r\n\r\n' % STREAM_LEN)

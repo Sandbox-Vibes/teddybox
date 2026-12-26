@@ -1,5 +1,6 @@
 
 
+#include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -574,6 +575,31 @@ uint32_t pb_file_audio_id(const char *path)
     return id;
 }
 
+/* One failed access to the SD card at the start must not keep the figure
+   silent: later reads are tried again as well (pb_read_block). With an own
+   handle, also for a running download, and not for long: the header may just
+   be damaged. */
+#define PB_OPEN_TRIES 3
+static void pb_open_again(pb_toniefile_t *info)
+{
+    for (int attempt = 1; attempt < PB_OPEN_TRIES && !info->taf; attempt++)
+    {
+        ESP_LOGW(TAG, "Opening '%s' again (attempt %d)", info->filename, attempt + 1);
+        if (info->fd)
+        {
+            fclose(info->fd);
+        }
+        vTaskDelay(pdMS_TO_TICKS(sd_retry_delay_ms(attempt)));
+        info->fd = fopen(info->filename, "rb");
+        info->taf = info->fd ? pb_toniefile_get_header(info->fd) : NULL;
+    }
+    if (!info->taf && info->fd)
+    {
+        fclose(info->fd);
+        info->fd = NULL;
+    }
+}
+
 esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
 {
     memset(info, 0x00, sizeof(pb_toniefile_t));
@@ -602,7 +628,12 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
         xSemaphoreGive(current_dl_req->file_sem);
         if (!info->taf)
         {
+            pb_open_again(info);
+        }
+        if (!info->taf)
+        {
             free(info->filename);
+            info->filename = NULL;
             return ESP_FAIL;
         }
     }
@@ -610,17 +641,16 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
     {
         ESP_LOGI(TAG, "Open TAF file: %s", info->filename);
         info->fd = fopen(info->filename, "rb");
-        if (!info->fd)
+        info->taf = info->fd ? pb_toniefile_get_header(info->fd) : NULL;
+        if (!info->taf)
+        {
+            pb_open_again(info);
+        }
+        if (!info->taf)
         {
             ESP_LOGE(TAG, "Failed to read file: %s", info->filename);
             free(info->filename);
-            return ESP_FAIL;
-        }
-        info->taf = pb_toniefile_get_header(info->fd);
-        if (!info->taf)
-        {
-            fclose(info->fd);
-            free(info->filename);
+            info->filename = NULL;
             return ESP_FAIL;
         }
         /* the block buffer is free until playback starts */
@@ -1325,14 +1355,16 @@ static bool pb_finish_tmp_ex(const char *filename, bool verify_now)
     return true;
 }
 
-esp_err_t pb_check_file(const char *filename)
+/* sd_error: the card failed, the answer says nothing about the file */
+static esp_err_t pb_check_file_once(const char *filename, bool *sd_error)
 {
-    ESP_LOGI(TAG, "Check file '%s'", filename);
+    *sd_error = false;
 
     /* no file at all, we have to download it */
     struct stat st;
     if (stat(filename, &st) != 0)
     {
+        *sd_error = errno != ENOENT;
         ESP_LOGE(TAG, "does not exist: '%s'", filename);
         return PB_ERR_NO_FILE;
     }
@@ -1348,10 +1380,12 @@ esp_err_t pb_check_file(const char *filename)
     if (!fd)
     {
         ESP_LOGE(TAG, "Failed to open file: '%s'", filename);
+        *sd_error = true;
         return PB_ERR_NO_FILE;
     }
 
     TonieboxAudioFileHeader *taf = pb_toniefile_get_header(fd);
+    *sd_error = !taf && ferror(fd);
     fclose(fd);
 
     if (!taf)
@@ -1369,6 +1403,21 @@ esp_err_t pb_check_file(const char *filename)
     }
     toniebox_audio_file_header__free_unpacked(taf, NULL);
 
+    return ret;
+}
+
+esp_err_t pb_check_file(const char *filename)
+{
+    ESP_LOGI(TAG, "Check file '%s'", filename);
+    bool sd_error;
+    esp_err_t ret = pb_check_file_once(filename, &sd_error);
+    /* a complete figure must not be downloaded again (or fail offline) for
+       one failed access to the card */
+    for (int attempt = 1; sd_error && attempt < PB_OPEN_TRIES; attempt++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(sd_retry_delay_ms(attempt)));
+        ret = pb_check_file_once(filename, &sd_error);
+    }
     return ret;
 }
 
@@ -1575,7 +1624,7 @@ static esp_err_t pb_int_abort_dl()
     return ESP_OK;
 }
 
-/* set while pb_int_stop() runs: pb_playing is already false then, but the
+/* set while pb_int_stop() or the end of a figure runs: pb_playing is already false then, but the
    stop still closes the file and, for a finished download, renames the .tmp
    to the tonie file (pb_finish_tmp). The shutdown waits for both. */
 static volatile bool pb_stopping;
@@ -1593,7 +1642,8 @@ bool pb_settling(void)
 
 static void pb_int_stop()
 {
-    if (!pb_playing && !pb_pipe_busy())
+    /* also with only a download: its playback could not start */
+    if (!pb_playing && !pb_pipe_busy() && !current_dl_req)
     {
         return;
     }
@@ -1623,6 +1673,11 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
     if (pb_toniefile_open(&pb_toniefile_info, file) != ESP_OK)
     {
         ESP_LOGE(TAG, "Failed to play file: '%s'", file);
+        /* nobody would end the download: it kept the .tmp file open, which
+           the next start of the figure renamed */
+        pb_int_abort_dl();
+        pb_default_content = false;
+        ledman_change("failed");
         return ESP_FAIL;
     }
 
@@ -1704,6 +1759,7 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
         pb_mempeak_release();
         pb_progress_reset();
         pb_toniefile_close(&pb_toniefile_info);
+        pb_int_abort_dl();
         pb_playing = false;
         pb_default_content = false;
         ledman_change("failed");
@@ -1800,6 +1856,14 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         return ESP_OK;
     }
 
+    if (nfc_get_current_uid() != req->uid)
+    {
+        /* several figures in quick succession: only the one that is there */
+        ESP_LOGI(TAG, "Figure taken off before its download");
+        free(filename);
+        return ESP_OK;
+    }
+
     ESP_LOGI(TAG, "requested file shall be downloaded first: '%s'", filename);
 
     /* if there is already a download running, cancel it first */
@@ -1866,6 +1930,15 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         vTaskDelay(100 / portTICK_PERIOD_MS);
         /* a slow download that is still coming is no hang */
         taskwatch_feed(pb_taskwatch);
+        if (nfc_get_current_uid() != req->uid)
+        {
+            /* else the next figure would wait for this one's download */
+            ESP_LOGI(TAG, "Figure taken off while waiting for its download");
+            pb_int_abort_dl();
+            free(filename);
+            ledman_change("idle");
+            return ESP_OK;
+        }
         switch (cloud_content_get_state(current_dl_req))
         {
         case CC_STATE_INIT:
@@ -2197,6 +2270,9 @@ void pb_mainthread(void *arg)
                         pb_stream_ended(dl->received, dl->end_us);
                     }
                     pb_default_content = false;
+                    /* as in pb_int_stop(): still busy until the file is closed
+                       and a finished download has its name */
+                    pb_stopping = true;
                     pb_playing = false;
                     pb_progress_reset();
 
@@ -2204,6 +2280,7 @@ void pb_mainthread(void *arg)
                     pb_toniefile_close(&pb_toniefile_info);
                     /* stop any pending download and close file handles */
                     pb_int_abort_dl();
+                    pb_stopping = false;
                 }
                 break;
             case PB_PIPE_EV_ERROR:

@@ -104,6 +104,8 @@ static void cloud_claim_send(void)
         .port = CLOUD_PORT,
         .path = path,
         .auth = auth,
+        /* a figure's download may be waiting behind it */
+        .idle_s = 10,
         .data_received_cbr = &http_parser_received_cbr,
         .data_received_ctx = &parser,
         .connection_closed_cbr = &http_parser_closed_cbr,

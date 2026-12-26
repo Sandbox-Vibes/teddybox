@@ -412,9 +412,14 @@ esp_err_t cloud_process_request(cloud_content_req_t *content_req)
     {
         content_req->audio_id = pb_file_audio_id(content_req->tmpname);
     }
+    /* header not readable (SD error): without If-Range the rest could come
+       from another version of the content. The whole file then; an automatic
+       resume drops what it has (cloud_content_length_cbr) */
+    uint32_t range_start = content_req->audio_id ? content_req->received : 0;
     if (content_req->received)
     {
-        ESP_LOGI(TAG, "[CDL] Resume at %u, If-Range %u", (unsigned)content_req->received, (unsigned)content_req->audio_id);
+        ESP_LOGI(TAG, "[CDL] Resume at %u, If-Range %u%s", (unsigned)content_req->received, (unsigned)content_req->audio_id,
+                 range_start ? "" : ": header not readable, from the start");
     }
 
     cloud_req_t req = {
@@ -422,8 +427,9 @@ esp_err_t cloud_process_request(cloud_content_req_t *content_req)
         .port = CLOUD_PORT,
         .path = content_req->location,
         .auth = content_req->auth,
-        .range_start = content_req->received,
-        .if_range = content_req->received ? content_req->audio_id : 0,
+        .range_start = range_start,
+        .if_range = range_start ? content_req->audio_id : 0,
+        .abort = &content_req->abort,
         .data_received_cbr = &http_parser_received_cbr,
         .data_received_ctx = &http_parser_handler_ctx,
         .connection_closed_cbr = &http_parser_closed_cbr,
@@ -535,7 +541,8 @@ cloud_content_req_t *cloud_content_download(uint64_t nfc_uid, const uint8_t *nfc
 
     /* a partial download of an older TeddyBox version is in the final name */
     struct stat st;
-    if (stat(req->tmpname, &st) != 0 && stat(req->filename, &st) == 0)
+    if (stat(req->tmpname, &st) != 0 && stat(req->filename, &st) == 0 &&
+        pb_check_file(req->filename) == PB_ERR_PARTIAL_FILE)
     {
         ESP_LOGI(TAG, "[CDL] Continuing the partial download as '%s'", req->tmpname);
         rename(req->filename, req->tmpname);
