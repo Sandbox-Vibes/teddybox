@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "playback.h"
 #include "freshness.h"
+#include "tls_slot.h"
 
 static const char *TAG = "Names";
 
@@ -30,7 +31,7 @@ typedef enum
 {
     FETCH_DONE,  /* answered (name or none): not asked again this session */
     FETCH_ERROR, /* teddyCloud not reachable: pause for a while */
-    FETCH_BUSY,  /* not enough memory right now (download + playback): later */
+    FETCH_BUSY,  /* no memory right now (download + playback, a TLS connection): later */
 } fetch_result_t;
 
 static uint64_t tried[TRIED_MAX];
@@ -108,7 +109,7 @@ static void scan_card(void)
     closedir(top);
 }
 
-static fetch_result_t fetch(uint64_t uid)
+static fetch_result_t fetch_name(uint64_t uid)
 {
     const settings_t *s = settings_get();
     /* while a tonie downloads and plays, the largest free block is ~7.5 KB:
@@ -221,6 +222,22 @@ static fetch_result_t fetch(uint64_t uid)
         ESP_LOGI(TAG, "%016llX: teddyCloud knows no name", (unsigned long long)uid);
     }
     return FETCH_DONE;
+}
+
+/* Plain HTTP, but its buffers (about 12 KB) do not fit next to a TLS
+   handshake while a tonie plays from the card: both waited for the playback
+   start to settle, began in the same moment and left 740 bytes (log 17,
+   #148). So it takes the slot like the TLS users, without waiting. */
+static fetch_result_t fetch(uint64_t uid)
+{
+    bool slot = tls_slot_take("names", 0);
+    if (!slot)
+    {
+        return FETCH_BUSY;
+    }
+    fetch_result_t r = fetch_name(uid);
+    tls_slot_give(slot);
+    return r;
 }
 
 void tonie_names_tc_step(void)

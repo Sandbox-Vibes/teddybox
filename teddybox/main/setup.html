@@ -460,14 +460,13 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <details class="more">
 <summary><span><b>Diagnose</b><small id="advsum"></small></span><svg class="ic"><use href="#i-chev"/></svg></summary>
 <div class="body">
-<div class="f"><label class="lb" for="decoder">Decoder</label><select class="in" id="decoder"><option value="celt">CELT (Standard, wie Original)</option><option value="adf">ESP-ADF (Ausweichlösung)</option></select></div>
 <div class="f"><label class="lb" for="cpumhz">Prozessortakt</label><select class="in" id="cpumhz"><option value="160">160 MHz (Standard)</option><option value="240">240 MHz</option></select></div>
 <div class="f"><label class="lb" for="readahead">Vorauslesen von der SD-Karte</label><select class="in" id="readahead"><option value="1">an (Standard)</option><option value="0">aus (nur zur Fehlersuche)</option></select></div>
 <label class="opt"><input class="chk" id="battest" type="checkbox">
 <span><b>Akkutest-Modus</b><span class="hint">Für einen automatischen Akkutest mit schaltbarer Steckdose an der Ladestation (README): verliert die Station den Strom, startet die Box von selbst und spielt die aufgelegte Figur von vorn.</span></span></label>
 <label class="opt"><input class="chk" id="memlog" type="checkbox">
 <span><b>Speicher-Zeilen im Log</b><span class="hint">„MEM …“ im seriellen Log und im teddyCloud-Log, für die Fehlersuche.</span></span></label>
-<p class="hint">CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Figuren. Im Log zeigt „Decoder … % CPU“ die Auslastung.</p>
+<p class="hint">Mit 160 MHz hält der Akku etwas länger. Im Log zeigt „Decoder … % CPU“ die Auslastung.</p>
 </div>
 </details>
 
@@ -542,7 +541,7 @@ const EN={
 'Diagnose':'Diagnostics',
 'Speicher-Zeilen im Log':'Memory lines in the log',
 '„MEM …“ im seriellen Log und im teddyCloud-Log, für die Fehlersuche.':'"MEM …" in the serial log and the teddyCloud log, for troubleshooting.',
-'CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Figuren. Im Log zeigt „Decoder … % CPU“ die Auslastung.':'CELT needs much less memory. At 160 MHz the battery lasts a little longer, but with ESP-ADF some figures stuttered at 160 MHz. "Decoder … % CPU" in the log shows the load.',
+'Mit 160 MHz hält der Akku etwas länger. Im Log zeigt „Decoder … % CPU“ die Auslastung.':'At 160 MHz the battery lasts a little longer. "Decoder … % CPU" in the log shows the load.',
 'Vorauslesen':'read-ahead',
 'eigene: {z}':'custom: {z}',
 'TAF, wird direkt hochgeladen':'TAF, uploaded as it is',
@@ -591,11 +590,9 @@ const EN={
 'Fragt nach neuen Figuren-Versionen und geänderten Box-Einstellungen – nur wenn nichts spielt, außerdem nach dem Abnehmen einer Figur.':'Asks for new figure versions and changed box settings – only while nothing plays, and after a figure is taken off.',
 'Box-Einstellungen von teddyCloud übernehmen':'Take the box settings from teddyCloud','Max. Lautstärke, LED und Klapsen aus den Box-Einstellungen von teddyCloud (wie bei der Original-Firmware), wenn sie dort geändert werden. Das TeddyBox-Plugin in teddyCloud ist davon unabhängig, seine Einstellungen gelten immer.':'Max. volume, LED and slap from teddyCloud\'s box settings (as with the original firmware), when they are changed there. The TeddyBox plugin in teddyCloud does not depend on this, its settings always apply.',
 'Strom':'Power','Ausschalten nach':'Switch off after','Sekunden ohne Figur':'seconds without a figure',
-'Decoder und Prozessortakt':'Decoder and CPU clock','Decoder':'Decoder','CELT (Standard, wie Original)':'CELT (default, like original)','ESP-ADF (Ausweichlösung)':'ESP-ADF (fallback)',
 'Prozessortakt':'CPU clock','160 MHz (Standard)':'160 MHz (default)','Download beim Abspielen':'Download while playing','unbegrenzt (Standard)':'unlimited (default)',
 'Ereignisse an teddyCloud (RTNL)':'Events to teddyCloud (RTNL)','senden (Standard)':'send (default)','nicht senden':'don\'t send',
 'Vorauslesen von der SD-Karte':'Read ahead from the SD card','an (Standard)':'on (default)','aus (nur zur Fehlersuche)':'off (debugging only)',
-'CELT braucht deutlich weniger Arbeitsspeicher. Mit 160 MHz hält der Akku etwas länger, mit ESP-ADF stockten bei 160 MHz aber manche Figuren. Im Log zeigt „Decoder … % CPU“ die Auslastung. Der Download-Takt gilt nur, solange eine Figur läuft.':'CELT needs much less memory. At 160 MHz the battery lasts a little longer, but with ESP-ADF some figures stuttered at 160 MHz. "Decoder … % CPU" in the log shows the load. The download limit only applies while a figure plays.',
 'Erweitert':'Advanced','Hersteller-Cloud als Ausweg, User-Agent':'manufacturer cloud as fallback, user agent',
 'Direkt zur Hersteller-Cloud, wenn teddyCloud nicht erreichbar ist':'Go to the manufacturer cloud directly when teddyCloud is unreachable','Als Original-Firmware ausgeben (User-Agent)':'Identify as the original firmware (user agent)','CA-Zertifikat der Hersteller-Cloud':'manufacturer cloud CA certificate','Anderes Zertifikat hochladen':'Upload another certificate','Entfernen':'Remove','im Flash der Box':'in the box\'s flash','auf der SD-Karte':'on the SD card','gültig bis {d} · {w}':'valid until {d} · {w}','Das ist die CA von teddyCloud. Für die Hersteller-Cloud certs/client/ca.der aus teddyCloud hochladen.':'This is teddyCloud\'s CA. For the manufacturer cloud, upload certs/client/ca.der from teddyCloud.','Entfernt. Speichern nicht vergessen.':'Removed. Do not forget to save.','teddyCloud: certs/client/ca.der · DER oder PEM':'teddyCloud: certs/client/ca.der · DER or PEM','Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Hersteller-Cloud wird damit abgelehnt.':'Only needed if the box is patched for teddyCloud: then the flash holds teddyCloud\'s CA, and the manufacturer cloud is rejected with it.',
 'Beides ist standardmäßig aus. Der Hersteller kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Hersteller-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Figuren) werden nie beim Hersteller angefragt.':'Both are off by default. The manufacturer can still recognize TeddyBox by how it connects and behaves. If the box certificate is blocked, the manufacturer cloud stops working for the original firmware and through teddyCloud too. Own tags (not original figures) are never asked for at the manufacturer.',
@@ -711,9 +708,9 @@ function rngShow(){$('vmax-v').textContent=$('vmax').value+' %';$('vmaxh-v').tex
   if(+$('vdef').value>+$('vmax').value)$('vdef').value=$('vmax').value;$('vdef-v').textContent=$('vdef').value+' %';
   $('slap-v').textContent=T(slapTxt[+$('slap').value]);$('tilt-v').textContent=T(tiltTxt[+$('tilt').value]);}
 ['vmax','vmaxh','vdef','slap','tilt'].forEach(id=>$(id).oninput=rngShow);
-function advSum(){$('advsum').textContent=($('decoder').value==='celt'?'CELT':'ESP-ADF')+' · '+$('cpumhz').value+' MHz · '+T('Vorauslesen')+' '+T($('readahead').value==='1'?'an':'aus');
+function advSum(){$('advsum').textContent=$('cpumhz').value+' MHz · '+T('Vorauslesen')+' '+T($('readahead').value==='1'?'an':'aus');
   $('hasum').textContent=($('mtopic').value.trim()||$('mtopic').placeholder)+' · '+($('haprefix').value.trim()||'homeassistant');}
-['decoder','cpumhz','readahead'].forEach(id=>$(id).onchange=advSum);['mtopic','haprefix'].forEach(id=>$(id).oninput=advSum);
+['cpumhz','readahead'].forEach(id=>$(id).onchange=advSum);['mtopic','haprefix'].forEach(id=>$(id).oninput=advSum);
 (function(){const s=$('uphour');s.add(new Option(T('Aus'),'-1'));for(let h=0;h<24;h++)s.add(new Option(String(h).padStart(2,'0')+(DE?':00 Uhr':':00'),String(h)));})();
 function chips(){
   chip($('stwifi'),cfg.wifi_ssid?'eingerichtet':'fehlt',cfg.wifi_ssid?'on':'miss');
@@ -735,7 +732,7 @@ async function load(){
     $('tcset').checked=cfg.tc_box_settings!==false;$('idle').value=cfg.idle_timeout||60;
     segSet('speq',cfg.speaker_eq||'full');segSet('led',String(cfg.led_brightness??3));
     $('slap').value=cfg.slap??3;$('slaprev').checked=!!cfg.slap_reverse;$('tilt').value=cfg.tilt??3;
-    $('uphour').value=String(cfg.update_hour??3);{const b=String(cfg.update_battery??30),o=$('upbat');if(![...o.options].some(x=>x.value===b))o.add(new Option(b+' %',b));o.value=b;}$('decoder').value=cfg.decoder||'celt';$('cpumhz').value=String(cfg.cpu_mhz||160);
+    $('uphour').value=String(cfg.update_hour??3);{const b=String(cfg.update_battery??30),o=$('upbat');if(![...o.options].some(x=>x.value===b))o.add(new Option(b+' %',b));o.value=b;}$('cpumhz').value=String(cfg.cpu_mhz||160);
     {const d=String(cfg.download_playing??0),o=$('dlplay');if(![...o.options].some(x=>x.value===d))o.add(new Option(d+' KiB/s',d));o.value=d;}$('readahead').value=cfg.readahead===false?'0':'1';$('rtnl').checked=cfg.rtnl!==false;
     $('vdef').value=cfg.volume_default??50;$('tcremote').checked=cfg.tc_remote!==false;$('claim').checked=!!cfg.claim;$('memlog').checked=cfg.mem_log!==false;
     $('mtopic').value=cfg.mqtt_topic||'';$('mtopic').placeholder='teddybox/'+(cfg.box_id||'<mac>');$('haprefix').value=cfg.ha_discovery_prefix||'homeassistant';
@@ -964,7 +961,7 @@ $('save').onclick=async()=>{
     mqtt_host:$('mhost').value.trim(),mqtt_port:+$('mport').value||1883,mqtt_user:$('muser').value.trim(),mqtt_pass:$('mpass').value,
     lang_id:+$('lang').value,volume_max:+$('vmax').value||100,volume_max_hdp:+$('vmaxh').value||100,volume_min_db:+$('vmin').value,tc_box_settings:$('tcset').checked,idle_timeout:+$('idle').value||60,
     speaker_eq:$('speq').value||'full',led_brightness:+$('led').value,slap:+$('slap').value,slap_reverse:$('slaprev').checked,tilt:+$('tilt').value,
-    update_hour:+$('uphour').value,update_battery:+$('upbat').value,decoder:$('decoder').value,cpu_mhz:+$('cpumhz').value,download_playing:+$('dlplay').value,
+    update_hour:+$('uphour').value,update_battery:+$('upbat').value,cpu_mhz:+$('cpumhz').value,download_playing:+$('dlplay').value,
     readahead:$('readahead').value==='1',rtnl:$('rtnl').checked,volume_default:+$('vdef').value,tc_remote:$('tcremote').checked,claim:$('claim').checked,
     mem_log:$('memlog').checked,mqtt_topic:$('mtopic').value.trim(),ha_discovery_prefix:$('haprefix').value.trim()||'homeassistant',timezone:$('tz').value,boxine_fallback:$('boxfb').checked,user_agent_original:$('uaorig').checked,
     freshness_interval:+$('fcint').value||60,ears_poweroff:$('earsoff').checked,charge_led:$('chgled').checked,battery_test:$('battest').checked,text_lang:$('tlang').value};

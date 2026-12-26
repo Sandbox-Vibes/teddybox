@@ -5,6 +5,8 @@
 NAME=startfail
 . "$(dirname "$0")/common.sh"
 qemu_prepare "$T/qemu_startfail_test.c"
+# the decoder elements belong to ESP-ADF's pipeline
+echo '# CONFIG_TEDDYBOX_OWN_PIPELINE is not set' >> "$WORK/sdkconfig.defaults"
 qemu_build
 [ "$1" = run ] || exit 0
 LOG=$WORK_BASE/teddybox-qemu-$NAME.log
