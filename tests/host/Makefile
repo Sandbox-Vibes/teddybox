@@ -135,6 +135,13 @@ test_maint_time: test_maint_time.c maint_time_only.c
 test_backup_zip: test_backup_zip.c $(MAIN)/backup_zip.c
 	$(CC) $(XFLAGS) $(CFLAGS) -Istub $^ -lz -o $@
 
+# answer of /v1/time through the real HTTP parser
+test_cloud_time: test_cloud_time.c $(MAIN)/cloud_time.c $(MAIN)/cloud_http.c
+	$(CC) $(XFLAGS) $(CFLAGS) -Istub $^ -o $@
+test: run_test_cloud_time
+run_test_cloud_time: test_cloud_time
+	./test_cloud_time
+
 test_ogg_pos: test_ogg_pos.c $(MAIN)/ogg_pos.c
 	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
@@ -164,6 +171,7 @@ clean:
 	$(MAKE) -C nfc_sim clean
 	$(MAKE) -C accel_sim clean
 	$(MAKE) -C battery_sim clean
+	rm -f test_cloud_time
 	$(MAKE) -C dac_sim clean
 	$(MAKE) -C box_sim clean
 	$(MAKE) -C power_sim clean

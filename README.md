@@ -413,6 +413,8 @@ Both are off by default and can be switched on in the setup page
   teddyCloud is back. Without `cloud_host` the manufacturer cloud is the only
   backend. Connections to the manufacturer cloud send SNI and verify the server name, like the
   original firmware.
+  An answer without the time (an error page of a proxy, another server on
+  that port) counts as no answer.
 - The CA for these connections is `boxine_ca`, by default
   `/spiflash/cert/ca.der` in the assets partition. That file is the original
   original CA only on a box that was not patched for teddyCloud; the patch

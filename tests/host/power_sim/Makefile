@@ -22,7 +22,7 @@ endif
 test_replace: $(addprefix $(O)/,test_replace.o fat.o $(FATFS) fw_settings.o fw_safe_file.o fw_tonie_names.o fw_speaker_eq.o)
 	$(CC) $(XFLAGS) $^ -lpthread -lm -o $@
 # the firmware of box_sim with the card of fat.c
-FW := playback pb_pipe_own audio_pipe readahead taf_verify mempeak ogg_pos cloud cloud_download cloud_resume cloud_claim cloud_http tls_slot tls_write protobuf-c toniebox.pb.taf-header.pb-c
+FW := playback pb_pipe_own audio_pipe readahead taf_verify mempeak ogg_pos cloud cloud_download cloud_resume cloud_claim cloud_http cloud_time tls_slot tls_write protobuf-c toniebox.pb.taf-header.pb-c
 box: $(addprefix $(O)/,box.o fat.o heap.o rtos.o $(FATFS) $(FW:%=fw_%.o))
 	$(CC) $(XFLAGS) $^ -lpthread -lm -o $@
 $(O)/box.o: $(BOX)/sim.c
