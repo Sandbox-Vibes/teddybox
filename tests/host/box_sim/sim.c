@@ -973,6 +973,12 @@ static void cases(void)
         k & 1 ? pb_seek_chapter(1) : pb_set_chapter(2);
         sim_open_ms = 0;
         WAIT(pb_is_playing() && pb_get_chapter() == 2, 5000, "chapter 2 plays");
+        NOTE("case: two jumps in a row, %d ms apart", 20 * k);
+        pb_seek_chapter(-1);
+        sim_sleep(20 * k);
+        pb_seek_chapter(-1);
+        sim_sleep(1000);
+        EXPECT(pb_get_chapter() == 0, "chapter %d", (int)pb_get_chapter());
         char *name = pb_build_filename(UID(3));
         gone();
         /* also a finished download keeps its file until the figure stayed away */

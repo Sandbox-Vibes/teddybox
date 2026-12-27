@@ -1018,6 +1018,7 @@ static int pb_toniefile_read(void *context, char *buffer, int len)
 
             ESP_LOGI(TAG, " -> block %d, offset %d", block, offset);
             info->target_pos = offset;
+            info->current_chapter = info->target_chapter;
         }
         info->target_chapter = -1;
     }
@@ -1075,7 +1076,9 @@ static int pb_toniefile_read(void *context, char *buffer, int len)
 
     /* update chapter info */
     {
-        int32_t current_block = (at_header ? info->current_block : info->current_pos / TONIEFILE_FRAME_SIZE) - 1;
+        /* a jump that has to wait for the end of the block counts already */
+        int32_t pos = info->target_pos >= 0 ? info->target_pos : info->current_pos;
+        int32_t current_block = (at_header ? info->current_block : pos / TONIEFILE_FRAME_SIZE) - 1;
 
         /* the chapter is the last one that starts at or before this block
            (the old loop never reached the last chapter) */
@@ -1297,7 +1300,9 @@ esp_err_t pb_seek_chapter(int32_t chapters)
     {
         return ESP_FAIL;
     }
-    int32_t target = pb_get_chapter() + chapters;
+    /* two jumps in a row: the second one counts from the first one's target */
+    int32_t asked = pb_toniefile_info.target_chapter;
+    int32_t target = (asked >= 0 ? asked : pb_get_chapter()) + chapters;
 
     if (target < 0)
     {
@@ -1851,8 +1856,10 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
         rtnl_audio_id(taf->audio_id);
         rtnl_event(RTNL3_PLAYBACK_STARTING);
         taf_verify_set_playing(pb_toniefile_info.filename);
-        /* a complete file: check its hash once per start in the background */
-        if (!pb_dl_running(current_dl_req))
+        /* a complete file: check its hash once per start in the background.
+           Not one whose download just ended: it is still the .tmp, which is
+           renamed (and checked) when the playback ends */
+        if (!current_dl_req)
         {
             taf_verify_start(pb_toniefile_info.filename, taf->sha1_hash.data, taf->sha1_hash.len, taf->num_bytes,
                              taf->audio_id);
