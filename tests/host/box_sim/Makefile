@@ -41,7 +41,7 @@ $(D)/%.o: %.c $(HDR) $(wildcard stub_days/*.h)
 
 # the whole operation: main loop, NFC, ears, accelerometer, DAC, ops.c
 I2C := ../../../teddybox/components
-OPS_FW := $(FW) $(addprefix $(MAIN)/,main.c nfc.c accel.c ear_gestures.c sleep_timer.c) $(TB)/dac3100/dac3100.c $(TB)/dac3100/speaker_eq.c
+OPS_FW := $(FW) $(addprefix $(MAIN)/,main.c nfc.c accel.c ear_gestures.c sleep_timer.c charger_sound.c) $(TB)/dac3100/dac3100.c $(TB)/dac3100/speaker_eq.c
 P := build_ops
 OPS_FLAGS := -DSIM_OPS -Istub_ops -I$(I2C)/lis3dh/include -I$(I2C)/trf7962a/include 
 OPS_SIM := ops.o sd.o heap.o rtos.o
