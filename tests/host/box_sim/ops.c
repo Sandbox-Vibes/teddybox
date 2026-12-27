@@ -52,7 +52,7 @@ static const char *const end_name[] = {"both ears", "Home Assistant", "sleep tim
 static struct
 {
     char rtc[512];
-    bool kept; /* the RTC memory is valid */
+    bool ok, kept; /* the RTC memory is valid */
     int last;  /* how the last start ended */
     bool setup;
     settings_t settings;
@@ -320,7 +320,14 @@ void discharge_tick(void) {}
 void discharge_critical(void) {}
 void charge_init(void) {}
 void charge_station(bool on) { (void)on; }
-void charge_tick(void) {}
+static atomic_bool main_hangs;
+void charge_tick(void)
+{
+    while (main_hangs)
+    {
+        sim_sleep(100);
+    }
+}
 bool charge_led_enabled(void) { return false; }
 void charge_led_set_enabled(bool on) { (void)on; }
 bool charge_battery_test_enabled(void) { return false; }
@@ -330,7 +337,7 @@ void maint_clock_wake(void) {}
 void maint_clock_sleep(void) {}
 bool maint_due(void) { return false; }
 uint64_t maint_sleep_us(void) { return 0; }
-void maint_run(void) {}
+void maint_run(void (*before_restart)(void)) { (void)before_restart; }
 void maint_guard_start(void) {}
 void maint_stage(const char *s) { (void)s; }
 void maint_run_end(void) {}
@@ -389,7 +396,7 @@ static void leave(int how)
         box->count[end]++;
         box->longest_ms[end] = ms > box->longest_ms[end] ? ms : box->longest_ms[end];
     }
-    if (!unmounted && end != E_RESTART && end != E_ORIGINAL)
+    if (!unmounted && !main_hangs)
     {
         box->not_unmounted++;
         if (closing_checked)
@@ -863,6 +870,62 @@ static void all_commands(void)
     switch_off(-1);
 }
 #endif
+/* one case after the other, for errors that were found */
+enum { CASE_WARNING = 1, CASE_RESTART_HANGS, CASE_ORIGINAL_HANGS, CASES };
+static int case_no;
+static void both_ears_upside_down(int ms)
+{
+    roll = 180;
+    sim_sleep(700);
+    ear_big = ear_small = true;
+    sim_sleep(ms);
+    asked_us = esp_timer_get_time();
+    ear_big = ear_small = false;
+}
+static void one_case(void)
+{
+    if (case_no != CASE_WARNING)
+    {
+        NOTE("case: both ears with a hanging main loop (#181)");
+        expected = case_no == CASE_RESTART_HANGS ? RESTART : ORIGINAL;
+        sim_sleep(3000);
+        main_hangs = true;
+        both_ears_upside_down(case_no == CASE_RESTART_HANGS ? 11000 : 21000);
+        sim_sleep(5000);
+        BUG("still on");
+    }
+    NOTE("case: battery low and nothing to hear while a figure waits for its download (#178, #193)");
+    pthread_mutex_lock(&content_mux);
+    free(figure[0].data);
+    figure[0] = make_content(0x2000, 600);
+    pthread_mutex_unlock(&content_mux);
+    WAIT(cloud_is_ready(), 60000, "cloud");
+    calm = false;
+    server_kib_s = 40;
+    put(0, 0);
+    WAIT(pb_is_playing() && heard.id == 0x2000, 30000, "figure plays");
+    sim_sleep(3000);
+    put(0, -1);
+    WAIT(idle(), 20000, "stop");
+    pb_set_last(UID(0), 301, 0x2000); /* had jumped to the middle */
+    memset(&heard, 0, sizeof(heard));
+    put(0, 0);
+    WAIT(pb_is_waiting(), 5000, "waits");
+    battery = BATTERY_LOW;
+    int64_t t0 = esp_timer_get_time();
+    WAIT(heard.id, 100000, "sound");
+    if (heard.id != 0x2000 || esp_timer_get_time() - t0 < 15000000)
+    {
+        BUG("heard %x after %d s", heard.id, (int)((esp_timer_get_time() - t0) / 1000000));
+    }
+    sim_sleep(1000);
+    put(0, -1);
+    WAIT(heard.id == SOUND_ID, 15000, "battery warning when idle");
+    box->ok = true;
+    expected = OFF;
+    WAIT(false, 60000, "off when idle");
+}
+
 static void start(void)
 {
     settings = box->settings;
@@ -884,7 +947,7 @@ static void start(void)
         /* somebody published it with the retain flag */
         broker_retain((const char *[]){"poweroff", "original", "setup", "stop"}[sim_rnd(4)]);
     }
-    settings.idle_timeout_s = !scarce && !MQ_STORY && sim_rnd(6) == 0 ? 40 : 100000;
+    settings.idle_timeout_s = case_no ? 10 : !scarce && !MQ_STORY && sim_rnd(6) == 0 ? 40 : 100000;
     esp_timer_handle_t w;
     esp_timer_create(&(esp_timer_create_args_t){.callback = check_watch}, &w);
     esp_timer_start_periodic(w, 500000);
@@ -906,6 +969,10 @@ static void start(void)
     if (box->kept && (int)ctrl_get_volume() != box->volume && (int)ctrl_get_volume() != ctrl_volume_max())
     {
         BUG("volume %u after the start, %d before", ctrl_get_volume(), box->volume);
+    }
+    if (case_no)
+    {
+        one_case();
     }
     if (settings.idle_timeout_s < 100)
     {
@@ -1083,6 +1150,23 @@ int main(int argc, char **argv)
         return 0;
     }
 #endif
+    if (argc > 1 && !strcmp(argv[1], "-cases"))
+    {
+        verbose = argc > 2;
+        for (case_no = 1; case_no < CASES; case_no++)
+        {
+            round_no = case_no;
+            if (!one_start() || (case_no == CASE_WARNING && !box->ok))
+            {
+                printf("ops: case %d failed\n", case_no);
+                return 1;
+            }
+            fresh_card();
+        }
+        puts("ops: all cases ok");
+        sd_remove();
+        return 0;
+    }
     if (places)
     {
         return every_place(argc > 2 ? argv[2] : NULL);

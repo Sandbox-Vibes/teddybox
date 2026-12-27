@@ -25,7 +25,8 @@ void maint_schedule_next(void);
 /* microseconds until the next run, 0 if none is planned */
 uint64_t maint_sleep_us(void);
 /* the update itself; WiFi, cloud and battery must be started */
-void maint_run(void);
+/* before_restart: closes and unmounts the card, when somebody presses an ear */
+void maint_run(void (*before_restart)(void));
 /* extra time after MAINT_MAX_RUN_S before the guard switches the box off */
 #define MAINT_GUARD_EXTRA_S (5 * 60)
 /* update mode: switch off (and note the step) if the run hangs */

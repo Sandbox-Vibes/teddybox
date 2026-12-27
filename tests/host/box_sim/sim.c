@@ -158,7 +158,9 @@ bool wifi_is_connected(void) { return wifi_up; }
 enum { S_OK, S_REFUSE, S_SILENT, S_DROP, S_ERROR, S_404, S_500, S_NO_RANGE, S_STALL, S_MODES };
 static const char *const mode_name[] = {"ok", "refuse", "silent", "drop", "error", "404", "500", "no range", "stall"};
 static atomic_int server_mode, server_kib_s;
-static atomic_int connections;
+static atomic_int connections, content_requests;
+/* teddyCloud only looks at If-Range for random pools, Boxine always */
+static atomic_bool if_range_counts;
 struct esp_tls
 {
     char request[1024];
@@ -268,15 +270,16 @@ static void answer(esp_tls_t *t)
             pthread_mutex_lock(&content_mux);
             content_t *c = &figure[i];
             total = c->len;
-            if (from && (from >= total || (if_range && if_range != c->id) || t->mode == S_NO_RANGE))
+            content_requests++;
+            if (from && ((if_range_counts && (from >= total || (if_range && if_range != c->id))) || t->mode == S_NO_RANGE))
             {
                 from = 0;
             }
-            t->body_len = total - from;
-            t->body = malloc(t->body_len);
+            code = from >= total ? 416 : from ? 206 : 200;
+            t->body_len = code == 416 ? 0 : total - from;
+            t->body = malloc(t->body_len + 1);
             memcpy(t->body, c->data + from, t->body_len);
             pthread_mutex_unlock(&content_mux);
-            code = from ? 206 : 200;
             t->event_at = sim_rnd(t->body_len + 1);
         }
     }
@@ -573,7 +576,14 @@ static void take_off(void)
 {
     placed = 0;
     stops++;
-    pb_stop();
+    if (sim_rnd(4))
+    {
+        pb_figure_gone();
+    }
+    else
+    {
+        pb_stop();
+    }
 }
 static void faults_off(void)
 {
@@ -585,7 +595,9 @@ static void faults_off(void)
 }
 static void new_content(int i, uint32_t id)
 {
-    content_t c = make_content(id, 24 + sim_rnd(40));
+    /* never the length of an earlier version: that is what tells them apart */
+    static atomic_int versions[FIGURES];
+    content_t c = make_content(id, 24 + (i * 11 + seed + 13 * versions[i]++) % 40);
     pthread_mutex_lock(&content_mux);
     free(figure[i].data);
     figure[i] = c;
@@ -599,7 +611,7 @@ static void storm(void)
     int actions = 5 + sim_rnd(30);
     for (int a = 0; a < actions; a++)
     {
-        switch (sim_rnd(14))
+        switch (sim_rnd(15))
         {
         case 0:
         case 1:
@@ -610,6 +622,18 @@ static void storm(void)
         case 4:
             take_off();
             break;
+        case 14:
+        {
+            /* the reader loses the figure for a moment */
+            int i = (int)(placed - UID(0));
+            if (placed)
+            {
+                take_off();
+                sim_sleep(sim_rnd(4000));
+                place(i);
+            }
+            break;
+        }
         case 5:
             if (has(faults, 'w'))
             {
@@ -622,6 +646,7 @@ static void storm(void)
             if (has(faults, 'w'))
             {
                 server_mode = sim_rnd(3) ? (int)sim_rnd(S_MODES) : S_OK;
+                if_range_counts = sim_rnd(3) == 0;
                 server_kib_s = sim_rnd(3) ? 300 : 5 + sim_rnd(20);
                 NOTE("server: %s, %d KiB/s", mode_name[server_mode], server_kib_s);
             }
@@ -795,10 +820,15 @@ static void new_card(void)
     sim_mkdir("/sdcard/CONTENT");
     sim_mkdir("/sdcard/CONTENT/00000000");
     content_t sound = make_content(SOUND_ID, 2);
-    FILE *f = sim_fopen("/sdcard/CONTENT/00000000/0000000F", "wb");
-    if (!f || sim_fwrite(sound.data, 1, sound.len, f) != sound.len || sim_fclose(f) != 0)
+    /* network error, battery low */
+    static const char *const names[] = {"/sdcard/CONTENT/00000000/0000000F", "/sdcard/CONTENT/00000000/00000003"};
+    for (int i = 0; i < 2; i++)
     {
-        BUG("sound file");
+        FILE *f = sim_fopen(names[i], "wb");
+        if (!f || sim_fwrite(sound.data, 1, sound.len, f) != sound.len || sim_fclose(f) != 0)
+        {
+            BUG("sound file");
+        }
     }
     free(sound.data);
 }
@@ -813,12 +843,161 @@ static void switch_on(void)
 }
 
 #ifndef SIM_STORY
+/* --- one case after the other, for errors that were found */
+static void part_of(int i, int kib, int blocks)
+{
+    /* a figure of 200 blocks (800 KB, 67 s) of which the start is there */
+    calm = false;
+    server_kib_s = kib;
+    pb_set_last(0, 0, 0);
+    memset(&heard, 0, sizeof(heard));
+    place(i);
+    WAIT(heard.id && heard.id != SOUND_ID, 60000, "figure plays");
+    sim_sleep(blocks * 4000 / kib);
+}
+static void gone(void)
+{
+    placed = 0;
+    pb_figure_gone();
+}
+static void long_figure(int i, uint32_t id, int blocks)
+{
+    pthread_mutex_lock(&content_mux);
+    free(figure[i].data);
+    figure[i] = make_content(id, blocks);
+    pthread_mutex_unlock(&content_mux);
+}
+static void ends_quietly(void)
+{
+    pb_stop();
+    placed = 0;
+    WAIT(idle(), 5000, "stop");
+    faults_off();
+}
+static void whole_figure(int i, const char *what)
+{
+    WAIT(!pb_is_busy(), 200000, what);
+    char *name = pb_build_filename(UID(i));
+    if (pb_check_file(name) != PB_ERR_GOOD_FILE || pb_file_audio_id(name) != figure[i].id)
+    {
+        BUG("%s: the file is not complete", what);
+    }
+    sim_free(name);
+    ends_quietly();
+}
+#define EXPECT(cond, ...) if (!(cond)) { BUG(__VA_ARGS__); }
+static void cases(void)
+{
+    faults_off();
+    WAIT(idle() && cloud_is_ready(), 60000, "ready");
+    sim_sleep(3000);
+
+    NOTE("case: figure lost for a second while it plays and downloads (#149)");
+    long_figure(0, 0x2000, 200);
+    part_of(0, 40, 10);
+    int asked = content_requests;
+    gone();
+    sim_sleep(1000);
+    place(0);
+    WAIT(pb_is_playing(), 3000, "goes on");
+    WAIT(!cloud_download_busy(), 60000, "download");
+    EXPECT(content_requests == asked, "%d new requests for the download", content_requests - asked);
+    whole_figure(0, "lost for a second");
+
+    NOTE("case: lost for a second while it waits for the download");
+    long_figure(1, 0x2001, 200);
+    part_of(1, 40, 10);
+    gone();
+    WAIT(idle(), 10000, "stop");
+    pb_set_last(UID(1), 151, 0x2001); /* had jumped to chapter 3 */
+    memset(&heard, 0, sizeof(heard));
+    asked = content_requests;
+    place(1);
+    WAIT(content_requests > asked, 5000, "request");
+    asked = content_requests;
+    EXPECT(pb_is_waiting() && !pb_is_playing(), "does not wait for the download");
+    gone();
+    sim_sleep(300);
+    EXPECT(!pb_is_waiting(), "taken off, still waits");
+    sim_sleep(700);
+    place(1);
+    sim_sleep(2000);
+    EXPECT(pb_is_waiting() && content_requests == asked, "waiting %d, %d new requests", pb_is_waiting(), content_requests - asked);
+    NOTE("case: chapter back while it waits (#149)");
+    pb_seek_chapter(-1);
+    pb_seek_chapter(-1);
+    pb_seek_chapter(-1);
+    WAIT(pb_is_playing() && heard.id, 1500, "chapter 0 plays");
+    EXPECT(pb_get_chapter() == 0, "chapter %d", (int)pb_get_chapter());
+    whole_figure(1, "chapter back");
+
+    NOTE("case: stop from Home Assistant while it waits (#178)");
+    long_figure(2, 0x2002, 200);
+    part_of(2, 40, 10);
+    gone();
+    WAIT(idle(), 10000, "stop");
+    pb_set_last(UID(2), 151, 0x2002);
+    place(2);
+    sim_sleep(2000);
+    EXPECT(pb_is_waiting(), "does not wait for the download");
+    pb_stop();
+    WAIT(idle(), 2500, "stop while waiting");
+    ends_quietly();
+
+    NOTE("case: stays away, the download ends");
+    calm = false;
+    server_kib_s = 10;
+    place(2);
+    sim_sleep(3000);
+    EXPECT(cloud_download_busy(), "no download");
+    gone();
+    sim_sleep(1500);
+    EXPECT(cloud_download_busy(), "the download ended at once");
+    WAIT(!cloud_download_busy(), 4000, "download ends");
+    ends_quietly();
+
+    /* figure 2 is there in part, at a server that ignores If-Range */
+    static const int length[] = {180, 220, 25};
+    for (int k = 0; k < 3; k++)
+    {
+        NOTE("case: other content of %d blocks for a partial file (#201)", length[k]);
+        char *name = pb_build_filename(UID(2));
+        char tmp[64];
+        snprintf(tmp, sizeof(tmp), "%s.tmp", name);
+        sim_free(name);
+        struct stat st;
+        EXPECT(sim_stat(tmp, &st) == 0 && st.st_size > 27 * 4096, "no partial file");
+        long_figure(2, 0x2012 + 16 * k, length[k]);
+        pb_set_last(UID(2), 151, k ? 0x2002 + 16 * k : 0x2002);
+        memset(&heard, 0, sizeof(heard));
+        server_kib_s = 300;
+        calm = false;
+        place(2);
+        WAIT(pb_is_playing() && heard.id && heard.id != SOUND_ID, 10000, "new content plays");
+        EXPECT(heard.id == figure[2].id && heard.jumps == 0, "content %x, %d jumps", heard.id, heard.jumps);
+        whole_figure(2, "other content");
+        /* a part of this version for the next round */
+        WAIT(!taf_verify_running(), 60000, "file check");
+        name = pb_build_filename(UID(2));
+        sim_unlink(name);
+        sim_free(name);
+        if (k < 2)
+        {
+            part_of(2, 40, 30);
+            gone();
+            WAIT(idle(), 10000, "stop");
+        }
+    }
+    puts("box_sim: all cases ok");
+}
+
 int main(int argc, char **argv)
 {
+    bool only_cases = argc > 1 && !strcmp(argv[1], "-cases");
     seed = argc > 1 ? (unsigned)atoi(argv[1]) : 1;
     int rounds = argc > 2 ? atoi(argv[2]) : 20;
     faults = argc > 3 ? argv[3] : "wsm";
-    verbose = argc > 4;
+    verbose = argc > (only_cases ? 2 : 4);
     setvbuf(stdout, NULL, _IOLBF, 0);
     new_card();
     for (int i = 0; i < FIGURES; i++)
@@ -826,6 +1005,13 @@ int main(int argc, char **argv)
         new_content(i, 0x1000 + i);
     }
     switch_on();
+    if (only_cases)
+    {
+        cases();
+        fflush(stdout);
+        sd_remove();
+        _exit(0);
+    }
 
     /* what is allocated once and kept is there after the first figure */
     after_the_storm();

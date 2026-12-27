@@ -30,7 +30,7 @@ void app_main(void)
 
     /* 1: the run ends right away (no teddyCloud set up), then hangs while
        switching off: the result stays, with the step after it */
-    maint_run();
+    maint_run(NULL);
     maint_last(r, sizeof(r));
     check("1a result of the run", strstr(r, "no teddyCloud") != NULL);
     maint_stage("switching off");
@@ -41,7 +41,7 @@ void app_main(void)
     check("1b unfinished run reported with its step", t > 0 && strstr(r, "no teddyCloud") && strstr(r, "then: switching off"));
 
     /* 2: normal end: the result is kept as it is */
-    maint_run();
+    maint_run(NULL);
     maint_stage("switching off");
     maint_run_end();
     maint_log_status();
@@ -61,7 +61,7 @@ void app_main(void)
 
     /* 3: German texts with text_language = de */
     settings_get_mutable()->text_de = true;
-    maint_run();
+    maint_run(NULL);
     maint_run_end();
     maint_last(r, sizeof(r));
     ESP_LOGI(TAG, "result: '%s'", r);

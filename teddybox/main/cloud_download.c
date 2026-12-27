@@ -91,6 +91,16 @@ esp_err_t cloud_content_status_cbr(void *ctx, int status_code)
         xSemaphoreGive(req->update_sem);
         return ESP_OK;
 
+    case 416:
+        if (req->received && !req->resume_attempt && !req->started_over)
+        {
+            /* the content is shorter now than what we have of the old one */
+            ESP_LOGW(TAG, "[CDL] HTTP 416: other content now, starting over");
+            req->start_over = true;
+            return ESP_FAIL;
+        }
+        /* fall through */
+
     default:
         ESP_LOGE(TAG, "[CDL] Request failed for '%s': HTTP %d", req->location, req->status_code);
 
@@ -123,6 +133,21 @@ esp_err_t cloud_content_length_cbr(void *ctx, size_t range_start, size_t total_l
 
     /* the server may ignore our Range request and send everything again */
     bool resume = range_start > 0 && range_start == req->received;
+    if (resume && !req->resume_attempt)
+    {
+        /* a partial file from an earlier time: teddyCloud looks at If-Range
+           only for random pools and sends the rest of whatever it has now.
+           Appended to the old start, both were mixed (#201). New content of
+           exactly the same length is left to the SHA-1 check at the end. */
+        uint32_t whole = pb_file_whole_length(req->tmpname);
+        if (whole && whole != total_length)
+        {
+            ESP_LOGW(TAG, "[CDL] Other content now (%u instead of %u bytes), starting over", (unsigned)total_length,
+                     (unsigned)whole);
+            req->start_over = true;
+            return ESP_FAIL;
+        }
+    }
     bool skip = false;
     if (!resume && req->resume_attempt > 0 && req->received > 0)
     {
@@ -145,6 +170,7 @@ esp_err_t cloud_content_length_cbr(void *ctx, size_t range_start, size_t total_l
     {
         /* the file starts anew, maybe with other content (random pool) */
         req->audio_id = 0;
+        req->started_over = req->started_over || req->received > 0;
     }
     req->received = range_start;
     req->content_length = total_length;
@@ -362,7 +388,12 @@ esp_err_t cloud_content_end_cbr(void *ctx)
         req->handle = NULL;
     }
 */
-    if (req->state == CC_STATE_RECEIVING && req->received >= req->content_length)
+    if (req->start_over && !req->abort)
+    {
+        /* the next request follows at once, the waiting side sees no error */
+        req->state = CC_STATE_CONNECTING;
+    }
+    else if (req->state == CC_STATE_RECEIVING && req->received >= req->content_length)
     {
         if (req->is_stream)
         {
@@ -387,7 +418,7 @@ esp_err_t cloud_content_end_cbr(void *ctx)
     return ESP_OK;
 }
 
-esp_err_t cloud_process_request(cloud_content_req_t *content_req)
+static esp_err_t cloud_process_once(cloud_content_req_t *content_req)
 {
     ESP_LOGI(TAG, "[CDL] Request for '%s' -> '%s'", content_req->location, content_req->filename);
 
@@ -444,6 +475,10 @@ esp_err_t cloud_process_request(cloud_content_req_t *content_req)
     content_req->state = CC_STATE_CONNECTING;
     esp_err_t ret = cloud_request(&req);
 
+    if (content_req->start_over && !content_req->abort)
+    {
+        return ret; /* no error yet: cloud_process_request() asks again */
+    }
 
     /* connection failed before any response: make sure the waiting side gets an answer */
     if (content_req->resume_attempt > 0 && !content_req->abort && content_req->state != CC_STATE_FINISHED &&
@@ -465,6 +500,23 @@ esp_err_t cloud_process_request(cloud_content_req_t *content_req)
     return ret;
 }
 
+esp_err_t cloud_process_request(cloud_content_req_t *req)
+{
+    esp_err_t ret = cloud_process_once(req);
+    if (req->start_over)
+    {
+        req->start_over = false;
+        if (!req->abort)
+        {
+            req->started_over = true;
+            req->received = 0;
+            req->audio_id = 0;
+            req->status_code = 0;
+            ret = cloud_process_once(req);
+        }
+    }
+    return ret;
+}
 
 bool cloud_tag_is_custom(uint64_t uid, const uint8_t *token)
 {

@@ -268,6 +268,16 @@ void ctrl_request_setup(void)
     ctrl_setup_request = true;
 }
 
+/* A restart by the ears is asked of the main loop first, which closes and
+   unmounts the card like a power off (#181). It takes over within
+   EARS_ASK_MS, else it hangs: then directly from the I/O task, as after
+   EARS_LEAVE_MS if closing the card does not end. */
+#define EARS_ASK_MS 3000
+#define EARS_LEAVE_MS 30000
+static volatile bool ctrl_restart_request = false;
+/* the main loop is on its way out: restart, setup, original firmware, off */
+static volatile bool leaving = false;
+
 /* feedback for the main loop (EG_RESTART_ARMED, EG_OFW_ARMED, EG_CANCELLED) */
 static volatile int ears_signal = EG_NONE;
 
@@ -279,8 +289,26 @@ static volatile int ears_signal = EG_NONE;
 static void ears_step(void)
 {
     static ear_gesture_t g;
+    static eg_action_t leave = EG_NONE;
+    static int64_t leave_asked;
     {
         int64_t now = esp_timer_get_time();
+        if (leave != EG_NONE && now - leave_asked >= (leaving ? EARS_LEAVE_MS : EARS_ASK_MS) * 1000LL)
+        {
+            ESP_LOGE(TAG, "The main loop does not react, restarting without unmounting the SD card");
+            rtc_checksum_update();
+            if (leave == EG_OFW)
+            {
+                bootsel_boot_original();
+                /* only returns on error */
+                ledman_change("failed");
+                leave = EG_NONE;
+            }
+            else
+            {
+                esp_restart();
+            }
+        }
         eg_action_t a = ear_gesture_step(&g, now, audio_board_ear_big(), audio_board_ear_small(),
                                          !accel_working() || accel_upside_down());
         switch (a)
@@ -299,17 +327,15 @@ static void ears_step(void)
             break;
         case EG_RESTART:
             ESP_LOGW(TAG, "Restart (both ears upside down)");
-            rtc_checksum_update();
-            vTaskDelay(pdMS_TO_TICKS(200));
-            esp_restart();
+            leave = a;
+            leave_asked = now;
+            ctrl_restart_request = true;
             break;
         case EG_OFW:
             ESP_LOGW(TAG, "Switching to the original firmware (both ears upside down)");
-            pb_stop();
-            rtc_checksum_update();
-            bootsel_boot_original();
-            /* only returns on error */
-            ledman_change("failed");
+            leave = a;
+            leave_asked = now;
+            ctrl_request_boot_original();
             break;
         case EG_POWEROFF:
             if (settings_get()->ears_poweroff)
@@ -837,7 +863,7 @@ void app_main(void)
         mqtt_ha_init();
         tc_remote_init();
         maint_guard_start();
-        maint_run();
+        maint_run(storage_stop);
         /* Home Assistant shows the result (WiFi needs a few seconds, the run
            may have ended right away, e.g. battery too low) */
         maint_stage(L("result to Home Assistant", "Ergebnis an Home Assistant"));
@@ -1129,7 +1155,9 @@ void app_main(void)
             dac3100_set_mute(true);
         }
 
-        if (pb_is_playing() || ear_big || ear_small)
+        /* waiting for its download is not idle: the box switched off with a
+           figure on it (#178) */
+        if (pb_is_playing() || pb_is_waiting() || ear_big || ear_small)
         {
             last_activity_time = cur_time;
         }
@@ -1172,8 +1200,19 @@ void app_main(void)
                 ledman_change("idle");
             }
         }
+        if (ctrl_take_flag(&ctrl_restart_request))
+        {
+            ESP_LOGW(TAG, "Restarting");
+            leaving = true;
+            dac3100_set_mute(true);
+            storage_stop();
+            rtc_checksum_update();
+            vTaskDelay(pdMS_TO_TICKS(100));
+            esp_restart();
+        }
         if (ctrl_take_flag(&ctrl_setup_request))
         {
+            leaving = true;
             ESP_LOGW(TAG, "Restarting into setup mode (Home Assistant)");
             dac3100_set_mute(true);
             storage_stop();
@@ -1185,6 +1224,7 @@ void app_main(void)
         if (ctrl_take_flag(&ctrl_boot_original_request))
         {
             ESP_LOGW(TAG, "Switching to the original firmware");
+            leaving = true;
             dac3100_set_mute(true);
             storage_stop();
             rtc_checksum_update();
@@ -1222,7 +1262,9 @@ void app_main(void)
         /* idle for 3 s: right after the startup sound the tonie on the box
            is about to start (~0.2 s later); a warning queued in that gap
            stopped it again (seen with "low at start") */
-        if (pb_is_playing())
+        /* a figure whose start was asked for, or that waits for its download:
+           the warning stopped it, and then the box stayed silent (#193) */
+        if (pb_is_playing() || pb_is_waiting() || pb_settling())
         {
             playing_until = cur_time;
         }
@@ -1254,6 +1296,7 @@ void app_main(void)
 
     remotes_on = true;
 shutdown:
+    leaving = true;
     /* plan the nightly update (needs the clock, set from teddyCloud) */
     maint_schedule_next();
     audio_board_set_timer_wakeup(maint_sleep_us());

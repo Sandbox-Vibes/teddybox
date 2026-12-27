@@ -495,6 +495,8 @@ static bool ears_pressed(void)
     return audio_board_ear_big() || audio_board_ear_small();
 }
 
+static void (*close_card)(void);
+
 /* a pressed ear means somebody wants to listen: start normally */
 static void check_ears(void)
 {
@@ -504,6 +506,11 @@ static void check_ears(void)
         result_set(L("cancelled (ear pressed)", "abgebrochen (Ohr gedrückt)"), time(NULL));
         rtc.run_start = 0;
         nvs_store();
+        if (close_card)
+        {
+            /* a file may just be written or renamed (#181) */
+            close_card();
+        }
         esp_restart();
     }
 }
@@ -682,8 +689,9 @@ static void finish(const char *fmt, int a, int b)
     nvs_store();
 }
 
-void maint_run(void)
+void maint_run(void (*before_restart)(void))
 {
+    close_card = before_restart;
     rtc_check();
     esp_log_level_set(TAG, ESP_LOG_INFO);
     const int64_t start = esp_timer_get_time();

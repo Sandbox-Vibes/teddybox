@@ -343,7 +343,7 @@ static void nightly_update(void)
     {
         old[i] = box->cloud[i].placed && card_id(i) != box->cloud[i].id;
     }
-    maint_run();
+    maint_run(NULL);
     char result[64];
     maint_last(result, sizeof(result));
     NOTE("update: %s", result);

@@ -9,7 +9,9 @@ SEED ?= 1
 ROUNDS ?= 20
 
 test: sim ops
+	./sim -cases
 	./sim $(SEED) $(ROUNDS)
+	./ops -cases
 	./ops $(SEED) $(or $(STARTS),6)
 
 # only the firmware's files see the card and the heap of sd.c
