@@ -7,7 +7,8 @@ also without Home Assistant, and an installer for new boxes. Per box:
   volume, sleep timer; battery, charger, headphones, WiFi signal
 - **Settings**: LED brightness, sound (EQ), maximum volume for speaker and
   headphones, lowest volume step, switch-off time, slap, tilt, both ears
-  switch off. Applied on the box at once and saved in its `teddybox.ini`.
+  switch off. Applied on the box at once (the switch-off time
+  from its next start) and saved in its `teddybox.ini`.
 - **Box**: address and setup page link, free memory, start time and reason,
   firmware slot, last nightly update; switch off, setup mode, original
   firmware

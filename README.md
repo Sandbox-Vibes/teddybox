@@ -79,7 +79,7 @@ issues (templates "Idea", "Test report").
 | Live events (RTNL: figure, playback, volume, ears, slap, tilt, charger) | to the manufacturer (`rtnl.bxcl.de`), or to teddyCloud with a patched CA | to teddyCloud only (`rtnl`, on) |
 | Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
-| Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent) |
+| Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent); one volume for speaker and headphones, the original keeps one for each (#197) |
 | Sound when put on the charger | two rising tones | the same tones, while the box is on |
 | System sounds | yes | the same sounds, read from the box's assets |
 | Firmware updates | from the manufacturer, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
@@ -246,7 +246,10 @@ Assistant names, the nightly update result) follow `text_language`
 
 Saving (tabs Connection and Box) writes `teddybox.ini`, stores the WiFi in
 the original firmware's format and restarts. Unused for 15 minutes, the box
-switches off. Cloud, MQTT and NFC do not run in setup mode.
+switches off; it also switches off when the battery reads below the critical
+level three times in a row (checked every 10 s, not on the charger), so a
+forgotten setup mode can not run the battery flat. Cloud, MQTT and NFC do not
+run in setup mode.
 
 ### Figures (setup page)
 
@@ -387,9 +390,11 @@ Written by the setup page; all keys are optional.
 | `tc_box_settings` | 1 | take over the box settings changed in teddyCloud (max. volume, LED, slap, as for the original firmware), see below; independent of the TeddyBox plugin |
 | `tc_remote` | 1 | remote control through the teddyCloud plugin: status, commands, crash log (needs `tc_web_port`), see "teddyCloud plugin" |
 | `tc_log`, `tc_firmware` | 0, 0 | reserved: whole log to teddyCloud, firmware updates from teddyCloud (not implemented yet) |
-| `idle_timeout` | 60 | seconds until power off |
+| `idle_timeout` | 60 | seconds until power off, 10 or more; read at the start, so a change from the plugin counts from the next start |
 | `speaker_eq` | `full` | `off`, `lowcut`, `full`, see Audio |
 | `led_brightness` | 3 | 0 (off) to 3 |
+| `charge_led` | 0 | charging light while switched off on the station, see "What works" |
+| `battery_test` | 0 | battery test mode, debug build only, see "Power" |
 | `slap`, `slap_reverse` | 3, 0 | slap on the side for next/previous chapter: 0 off, 1 firm to 5 light |
 | `tilt` | 3 | tilt for chapter/seek: 0 off, 1 far to 5 a little |
 | `update_hour` | 3 | nightly update, -1 off |
@@ -487,6 +492,12 @@ the nightly update) the new version is downloaded. If that fails, the `.old`
 version is played instead. `.old` files are removed once the new version is
 complete. A figure that is playing during the check is handled next time.
 Up to 128 figures per check.
+
+With a figure on the box at power on, it plays at once (the file on the card)
+and the check waits until the figure is removed and the hash check of its file
+is done, which can take a minute or more for a large file. Placing a figure
+again before that postpones it further. To fetch changed content right away:
+switch the box on without a figure, wait about 15 seconds, then place it.
 
 The answer also carries the box settings from teddyCloud (*Settings →
 box*, per box in the overlay; with "override cloud" off the values from
@@ -588,6 +599,7 @@ unfinished download, one after another.
   this version are skipped. **The tokens give access to the figure's content in
   the cloud: whoever has the SD card has them.** Delete the `TOKENS` folder to
   remove them.
+- At most 32 tonies per night, the rest follows in the next nights.
 - Planned when the box goes to sleep, at least one hour after the last run.
   Changing `update_hour` (setup page) plans it again for the new hour.
 - Needs a valid clock (set from teddyCloud on every connection; kept in deep
@@ -644,8 +656,8 @@ as for the figure names):
 ## Home Assistant
 
 With `mqtt_host` set, the box registers itself via MQTT discovery as device
-"TeddyBox" (`<id>` = `teddybox_<mac>`, 40 entities). The names below are the
-English ones; with `text_language = de` Home Assistant gets them in German.
+"TeddyBox" (`<id>` = `teddybox_<mac>`, 39 entities, one more in the debug build). The names below
+are the English ones; with `text_language = de` Home Assistant gets them in German.
 
 | Entities | |
 |---|---|
@@ -659,10 +671,12 @@ English ones; with `text_language = de` Home Assistant gets them in German.
 | Headphones, WiFi signal | |
 | LED brightness, Slap (sensitivity), Slap reversed, Tilt (sensitivity), Speaker sound | settings, applied at once and saved to the INI |
 | Stop, Next/Previous chapter, Power off | buttons |
+| Charging light (switched off) | setting, see "Charging light while switched off" under "What works" |
+| Battery test mode | setting, debug build only, see "Power" |
 | Start original firmware | button, disabled by default in Home Assistant |
 | Start setup | button: restarts into setup mode (in the home network, see "Setup page") |
 | Sleep timer | number in minutes (0 off, up to 240), shows the minutes left; see "Sleep timer" |
-| Diagnostics | free heap (now and minimum), start time, reason of the last start, firmware slot, last nightly update |
+| Diagnostics | free heap (now and minimum), start time, reason of the last start, firmware slot, last nightly update, battery curve (discharges learned), last discharge |
 
 Topics: `teddybox/<mac>/state` and `/diag` (JSON),
 `teddybox/<mac>/availability` (`online`/`offline`, also as last will) and
@@ -749,6 +763,10 @@ read from the flash dump):
 - 16 volume steps per output, speaker -20 dB to +2.5 dB, headphones -20 dB
   to -2 dB; each ear press moves one step. The percent values in Home
   Assistant and in the settings map onto these steps.
+- different from the original: one volume for both outputs. The original
+  keeps one for the speaker and one for the headphones; here only the maximum
+  is separate (`volume_max`, `volume_max_hdp`), and a volume above the maximum
+  of the output in use is lowered for good (#197).
 - `volume_min_db` (setup page: Box, "Lowest step"): the lowest step down to
   -40 dB; the steps up to the middle one are spread evenly down to it, the
   middle (the usual default volume) and everything above stay as in the
@@ -759,7 +777,8 @@ read from the flash dump):
   DAC_MOD_CLK 6.144 MHz, DOSR 128. The values taken over earlier from
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:
   high tones came out as strong spurs below them, nothing above 10 kHz
-  reached the speaker. See `docs/original-firmware.md`.
+  reached the speaker. The original firmware uses the same former values.
+  See `docs/original-firmware.md`.
 - **Charger sound**: put on the charger while it is on, the box plays the
   original firmware's two tones (587 Hz for 95 ms, then 880 Hz for 1.5 s,
   fading out) from the DAC's beep generator, at the current volume, also over
@@ -811,6 +830,9 @@ them (`decoder = adf`) is only in a build with ESP-ADF's pipeline, see below.
 - The task that decodes (18 KB stack, 11 KB used) is created once at power on
   and stays: a heap cut up by downloads and TLS handshakes cannot stop a
   start. With ESP-ADF's pipeline it is created for every playback.
+  If the start fails anyway, the box tries again and then gives up cleanly
+  (LED "failed", `Pipeline did not start`) instead of looking as if it
+  played.
 - Output is bit exact with the libopus reference (32 bit multiply path, as
   on every 32 bit CPU): `tests/qemu/qemu_codec_test.c` and
   `celt_host_reference.c`.
@@ -877,8 +899,10 @@ often right after a long download.
 - Playback reopens and retries failed reads. While the figure is still
   downloading it waits up to 3 s for data instead of treating it as the end.
 - Downloads are written in 4 KiB blocks aligned to the file offset. A failed
-  write reopens the file and retries up to 3 times. `received` only counts
+  write reopens the file and retries up to 4 times. `received` only counts
   data that reached the card, so a resume continues at the right place.
+- The 3 s are per attempt: as long as the download runs, the playback asks
+  again and goes on once the data is there.
 - **While a figure waits for its download** (the saved position can be far
   into the file) the box does not count as idle: it does not switch off, and
   the low battery warning waits. Slaps change the chapter while waiting, a
@@ -921,6 +945,25 @@ often right after a long download.
   teddyCloud encodes files and playlists faster than real time, a radio
   only in real time, so this was finite content played to its end
   (`Stream played to the end …: not requested again`).
+
+### Full SD card
+
+TeddyBox never deletes a figure to make room, and a download does not check
+the free space first. Read in the code, not tried on a box:
+
+- Hardly any space left: after several attempts the network error sound
+  plays, although the network is fine (the log says `Connection lost` too).
+  If the freshness check had parked a previous version (`.old`), that one is
+  played instead.
+- Space for the beginning only: the figure plays up to where the card was
+  full and stops without a sound. The part stays as `.tmp`; the nightly
+  update tries it again and does not get further either.
+- Figures that are complete on the card play as before.
+- Setup page: an upload that does not fit is refused. Settings are written to
+  a new file first, so the old `teddybox.ini` stays if that fails.
+
+The tab Figures on the setup page shows the free space; delete figures there
+to make room. Making room automatically is an idea (#199).
 
 ### Diagnostics in the log
 
@@ -1067,6 +1110,19 @@ builds a firmware with the options of `sdkconfig.debug` (menu "TeddyBox" in
   output and figure, then a summary per minute. Shows whether the loudest
   volume steps clip loud content (#93).
 
+Two scripts read that log without a serial adapter (Python 3, no extra
+packages); the box has to be in setup mode in the home network:
+
+- `tools/logfetch.py <box>.local` downloads `tb_log.txt` into
+  `./teddybox-logs/` and runs the check; `--delete` empties the log on the
+  box afterwards, `--watch` waits for setup mode and fetches every time the
+  box appears.
+- `tools/logcheck.py <log> [...]` prints a Markdown report for a test report
+  issue: sessions and versions, crashes and resets, power offs without an
+  unmounted SD card, memory minima, audio gaps, TLS failures. Exit code 0 (no
+  findings), 1 (warnings), 2 (errors). WiFi names, passwords and IP addresses
+  are left out of the report.
+
 ## Crash dumps
 
 On a crash (exception, watchdog) the box writes a core dump to the
@@ -1094,6 +1150,9 @@ teddyCloud (`cloud_host`) and the MQTT broker (`mqtt_host`), plus WiFi,
 DHCP, ARP and DNS lookups for those host names in the local network. No
 time servers (the time comes from teddyCloud), no telemetry. It shows up
 in the router as `teddybox-xxxx`. Inbound, nothing listens in normal mode.
+teddyCloud's box port is TLS with the box certificate. MQTT (with its user
+and password) and teddyCloud's web port (tonie names, plugin) are not
+encrypted: use them in a network you trust.
 
 In setup mode in the home network the box also serves the setup page,
 answers mDNS for `teddybox-xxxx.local`, and on "Install vX.Y.Z" downloads
@@ -1230,6 +1289,26 @@ python3 tools/teddybox_install.py backup.bin --boot ota_0   # the slot TeddyBox 
 Both only offer slots that hold a complete TeddyBox or original EU image
 (checksum and SHA-256 checked in the backup) and write only the boot
 selection.
+
+**The original firmware can overwrite TeddyBox.** While it runs with
+internet access, the original firmware looks for updates. It writes an
+update into the slot it lists as free in NVS (`TB_OTA/FREE`), boots it and
+confirms it itself, so the bootloader does not go back to TeddyBox. TeddyBox
+never changes `TB_OTA`, and the installer puts TeddyBox into exactly that
+free slot, so on a box with TeddyBox the update usually lands on TeddyBox.
+Seen in a flash dump: v5.236.0 went into the slot that was free before, and
+`TB_OTA` swapped `EU` and `FREE`. If you only need the original firmware for
+a moment, keep the box offline. If it has to go online, keep your backup and
+expect to install TeddyBox again afterwards. Make a new backup first: the
+installer then finds the new layout.
+
+**Passing a TeddyBox on** needs neither the original firmware nor a factory
+reset: the tonies account is not stored on the box, and TeddyBox does not
+use one. The new owner sets their own WiFi, and their teddyCloud if they use
+one, on the setup page. The previous owner can remove the box from their
+household in the Tonies app or on my.tonies.com. TeddyBox itself cannot join
+a household. Not tested yet: whether the Boxine cloud (`boxine_fallback`)
+still delivers content to a box without a household (issue #172).
 
 ## Firmware updates
 
