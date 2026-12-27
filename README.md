@@ -123,10 +123,15 @@ issues (templates "Idea", "Test report").
   (GPIO8, 100k/100k), on the measured (loaded) voltage, read every 2 s and
   smoothed:
   - **low** below `BAT_LOW_LEVEL_D` (3.67 V) for 60 s: warning sound, once
-    per discharge, as soon as no story plays; ok again above
+    per discharge, as soon as no story plays or waits for its download; ok again above
     `BAT_LOW_LEVEL_U` (3.70 V)
   - **critical** below `BAT_CRITICAL` (3.60 V) for 30 s: announcement, then
-    the box switches off
+    the box switches off and **stays locked until it was on the station for
+    about 5 minutes** (also after the power was away): switched on earlier,
+    the LED blinks red 3 times and the box sleeps again, without a sound,
+    WiFi, setup page or nightly update. A battery at least 0.3 V above
+    `BAT_CRITICAL` (another pack, charged elsewhere) ends the lock at once.
+    Not shown in Home Assistant, the box is offline then
   - never while on the charger. The confirmation times keep the short dip
     when a figure starts (amplifier, WiFi, download; ~100 mV for half a
     minute) from counting as low
@@ -691,7 +696,9 @@ the long gestures also work upright. The original firmware's "both ears
 5 s" (WiFi setup / offline mode) does nothing in TeddyBox. The gestures with both
 ears run outside the main loop (in the I/O task with the accelerometer and
 the battery), so restart and the switch to the original firmware also work
-when the main loop hangs.
+when the main loop hangs: the main loop is asked first, to end a download and
+unmount the SD card, and has 3 s to begin with it and 30 s to finish. An ear
+during the nightly update unmounts the card before the restart as well.
 
 ## LED
 
@@ -706,6 +713,7 @@ battery low or an error, red = WiFi problem); brightness: `led_brightness`.
 | blue/green, slow | plays while the rest still downloads | – |
 | orange | battery low: right from the start if the battery is below `BAT_LOW_LEVEL_D` at rest when the box is switched on, otherwise after 60 s below it (see "Power") | orange: battery low |
 | red | battery empty: during the announcement, until the box switches off | red: battery empty |
+| red, 3 blinks, then off | switched on with an empty battery: charge it for 5 minutes first | – |
 | blue/orange | as the two above, battery low | – |
 | orange blinking | the figure cannot be played (no content, download failed, not enough memory) | orange blinking: error |
 | red pulsing slowly (idle) | no WiFi for more than 30 s; figures on the SD card still play (green) | red blinking: WiFi problem |
@@ -871,6 +879,16 @@ often right after a long download.
 - Downloads are written in 4 KiB blocks aligned to the file offset. A failed
   write reopens the file and retries up to 3 times. `received` only counts
   data that reached the card, so a resume continues at the right place.
+- **While a figure waits for its download** (the saved position can be far
+  into the file) the box does not count as idle: it does not switch off, and
+  the low battery warning waits. Slaps change the chapter while waiting, a
+  chapter that is already there starts at once. A figure taken off ends the
+  wait at once; its download goes on for 3 s, so if the reader only lost the
+  tag for a moment, nothing is aborted.
+- An unfinished `.tmp` whose length no longer fits what teddyCloud offers
+  (new content on the figure) is downloaded from the start instead of being
+  continued. New content of exactly the same length is only noticed by the
+  hash check.
 - A download that loses its connection midway is resumed automatically
   with `Range` while the figure stays on the box and keeps playing what is
   there: up to 6 attempts after 2, 4, 8, 15, 30 and 30 s, counted again
@@ -1357,7 +1375,16 @@ work by itself. `make -C tests/host/box_sim mosquitto MOSQUITTO=<path>` runs
 all Home Assistant commands, once, twice and stored (`retain`), against a real
 mosquitto that is restarted in between.
 
-`tests/host/setup_sim` does the same for the setup mode (needs ESP-IDF's
+Both `./sim -cases` and `./ops -cases` play single stories step by step, one
+for each bug fixed there: a long wait for a download, a tag lost for a second,
+changed content, an ear gesture during a download, or a warning
+at the wrong moment.
+
+`tests/host/lock_sim` puts an empty box on the station, takes it off, tries to
+start it and takes its battery out in random order: it must not start after
+less than about 5 minutes of charging, and always after that.
+
+`tests/host/setup_sim` does the same as `ops` for the setup mode (needs ESP-IDF's
 cJSON): a browser asks for everything in any order, next to an online update,
 and leaves by saving, both ears, an empty battery or by going away. Only one
 update may write, none may be cut off by a restart, and what the page reports

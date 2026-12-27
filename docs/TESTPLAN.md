@@ -47,10 +47,10 @@ Notes:
 | T04 | Interrupted update | Switch the WiFi off (or the router) during the download of an update | the box keeps running the old version, no broken slot |
 | T05 | NFC | All available figures (ideally 20 different, incl. custom tags), together at least 60 placements, each figure at least 3 times; then one figure 50 times; once a second tag next to the figure. With fewer than 20 figures the report says how many | no missed or wrong read |
 | T06 | Playback | Long figure: skip forward/back, pause by removing, put back; headphones in/out | position kept, volume limits correct, no stutter |
-| T07 | Download | New figure from teddyCloud; interrupt the download (remove figure / WiFi off), resume | complete file, plays, checksum ok |
+| T07 | Download | New figure from teddyCloud; interrupt the download (remove figure / WiFi off), resume; while it downloads skip to a late chapter and wait longer than `idle_timeout`; restart by ears during a download | complete file, plays, checksum ok; the box stays on while it waits; log after the restart: `SD card unmounted` |
 | T08 | Sleep | 20 sleep/wake cycles (idle power off, ears to wake), at least 5 with a figure on it | every wake works, no restart loops |
-| T09 | Charging | Switched off on the station for a full charge; Home Assistant "Charging" | charges, LED as documented, state correct |
-| T10 | Battery | Run until low battery and shutdown (or use a run from the battery test) | warning once, clean shutdown at critical, starts again after charging |
+| T09 | Charging | Switched off on the station for a full charge; Home Assistant "Charging". Put on the station while it is on, idle and with a story | charges, LED as documented, state correct; charger sound once each time, the story goes on |
+| T10 | Battery | Run until low battery and shutdown (or use a run from the battery test) | warning once, clean shutdown at critical; switched on without charging: 3 red blinks, off again; starts after 5 min on the station |
 | T11 | WiFi | Restart the router while the box is on; take the box out of range for 5 min | reconnects by itself; offline LED; SD figures keep playing |
 | T12 | Home Assistant | Restart Home Assistant / the MQTT broker | entities come back, commands work |
 | T13 | Setup page | Change and save settings in every tab; restart the box | values kept, `teddybox.ini` valid |

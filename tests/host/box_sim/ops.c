@@ -933,7 +933,12 @@ static void one_case(void)
     {
         BUG("heard %x after %d s", heard.id, (int)((esp_timer_get_time() - t0) / 1000000));
     }
-    sim_sleep(1000);
+    /* a warning queued during the wait stopped it after 0.2 s (#193) */
+    sim_sleep(6000);
+    if (heard.id != 0x2000 || !pb_is_playing())
+    {
+        BUG("figure stopped by %x", heard.id);
+    }
     put(0, -1);
     WAIT(heard.id == SOUND_ID, 15000, "battery warning when idle");
     box->ok = true;
