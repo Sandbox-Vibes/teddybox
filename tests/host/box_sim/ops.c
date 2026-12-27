@@ -52,7 +52,7 @@ static const char *const end_name[] = {"both ears", "Home Assistant", "sleep tim
 static struct
 {
     char rtc[512];
-    bool ok, kept; /* the RTC memory is valid */
+    bool ok, locked, kept; /* the RTC memory is valid */
     int last;  /* how the last start ended */
     bool setup;
     settings_t settings;
@@ -320,6 +320,21 @@ void discharge_tick(void) {}
 void discharge_critical(void) {}
 void charge_init(void) {}
 void charge_station(bool on) { (void)on; }
+/* locked after a critical shutdown: the next start has to sleep again at once */
+void charge_lock(void) { box->locked = true; }
+bool charge_locked(void) { return box->locked; }
+uint64_t charge_lock_wake_us(void) { return 0; }
+static bool blinked;
+void charge_lock_blink(void) { blinked = true; }
+void audio_board_sleep_unstarted(void)
+{
+    if (!box->locked || !blinked || watches || wifi_up || pb_is_playing())
+    {
+        BUG("asleep: locked %d, blinked %d, %d tasks, WiFi %d", box->locked, blinked, watches, wifi_up);
+    }
+    box->locked = false; /* charged */
+    _exit(OFF);
+}
 static atomic_bool main_hangs;
 void charge_tick(void)
 {
@@ -957,6 +972,12 @@ static void start(void)
     {
         put(0, resume);
     }
+    if (box->locked)
+    {
+        xTaskCreate(box_task, "main", 8192, NULL, 1, NULL);
+        sim_sleep(10000);
+        BUG("starts with an empty battery");
+    }
     if (box->setup)
     {
         xTaskCreate(box_task, "main", 8192, NULL, 1, NULL);
@@ -1041,7 +1062,7 @@ static void fresh_card(void)
     {
         new_content(i, 0x1000 + i);
     }
-    box->kept = box->setup = false;
+    box->kept = box->setup = box->locked = false;
     box->figure = -1;
 }
 /* every place that asks for memory gets none once: at its first, second or

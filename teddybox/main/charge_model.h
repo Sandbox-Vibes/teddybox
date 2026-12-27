@@ -50,3 +50,11 @@ int charge_learn(int full_min, int start_pct, int end_pct, int dur_min);
    cap (the charge counted as full, or the start level is unknown). */
 int charge_cap_pct(int start_pct, int dur_min, int full_min, int full);
 
+/* Lock after a critical shutdown (#173): whether a box that is on the station
+   now, since start_s, has charged long enough to be used again. lock_s: when
+   it was locked, a charge that was noted as going on since before does not
+   count. 5 minutes; the box looks every 5 minutes there in deep sleep, and
+   its clock comes a little early. */
+#define CHARGE_UNLOCK_S (4 * 60 + 30)
+int charge_unlocks(long long start_s, long long lock_s, long long now_s);
+

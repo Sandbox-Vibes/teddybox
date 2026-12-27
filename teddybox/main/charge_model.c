@@ -62,3 +62,9 @@ int charge_cap_pct(int start_pct, int dur_min, int full_min, int full)
     return cap > 100 ? 100 : cap;
 }
 
+int charge_unlocks(long long start_s, long long lock_s, long long now_s)
+{
+    /* after a power loss the clock starts again and lock_s is anything */
+    long long from = lock_s > start_s && lock_s <= now_s ? lock_s : start_s;
+    return now_s - from >= CHARGE_UNLOCK_S;
+}

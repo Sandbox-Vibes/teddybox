@@ -282,11 +282,108 @@ static void charge_vlog_dump(void)
     vl.dumped = vl.n;
 }
 
+#define LOCK_KEY "empty"
+/* a battery at rest this far above the critical level is charged; right after
+   a critical shutdown it recovered by less than 100 mV in 17 h */
+#define LOCK_CHARGED_MV 300
+static RTC_NOINIT_ATTR int64_t lock_s;
+static int8_t locked = -1; /* as in NVS, -1: not read yet */
+
+static bool lock_read(void)
+{
+    if (locked < 0)
+    {
+        nvs_handle_t h;
+        uint8_t on = 0;
+        if (nvs_ns(&h, NVS_READONLY))
+        {
+            nvs_get_u8(h, LOCK_KEY, &on);
+            nvs_close(h);
+        }
+        locked = on != 0;
+    }
+    return locked == 1;
+}
+
+static void lock_write(bool on)
+{
+    nvs_handle_t h;
+    if (nvs_ns(&h, NVS_READWRITE))
+    {
+        nvs_set_u8(h, LOCK_KEY, on);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    locked = on;
+}
+
+void charge_lock(void)
+{
+    lock_s = now_s();
+    lock_write(true);
+    ESP_LOGW(TAG, "Battery empty: locked until it was on the charger for 5 min");
+}
+
+/* while the box is seen on the station */
+static void lock_tick(void)
+{
+    if (lock_read() && charge_unlocks(cs.start_s, lock_s, now_s()))
+    {
+        ESP_LOGI(TAG, "Charged for 5 min after the battery was empty: unlocked");
+        lock_write(false);
+    }
+}
+
+bool charge_locked(void)
+{
+    if (!lock_read())
+    {
+        return false;
+    }
+    uint32_t vbat = 0, vchg = 0;
+    if (!cs.active && battery_probe(&vbat, &vchg) && vbat >= settings_get()->bat_critical_mv + LOCK_CHARGED_MV)
+    {
+        ESP_LOGI(TAG, "Battery at %lu mV: charged, unlocked", (unsigned long)vbat);
+        lock_write(false);
+        return false;
+    }
+    return true;
+}
+
+uint64_t charge_lock_wake_us(void)
+{
+    if (!lock_read() || !cs.active)
+    {
+        return 0;
+    }
+    int64_t now = now_s(), from = lock_s > cs.start_s && lock_s <= now ? lock_s : cs.start_s;
+    int64_t left = CHARGE_UNLOCK_S - (now - from);
+    return (uint64_t)((left > 0 ? left : 0) + 2) * 1000000ULL;
+}
+
+void charge_lock_blink(void)
+{
+    led_init();
+    for (int i = 0; i < 3; i++)
+    {
+        led_set_rgb(20, 0, 0);
+        vTaskDelay(pdMS_TO_TICKS(250));
+        led_set_rgb(0, 0, 0);
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+    /* a held ear would wake the box again at once */
+    for (int i = 0; i < 100 && audio_board_ears_pressed(); i++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
 void charge_station(bool on_station)
 {
     if (on_station)
     {
         start_session();
+        lock_tick();
         charge_vlog();
     }
     else
@@ -337,6 +434,7 @@ void charge_tick(void)
     if (chg)
     {
         start_session();
+        lock_tick();
         charge_vlog();
         return;
     }
@@ -406,6 +504,10 @@ charge_display_result_t charge_display(uint64_t until_timer_us)
         if (i % 10 == 0)
         {
             charge_vlog();
+            if (!off_station)
+            {
+                lock_tick();
+            }
             if (audio_board_ears_pressed())
             {
                 r = CHARGE_DISPLAY_START;

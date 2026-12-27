@@ -178,6 +178,8 @@ bool audio_board_charger_present(void);
 bool audio_board_ears_pressed(void);
 /* back to deep sleep with the peripherals off (after the charging light) */
 void audio_board_sleep_again(void);
+/* the same at any start, also after a reset with the peripherals on */
+void audio_board_sleep_unstarted(void);
 /* additional timer wake for the next deep sleep (0 = none) */
 void audio_board_set_timer_wakeup(uint64_t us);
 esp_err_t audio_board_sdcard_unmount(void);

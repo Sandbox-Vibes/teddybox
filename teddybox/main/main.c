@@ -641,8 +641,13 @@ void app_main(void)
     const bool battery_test = charge_battery_test_enabled();
     audio_board_set_battery_test(battery_test);
     bool battery_test_start = false;
-    const bool maint_mode = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
-    audio_board_set_timer_wakeup(maint_sleep_us());
+    /* switched off because the battery was empty, and not charged since: no
+       start and no nightly update (#173). A new firmware on probation has to
+       start, see below. */
+    bool locked = charge_locked() && !ota_on_probation();
+    const bool maint_mode = !locked && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
+    /* locked: no wake for an update that is overdue */
+    audio_board_set_timer_wakeup(locked ? charge_lock_wake_us() : maint_sleep_us());
     /* 28 Nov: a test firmware, installed and then put on the charger, went
        straight back to sleep before it had confirmed itself; the next start
        rolled it back to the previous one. On probation: always start. */
@@ -651,7 +656,8 @@ void app_main(void)
         /* switched off on the station: charging light until an ear is
            pressed (then start normally), the box is taken off or the nightly
            update is due (both: sleep) */
-        charge_display_result_t r = charge_display(maint_sleep_us());
+        charge_display_result_t r = charge_display(locked ? charge_lock_wake_us() + 1000000 : maint_sleep_us());
+        locked = locked && charge_locked();
         /* battery test: taken off (the station lost power), start and play */
         if (r == CHARGE_DISPLAY_REMOVED && battery_test)
         {
@@ -659,9 +665,16 @@ void app_main(void)
         }
         if (r != CHARGE_DISPLAY_START && !(r == CHARGE_DISPLAY_REMOVED && battery_test))
         {
-            audio_board_set_timer_wakeup(r == CHARGE_DISPLAY_TIMER ? 1000000ULL : maint_sleep_us());
+            audio_board_set_timer_wakeup(r == CHARGE_DISPLAY_TIMER ? 1000000ULL : locked ? charge_lock_wake_us() : maint_sleep_us());
             audio_board_sleep_again();
         }
+    }
+    if (locked)
+    {
+        ESP_LOGW(TAG, "Battery empty, not charged yet: not starting");
+        charge_lock_blink();
+        audio_board_set_timer_wakeup(charge_lock_wake_us());
+        audio_board_sleep_unstarted();
     }
     battery_test_start = battery_test_start || audio_board_battery_test_started();
 
@@ -1241,6 +1254,7 @@ void app_main(void)
         {
             ESP_LOGW(TAG, "Battery critical (%lu mV), shutting down", (unsigned long)battery_get_mv());
             discharge_critical();
+            charge_lock();
             ledman_set_system(LED_SYSTEM_EMPTY); /* red until off */
             /* no new cloud step: with the tonie stopped the freshness check
                started next to the announcement (log 8, 18 Dec: TLS failed

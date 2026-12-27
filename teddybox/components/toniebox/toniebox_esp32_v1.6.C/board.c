@@ -34,6 +34,7 @@
 #include "periph_lcd.h"
 #include "periph_adc_button.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 
 #include "driver/rtc_io.h"
 #include "esp_adc/adc_oneshot.h"
@@ -596,6 +597,20 @@ void audio_board_sleep_again(void)
     gpio_hold_en(SD_POWER_GPIO);
     gpio_deep_sleep_hold_en();
     audio_board_deep_sleep();
+}
+
+void audio_board_sleep_unstarted(void)
+{
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP)
+    {
+        /* the pins are not held from a sleep before */
+        gpio_hold_dis(POWER_GPIO);
+        gpio_hold_dis(SD_POWER_GPIO);
+        audio_board_power(false);
+        gpio_set_direction(POWER_GPIO, GPIO_MODE_OUTPUT);
+        gpio_set_direction(SD_POWER_GPIO, GPIO_MODE_OUTPUT);
+    }
+    audio_board_sleep_again();
 }
 
 bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)

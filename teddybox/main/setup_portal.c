@@ -1452,6 +1452,7 @@ void setup_portal_run(void)
                 if (bat_low >= 3)
                 {
                     ESP_LOGW(TAG, "Battery critical in setup mode (%" PRIu32 " mV), switching off", vbat);
+                    charge_lock();
                     httpd_stop(server);
                     esp_wifi_stop();
                     return;

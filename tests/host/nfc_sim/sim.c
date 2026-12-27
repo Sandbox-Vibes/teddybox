@@ -94,7 +94,7 @@ void pb_play_content_token(uint64_t uid, const uint8_t *tok)
     for (int i = 0; i < 32; i++) ok &= tok[i] == tag_mem(uid, i);
     if (ok) tokens_ok++; else tokens_bad++;
 }
-void pb_stop(void) { if (n_stop < 8) stop_at[n_stop++] = now_ms; if (sim_verbose) printf("%8.3fs  >> stop\n", sim_now()); }
+void pb_figure_gone(void) { if (n_stop < 8) stop_at[n_stop++] = now_ms; if (sim_verbose) printf("%8.3fs  >> stop\n", sim_now()); }
 
 void nfc_mainthread(void *arg);
 int main(int argc, char **argv)
