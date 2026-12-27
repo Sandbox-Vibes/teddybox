@@ -34,7 +34,7 @@
 #include "ota.h"
 #include "rtnl.h"
 #include "sfx.h"
-#include "tb_i2c.h"
+#include "i2c_bus.h"
 #include "tc_remote.h"
 #include "tonie_names.h"
 #include "tonie_seen.h"
@@ -110,8 +110,13 @@ bool audio_board_battery_test_started(void) { return false; }
 const char *audio_board_wake_info(void) { return ""; }
 void audio_board_set_charger(bool on) { (void)on; }
 bool audio_board_selftest(char *failed, size_t n) { (void)failed, (void)n; return true; }
-esp_err_t sdcard_mount(void) { return ESP_OK; }
-esp_err_t sdcard_unmount(void)
+esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mode_t mode)
+{
+    (void)set, (void)mode;
+    return ESP_OK;
+}
+audio_hal_handle_t audio_board_get_hal(void) { return &AUDIO_CODEC_DAC3100_DEFAULT_HANDLE; }
+esp_err_t audio_board_sdcard_unmount(void)
 {
     if (sd_open_files())
     {
@@ -136,7 +141,7 @@ static esp_err_t lis_fetch(lis3dh_t l, float *a)
 audio_board_handle_t audio_board_init(void)
 {
     lis.fetch = lis_fetch;
-    dac3100_init();
+    dac3100_init(NULL);
     return &board;
 }
 
@@ -250,23 +255,28 @@ esp_err_t trf7962a_xmit(trf7962a_t c, uint8_t *tx, uint8_t txl, uint8_t *rx, uin
 /* DAC: its registers */
 static _Atomic uint8_t dac[256][128];
 static atomic_int dac_page;
-esp_err_t tb_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t v)
+i2c_bus_handle_t i2c_bus_create(i2c_port_t port, i2c_config_t *cfg)
 {
-    (void)addr;
-    if (reg == 0)
+    (void)port, (void)cfg;
+    return dac;
+}
+esp_err_t i2c_bus_write_bytes(i2c_bus_handle_t bus, int addr, uint8_t *reg, int reg_len, uint8_t *data, int len)
+{
+    (void)bus, (void)addr, (void)reg_len, (void)len;
+    if (*reg == 0)
     {
-        dac_page = v;
+        dac_page = *data;
     }
     else
     {
-        dac[dac_page][reg & 127] = v;
+        dac[dac_page][*reg & 127] = *data;
     }
     return ESP_OK;
 }
-esp_err_t tb_i2c_read(uint8_t addr, uint8_t reg, uint8_t *v, size_t len)
+esp_err_t i2c_bus_read_bytes(i2c_bus_handle_t bus, int addr, uint8_t *reg, int reg_len, uint8_t *out, int len)
 {
-    (void)addr, (void)len;
-    *v = dac_page == 0 && reg == 67 ? (headphones ? 0x20 : 0) : dac[dac_page][reg & 127];
+    (void)bus, (void)addr, (void)reg_len, (void)len;
+    *out = dac_page == 0 && *reg == 67 ? (headphones ? 0x20 : 0) : dac[dac_page][*reg & 127];
     return ESP_OK;
 }
 static bool silent(void) { return dac3100_get_output() == DAC3100_OUT_SPEAKER ? dac[1][42] == 0 : !(dac[1][40] & 4); }

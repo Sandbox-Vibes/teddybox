@@ -25,15 +25,19 @@
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "freertos/task.h"
 #include "esp_log.h"
-#include "tb_i2c.h"
+#include "driver/i2c.h"
+#include "i2c_bus.h"
+#include "driver/gpio.h"
+#include "board.h"
 
 #include "dac3100.h"
 #include "speaker_eq.h"
 
 static const char *TAG = "DAC3100";
 
+static bool codec_init_flag;
+static i2c_bus_handle_t i2c_handle;
 static uint8_t reg_cache[14][256];
 static uint8_t reg_page = 0;
 
@@ -125,6 +129,40 @@ uint16_t ofwButtonFreqTable[5][4][2] = {
         {0x0506, 0x7FE6}  //--
     }};
 
+audio_hal_func_t AUDIO_CODEC_DAC3100_DEFAULT_HANDLE = {
+    .audio_codec_initialize = dac3100_init,
+    .audio_codec_deinitialize = dac3100_deinit,
+    .audio_codec_ctrl = dac3100_ctrl_state,
+    .audio_codec_config_iface = dac3100_config_i2s,
+    .audio_codec_set_mute = dac3100_set_mute,
+    .audio_codec_set_volume = dac3100_set_volume,
+    .audio_codec_get_volume = dac3100_get_volume,
+};
+
+static int i2c_init()
+{
+    int res;
+    i2c_config_t dac3100_i2c_cfg = {
+        .mode = I2C_MODE_MASTER,
+        .sda_pullup_en = GPIO_PULLUP_ENABLE,
+        .scl_pullup_en = GPIO_PULLUP_ENABLE,
+        .master.clk_speed = 400000};
+    res = get_i2c_pins(I2C_NUM_0, &dac3100_i2c_cfg);
+    i2c_handle = i2c_bus_create(I2C_NUM_0, &dac3100_i2c_cfg);
+
+    if (!i2c_handle)
+    {
+        ESP_LOGE(TAG, "I2C init failed");
+    }
+    return res;
+}
+
+/* a disturbed transfer once more: the DAC has pages, one lost page register
+   sends the rest of a sequence to the wrong registers, up to no sound until
+   the next restart. Repeating a register write or read does no harm. Only
+   after a transfer that worked: a dead bus costs its timeout every time. */
+static bool bus_ok = true;
+
 static esp_err_t dac3100_write_reg(uint8_t reg_add, uint8_t data)
 {
     if (reg_add == 0)
@@ -135,12 +173,23 @@ static esp_err_t dac3100_write_reg(uint8_t reg_add, uint8_t data)
     {
         reg_cache[reg_page][reg_add] = data;
     }
-    return tb_i2c_write_reg(DAC3100_ADDR, reg_add, data);
+    esp_err_t err = i2c_bus_write_bytes(i2c_handle, DAC3100_ADDR, &reg_add, sizeof(reg_add), &data, sizeof(data));
+    if (err != ESP_OK && bus_ok)
+    {
+        err = i2c_bus_write_bytes(i2c_handle, DAC3100_ADDR, &reg_add, sizeof(reg_add), &data, sizeof(data));
+    }
+    bus_ok = err == ESP_OK;
+    return err;
 }
 
 static esp_err_t dac3100_read_reg(uint8_t reg_add, uint8_t *p_data)
 {
-    esp_err_t err = tb_i2c_read(DAC3100_ADDR, reg_add, p_data, 1);
+    esp_err_t err = i2c_bus_read_bytes(i2c_handle, DAC3100_ADDR, &reg_add, sizeof(reg_add), p_data, 1);
+    if (err != ESP_OK && bus_ok)
+    {
+        err = i2c_bus_read_bytes(i2c_handle, DAC3100_ADDR, &reg_add, sizeof(reg_add), p_data, 1);
+    }
+    bus_ok = err == ESP_OK;
 
     if (err == ESP_OK)
     {
@@ -148,6 +197,11 @@ static esp_err_t dac3100_read_reg(uint8_t reg_add, uint8_t *p_data)
     }
 
     return err;
+}
+
+bool dac3100_initialized()
+{
+    return codec_init_flag;
 }
 
 void dac3100_read_all()
@@ -224,7 +278,7 @@ esp_err_t dac3100_beep(uint16_t index, uint32_t length)
     return dac3100_beep_generate(pBeep[index][0], pBeep[index][1], length);
 }
 
-esp_err_t dac3100_init(void)
+esp_err_t dac3100_init(audio_hal_codec_config_t *cfg)
 {
     ESP_LOGI(TAG, "dac3100 init");
 
@@ -233,6 +287,8 @@ esp_err_t dac3100_init(void)
         dac_lock = xSemaphoreCreateRecursiveMutexStatic(&dac_lock_buf);
     }
     DAC_LOCK();
+
+    i2c_init();
 
     /* from datasheet */
 
@@ -283,7 +339,7 @@ esp_err_t dac3100_init(void)
     dac3100_write_reg(DAC_DOSR_VAL_MSB, 0x00); // DOSR = 128
     dac3100_write_reg(DAC_DOSR_VAL_LSB, 0x80);
 
-    vTaskDelay(pdMS_TO_TICKS(10));
+    vTaskDelay(10 / portTICK_RATE_MS);
 
     dac3100_write_reg(CODEC_IF_CTRL1, 0x00); // 00:Codec IF=I2S, 00: Codec IF WL=16 bits, 0:BCLK=Input, 0:WCKL=Output, 0:reserved        // w IF statt INT
 
@@ -321,6 +377,16 @@ esp_err_t dac3100_deinit(void)
     DAC_LOCK();
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
     dac3100_write_reg(SOFTWARE_RESET, 0x01);
+    return ESP_OK;
+}
+
+esp_err_t dac3100_ctrl_state(audio_hal_codec_mode_t mode, audio_hal_ctrl_t ctrl_state)
+{
+    return ESP_OK;
+}
+
+esp_err_t dac3100_config_i2s(audio_hal_codec_mode_t mode, audio_hal_codec_i2s_iface_t *iface)
+{
     return ESP_OK;
 }
 
@@ -448,7 +514,7 @@ static void dac3100_dac_off(void)
         {
             break;
         }
-        vTaskDelay(pdMS_TO_TICKS(5));
+        vTaskDelay(5 / portTICK_RATE_MS);
     }
 }
 
@@ -546,17 +612,17 @@ esp_err_t dac3100_set_output(dac3100_output_t output)
     dac3100_write_reg(L_VOL_TO_HPL, 0x7F);
     dac3100_write_reg(R_VOL_TO_HPR, 0x7F);
     dac3100_write_reg(L_VOL_TO_SPK, 0x7F);
-    vTaskDelay(pdMS_TO_TICKS(50));
+    vTaskDelay(50 / portTICK_RATE_MS);
     dac3100_write_reg(HPL_DRIVER, 0x00);
     dac3100_write_reg(HPR_DRIVER, 0x00);
     dac3100_write_reg(SPK_DRIVER, 0x00);
-    vTaskDelay(pdMS_TO_TICKS(50));
+    vTaskDelay(50 / portTICK_RATE_MS);
     dac3100_dac_off();
     dac3100_write_eq(output == DAC3100_OUT_SPEAKER);
     dac3100_write_reg(PAGE_CONTROL, DAC_OUT_VOL);
     dac3100_write_reg(HP_DRIVERS, 0x00);
     dac3100_write_reg(SPK_AMP, 0x00);
-    vTaskDelay(pdMS_TO_TICKS(50));
+    vTaskDelay(50 / portTICK_RATE_MS);
 
     cur_output = output;
     if (output == DAC3100_OUT_HEADPHONE)
@@ -573,7 +639,7 @@ esp_err_t dac3100_set_output(dac3100_output_t output)
         cur_data_path = 0xFD; /* both DACs get (L+R)/2, the speaker is fed from the left one */
     }
     dac3100_set_mute(cur_muted);
-    vTaskDelay(pdMS_TO_TICKS(50));
+    vTaskDelay(50 / portTICK_RATE_MS);
     dac3100_dac_on();
     dac3100_apply_volume();
 
@@ -613,5 +679,10 @@ esp_err_t dac3100_set_volume(int volume)
     DAC_LOCK();
     cur_volume = volume;
     dac3100_apply_volume();
+    return ESP_OK;
+}
+
+esp_err_t dac3100_get_volume(int *volume)
+{
     return ESP_OK;
 }

@@ -806,7 +806,7 @@ static void switch_on(void)
 {
     faults_off();
     cloud_init();
-    pb_init();
+    pb_init(NULL);
     esp_timer_handle_t w;
     esp_timer_create(&(esp_timer_create_args_t){.callback = check_watch}, &w);
     esp_timer_start_periodic(w, 500000);

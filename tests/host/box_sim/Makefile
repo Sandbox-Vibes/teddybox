@@ -3,8 +3,8 @@ MAIN := ../../../teddybox/main
 TB := ../../../teddybox/components/toniebox
 FW := $(addprefix $(MAIN)/,playback.c pb_pipe_own.c audio_pipe.c readahead.c taf_verify.c mempeak.c ogg_pos.c cloud.c cloud_download.c cloud_resume.c cloud_claim.c cloud_http.c tls_slot.c tls_write.c proto/protobuf-c.c proto/proto/toniebox.pb.taf-header.pb-c.c)
 SIM := sim.c sd.c heap.c rtos.c
-FLAGS := $(XFLAGS) -g -O1 -Wall -Wno-format -Wno-unused-function -Wno-unused-but-set-variable -D_GNU_SOURCE -Istub -I../stub_pipe -I../stub_rtos/ -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I$(TB)/dac3100 -I$(TB)/toniebox_esp32_v1.6.C -I../hw_sim/stub -idirafter ../stub
-HDR := $(wildcard *.h stub/*.h stub/*/*.h $(MAIN)/*.h)
+FLAGS := $(XFLAGS) -g -O1 -Wall -Wno-format -Wno-unused-function -Wno-unused-but-set-variable -D_GNU_SOURCE -Istub -I../stub_board -I../stub_pipe -I../stub_rtos/ -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I$(TB)/dac3100 -I$(TB)/toniebox_esp32_v1.6.C -I../hw_sim/stub -idirafter ../stub
+HDR := $(wildcard *.h stub/*.h stub/*/*.h $(MAIN)/*.h ../stub_board/*.h ../stub_board/*/*.h)
 SEED ?= 1
 ROUNDS ?= 20
 
@@ -43,7 +43,7 @@ $(D)/%.o: %.c $(HDR) $(wildcard stub_days/*.h)
 I2C := ../../../teddybox/components
 OPS_FW := $(FW) $(addprefix $(MAIN)/,main.c nfc.c accel.c ear_gestures.c sleep_timer.c) $(TB)/dac3100/dac3100.c $(TB)/dac3100/speaker_eq.c
 P := build_ops
-OPS_FLAGS := -DSIM_OPS -Istub_ops -I$(I2C)/lis3dh/include -I$(I2C)/trf7962a/include -I$(I2C)/tb_i2c
+OPS_FLAGS := -DSIM_OPS -Istub_ops -I$(I2C)/lis3dh/include -I$(I2C)/trf7962a/include 
 OPS_SIM := ops.o sd.o heap.o rtos.o
 IDF := $(or $(IDF_PATH),$(wildcard ../../../esp-idf))
 MQTT := $(IDF)/components/mqtt/esp-mqtt
