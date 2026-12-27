@@ -28,9 +28,13 @@ tests/host/box_sim/sim
 tests/host/box_sim/build/
 tests/host/box_sim/days
 tests/host/box_sim/build_days/
+tests/host/box_sim/ops
+tests/host/box_sim/build_ops/
 tests/host/power_sim/box
 tests/host/power_sim/test_replace
 tests/host/power_sim/build/
+tests/host/ota_sim/sim
+tests/host/ota_sim/boot_copy.c
 tests/host/nfc_sim/sim
 tests/host/nfc_sim/sim2
 tests/host/accel_sim/sim

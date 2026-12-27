@@ -8,8 +8,9 @@ HDR := $(wildcard *.h stub/*.h stub/*/*.h $(MAIN)/*.h)
 SEED ?= 1
 ROUNDS ?= 20
 
-test: sim
+test: sim ops
 	./sim $(SEED) $(ROUNDS)
+	./ops $(SEED) $(or $(STARTS),6)
 
 # only the firmware's files see the card and the heap of sd.c
 O := build
@@ -38,7 +39,31 @@ $(D)/%.o: %.c $(HDR) $(wildcard stub_days/*.h)
 	@mkdir -p $(D)
 	$(CC) -DSIM_DAYS -Istub_days $(FLAGS) -include sim_io.h -c $< -o $@
 
+# the whole operation: main loop, NFC, ears, accelerometer, DAC, ops.c
+I2C := ../../../teddybox/components
+OPS_FW := $(FW) $(addprefix $(MAIN)/,main.c nfc.c accel.c ear_gestures.c sleep_timer.c) $(TB)/dac3100/dac3100.c $(TB)/dac3100/speaker_eq.c
+P := build_ops
+OPS_FLAGS := -DSIM_OPS -Istub_ops -I$(I2C)/lis3dh/include -I$(I2C)/trf7962a/include -I$(I2C)/tb_i2c
+OPS_SIM := ops.o sd.o heap.o rtos.o
+IDF := $(or $(IDF_PATH),$(wildcard ../../../esp-idf))
+MQTT := $(IDF)/components/mqtt/esp-mqtt
+ifneq ($(wildcard $(MQTT)/mqtt_client.c),)
+OPS_FW += $(addprefix $(MAIN)/,mqtt_ha.c mqtt_ha_payload.c box_state.c battery_pct.c discharge_model.c) $(MQTT)/mqtt_client.c $(addprefix $(MQTT)/lib/,mqtt_msg.c mqtt_outbox.c platform_esp32_idf.c)
+OPS_SIM += broker.o
+OPS_FLAGS := -DSIM_MQTT -DESP_PLATFORM -Istub_mqtt $(OPS_FLAGS) -idirafter $(MQTT)/include -idirafter $(MQTT)/lib/include -idirafter $(IDF)/components/tcp_transport/include
+endif
+VPATH += $(sort $(dir $(OPS_FW)))
+ops: $(addprefix $(P)/,$(notdir $(OPS_FW:.c=.o)) $(OPS_SIM))
+	$(CC) $(XFLAGS) $^ -lpthread -lm -o $@
+$(P)/ops.o: sim.c
+$(addprefix $(P)/,$(OPS_SIM)): $(P)/%.o: %.c $(HDR) $(wildcard stub_ops/*.h stub_ops/*/*.h stub_mqtt/*.h stub_mqtt/*/*.h)
+	@mkdir -p $(P)
+	$(CC) $(OPS_FLAGS) $(FLAGS) -c $< -o $@
+$(P)/%.o: %.c $(HDR) $(wildcard stub_ops/*.h stub_ops/*/*.h stub_mqtt/*.h stub_mqtt/*/*.h)
+	@mkdir -p $(P)
+	$(CC) $(OPS_FLAGS) $(FLAGS) -include sim_io.h -c $< -o $@
+
 clean:
-	rm -rf sim days $(O) $(D)
+	rm -rf sim days ops $(O) $(D) $(P)
 
 .PHONY: test clean

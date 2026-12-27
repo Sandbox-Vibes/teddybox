@@ -186,6 +186,7 @@ uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks)
     (void)clear;
     return sim_queue_get(&self->note, NULL, ticks, true);
 }
+TaskHandle_t xTaskGetCurrentTaskHandle(void) { return self; }
 void xTaskNotifyGive(TaskHandle_t t) { sim_queue_put(&t->note, NULL, 0); }
 
 /* --- timers */

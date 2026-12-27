@@ -20,6 +20,7 @@ void sim_sleep(long long ms);
 /* sd.c: a directory of the PC as the card; ../power_sim/fat.c: FatFs */
 void sd_new(void);
 void sd_remove(void);
+int sd_open_files(void);
 void heap_mark(void);
 void heap_check(const char *when);
 int heap_live(void);

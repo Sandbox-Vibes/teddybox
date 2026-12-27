@@ -8,3 +8,4 @@ void sim_log(char level, const char *tag, const char *fmt, ...);
 #define ESP_LOGW(t, ...) sim_log('W', t, __VA_ARGS__)
 #define ESP_LOGI(t, ...) sim_log('I', t, __VA_ARGS__)
 #define ESP_LOGD(t, ...) ((void)(t))
+#define ESP_LOGV(t, ...) ((void)(t))

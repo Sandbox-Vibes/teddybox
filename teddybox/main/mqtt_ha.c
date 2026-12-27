@@ -41,6 +41,7 @@ static esp_mqtt_client_handle_t client = NULL;
 static volatile bool client_started;
 static volatile bool connected = false;
 static volatile bool announce = false;
+static volatile bool hello_failed = false;
 
 static char device_id[32];
 static char base_topic[64];
@@ -77,7 +78,8 @@ static char sw_version[32];
 static ha_ctx_t ctx;
 static char config_url[32];
 
-static void mqtt_publish_discovery(void)
+/* false: no memory for it now */
+static bool mqtt_publish_discovery(void)
 {
     char topic[128];
     /* link on the device page in Home Assistant: the setup page in the home
@@ -93,7 +95,7 @@ static void mqtt_publish_discovery(void)
     char *payload = malloc(1024);
     if (!payload)
     {
-        return;
+        return false;
     }
     for (int i = 0; i < ha_discovery_count(); i++)
     {
@@ -108,6 +110,7 @@ static void mqtt_publish_discovery(void)
     }
     free(payload);
     ESP_LOGI(TAG, "Home Assistant discovery sent (%d entities)", ha_discovery_count());
+    return true;
 }
 
 static void mqtt_handle_command(const char *topic, int topic_len, const char *data, int data_len)
@@ -122,6 +125,14 @@ static void mqtt_handle_command(const char *topic, int topic_len, const char *da
     box_cmd_exec(cmd, value, "MQTT");
 }
 
+/* both need a piece of heap. Without it Home Assistant showed the box as
+   unavailable, or the box got no commands, until the next connect */
+static bool mqtt_hello(void)
+{
+    return esp_mqtt_client_publish(client, avail_topic, "online", 0, 1, 1) >= 0 &&
+           esp_mqtt_client_subscribe(client, cmd_topic, 1) >= 0;
+}
+
 static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data)
 {
     esp_mqtt_event_handle_t event = event_data;
@@ -131,8 +142,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
     case MQTT_EVENT_CONNECTED:
         ESP_LOGI(TAG, "Connected to %s:%d", settings_get()->mqtt_host, settings_get()->mqtt_port);
         connected = true;
-        esp_mqtt_client_publish(client, avail_topic, "online", 0, 1, 1);
-        esp_mqtt_client_subscribe(client, cmd_topic, 1);
+        hello_failed = !mqtt_hello(); /* then the poll task tries again */
         /* discovery and first state are sent from the poll task, keeps this stack small */
         announce = true;
         break;
@@ -162,8 +172,11 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                     esp_mqtt_client_publish(client, topic, "", 0, 1, 1);
                 }
             }
-            else
+            else if (event->data_len > 0)
             {
+                /* empty: our own deletion of a stored command, the broker
+                   sends it back to us. It was carried out as the command
+                   ("poweroff", "original" and "setup" need no payload) */
                 mqtt_handle_command(event->topic, event->topic_len, event->data, event->data_len);
             }
         }
@@ -223,8 +236,13 @@ static void mqtt_ha_task(void *arg)
     }
     if (!client_started)
     {
+        /* needs a piece of 4 KB for its task. It was tried only once: no
+           Home Assistant until the next start of the box */
+        while (esp_mqtt_client_start(client) != ESP_OK)
+        {
+            vTaskDelay(pdMS_TO_TICKS(5000));
+        }
         client_started = true;
-        esp_mqtt_client_start(client);
     }
 
     while (true)
@@ -233,6 +251,15 @@ static void mqtt_ha_task(void *arg)
         if (!connected)
         {
             continue;
+        }
+        if (hello_failed)
+        {
+            hello_failed = !mqtt_hello();
+            if (hello_failed)
+            {
+                continue;
+            }
+            ESP_LOGW(TAG, "Availability and commands: out of memory at first, now done");
         }
 
         bool force = publish_now;
@@ -250,7 +277,10 @@ static void mqtt_ha_task(void *arg)
             /* not next to a TLS handshake or a decoder start: log 17, they
                ran together with the time request and left 1.9 KB (#148) */
             bool peak = mempeak_enter("HA discovery", 8000);
-            mqtt_publish_discovery();
+            if (!mqtt_publish_discovery())
+            {
+                announce = true; /* in a second again */
+            }
             mempeak_leave(peak);
             force = true;
         }
@@ -342,6 +372,9 @@ void mqtt_ha_init(void)
         .session.last_will.retain = 1,
         .session.keepalive = 30,
         .task.stack_size = 4096,
+        /* the client is locked while it connects or waits for the broker,
+           power off waits for that */
+        .network.timeout_ms = 5000,
         .buffer.size = 1024,
         .buffer.out_size = 1280,
     };
@@ -374,7 +407,9 @@ void mqtt_ha_shutdown(void)
         esp_mqtt_client_publish(client, avail_topic, "offline", 0, 1, 1);
         vTaskDelay(pdMS_TO_TICKS(300));
     }
-    if (client_started)
+    /* not connected: nothing to end, and it could be in the middle of a
+       connect to a broker that does not answer */
+    if (client_started && was_connected)
     {
         esp_mqtt_client_stop(client);
     }

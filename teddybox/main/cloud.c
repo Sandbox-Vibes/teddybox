@@ -598,6 +598,14 @@ static void cloud_task(void *ctx)
         __atomic_store_n(&cloud_in_step, true, __ATOMIC_SEQ_CST);
         if (__atomic_load_n(&cloud_stopping, __ATOMIC_SEQ_CST))
         {
+            /* a figure placed during the "battery empty" announcement: its
+               download is refused, the playback waited for it for good and
+               the card stayed mounted */
+            cloud_content_req_t *late;
+            if (xQueueReceive(cloud_request_queue, &late, 0) == pdTRUE)
+            {
+                cloud_download_serve(late, false);
+            }
             continue;
         }
 

@@ -1426,9 +1426,15 @@ esp_err_t pb_check_file(const char *filename)
    writes below crashed the box. A failed request is dropped with a log line;
    a stop has a static one, it must never get lost (tonie removed, power off). */
 static pb_req_stop_t pb_stop_static = {.hdr.type = PB_REQ_TYPE_STOP};
+/* pb_shutdown(): nothing starts any more; the last stop is done */
+static volatile bool pb_closing, pb_closed;
 
 esp_err_t pb_play_default(uint32_t id)
 {
+    if (pb_closing)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     pb_req_default_t *req = malloc(sizeof(pb_req_default_t));
     if (!req)
     {
@@ -1454,6 +1460,10 @@ static void pb_mark_start(void)
 /* when being called with the token, it depends on the play state what to do */
 esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 {
+    if (pb_closing)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     /* all zeros: the tag memory could not be read (NFC, seen twice in the
        logs). Still asked for (teddyCloud may have the file), but not stored:
        it replaced the good token the nightly update downloads with, and not
@@ -1492,6 +1502,10 @@ esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 
 esp_err_t pb_play_content(uint64_t nfc_uid)
 {
+    if (pb_closing)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     pb_mark_start();
     pb_req_play_t *req = malloc(sizeof(pb_req_play_t));
     if (!req)
@@ -1520,6 +1534,20 @@ esp_err_t pb_stop()
 
     xQueueSend(playback_queue, &req, portMAX_DELAY);
     return ESP_OK;
+}
+
+bool pb_shutdown(int wait_ms)
+{
+    if (!pb_closing)
+    {
+        pb_closing = true;
+        pb_stop();
+    }
+    for (int t = 0; t < wait_ms && !pb_closed; t += 50)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    return pb_closed;
 }
 
 bool pb_is_playing()
@@ -2044,6 +2072,16 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
 static esp_err_t pb_req_handle_stop(pb_req_stop_t *req)
 {
     pb_int_stop();
+    if (pb_closing)
+    {
+        /* the last request: the LED already fades out */
+        pb_closed = true;
+        return ESP_OK;
+    }
+    /* the event of the end, which does this otherwise, was dropped with the
+       others: the LED went on blinking for a download or a failed figure
+       that was taken off */
+    ledman_change("idle");
     return ESP_OK;
 }
 
@@ -2169,7 +2207,7 @@ void pb_mainthread(void *arg)
         {
             TickType_t age = xTaskGetTickCount() - pb_startup_since;
             /* pb_playing comes with the "Run" event a moment after the start */
-            if ((!pb_playing && age >= pdMS_TO_TICKS(1000)) || !pb_default_content ||
+            if (pb_closing || (!pb_playing && age >= pdMS_TO_TICKS(1000)) || !pb_default_content ||
                 age >= pdMS_TO_TICKS(PB_STARTUP_JINGLE_MAX_MS))
             {
                 pb_startup_jingle = false;

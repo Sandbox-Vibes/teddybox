@@ -124,6 +124,9 @@ esp_err_t pb_play_default(uint32_t id);
 esp_err_t pb_play_content(uint64_t nfc_uid);
 esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token);
 esp_err_t pb_stop();
+/* before the box goes off: stops and starts nothing any more; true once that
+   is done and the card is no longer used, within wait_ms */
+bool pb_shutdown(int wait_ms);
 bool pb_is_playing();
 /* playing, or a stop still closing the file / renaming a finished download */
 bool pb_is_busy(void);

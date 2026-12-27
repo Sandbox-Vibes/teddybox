@@ -136,6 +136,7 @@ esp_err_t dac3100_deinit(void);
  *     - ESP_FAIL
  */
 esp_err_t dac3100_set_mute(bool mute);
+bool dac3100_is_muted(void);
 
 /**
  * @brief  Set volume

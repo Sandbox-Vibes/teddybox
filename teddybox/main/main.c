@@ -519,20 +519,14 @@ static void apply_board_settings(void)
    writing (log 6, 17 Dec: check started right before the restart). */
 static void storage_stop(void)
 {
-    if (pb_is_busy())
+    /* until the stop is done, not only until playback ended: a finished
+       download is renamed from .tmp to the tonie file during the stop
+       (log 15 Dec: power off right after "Check file '...tmp'"). Nothing
+       starts after it: a figure placed while the box switched off played on
+       from the card that was to be unmounted. */
+    if (!pb_shutdown(3000))
     {
-        pb_stop();
-        /* until the stop is done, not only until playback ended: a finished
-           download is renamed from .tmp to the tonie file during the stop
-           (log 15 Dec: power off right after "Check file '...tmp'") */
-        for (int t = 0; t < 30 && pb_is_busy(); t++)
-        {
-            vTaskDelay(pdMS_TO_TICKS(100));
-        }
-        if (pb_is_busy())
-        {
-            ESP_LOGW(TAG, "Playback still running after 3 s, going on");
-        }
+        ESP_LOGW(TAG, "Playback still running after 3 s, going on");
     }
     bool verify_idle = taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
@@ -544,7 +538,7 @@ static void storage_stop(void)
        restarts the box instead of switching it off. The playback is asked
        again here, it had the cloud wait to finish its stop. Logged before
        the SD log stops, so the reason is in it. */
-    bool pb_idle = !pb_is_busy();
+    bool pb_idle = pb_shutdown(0);
     /* the read-ahead task of the stopped playback ends on its own once its
        SD read returns (readahead_destroy does not wait) */
     for (int t = 0; t < 20 && readahead_busy(); t++)
@@ -571,6 +565,7 @@ static void storage_stop(void)
 
 void app_main(void)
 {
+    bool remotes_on = false; /* Home Assistant and teddyCloud's remote control run */
     sdlog_init(); /* debug build: the log also to the SD card */
     /* a timer wake is the charger check or the nightly update; everything
        else than a due update goes straight back to sleep */
@@ -953,7 +948,7 @@ void app_main(void)
             if (level < 0)
             {
                 ESP_LOGI(TAG, "Sleep timer: time is up, switching off");
-                pb_stop();
+                pb_shutdown(0);
                 break;
             }
             if (level < 1000)
@@ -1067,6 +1062,12 @@ void app_main(void)
         {
             remute_time = 0;
             dac3100_set_mute(!pb_is_playing());
+        }
+        /* a figure taken off: the end of its playback does not mute, the
+           amplifier stayed on until the next sound */
+        if (remute_time == 0 && !pb_is_playing() && !dac3100_is_muted())
+        {
+            dac3100_set_mute(true);
         }
 
         if (pb_is_playing() || ear_big || ear_small)
@@ -1192,8 +1193,7 @@ void app_main(void)
         rtc_checksum_update();
     }
 
-    tc_remote_shutdown();
-    mqtt_ha_shutdown();
+    remotes_on = true;
 shutdown:
     /* plan the nightly update (needs the clock, set from teddyCloud) */
     maint_schedule_next();
@@ -1204,6 +1204,14 @@ shutdown:
        its download) before it is unmounted. Before, a tonie went on playing
        for the 10 s the cloud wait took, with the LED already off (log 27) */
     dac3100_set_mute(true);
+    if (remotes_on)
+    {
+        /* after the mute: with a broker that does not answer this takes
+           seconds, in which the box seemed to ignore the ears */
+        pb_shutdown(0);
+        tc_remote_shutdown();
+        mqtt_ha_shutdown();
+    }
     storage_stop();
     rtc_checksum_update();
 

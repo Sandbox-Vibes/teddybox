@@ -44,6 +44,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	$(MAKE) -C hw_sim
 	$(MAKE) -C box_sim ROUNDS=8
 	$(MAKE) -C power_sim CUTS=10
+	$(MAKE) -C ota_sim
 	./test_settings
 	./test_freshness
 	./test_mqtt_ha_payload
@@ -162,4 +163,5 @@ clean:
 	$(MAKE) -C hw_sim clean
 	$(MAKE) -C box_sim clean
 	$(MAKE) -C power_sim clean
+	$(MAKE) -C ota_sim clean
 	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan

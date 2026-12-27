@@ -362,3 +362,15 @@ void sd_remove(void)
         BUG("%s", b);
     }
 }
+
+/* FatFs would write into freed memory for a file that is still open */
+int sd_open_files(void)
+{
+    LOCK();
+    int n = 0;
+    for (int i = 0; i < MAX_OPEN; i++)
+    {
+        n += open_files[i].f != NULL;
+    }
+    return n;
+}

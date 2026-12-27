@@ -1,0 +1,841 @@
+/* The box in the hands of a child: main.c, nfc.c, accel.c and the DAC driver
+   on top of the playback and cloud code of sim.c. Ears, slaps, tilts, figures
+   (also two at once), headphones, the sleep timer, Home Assistant and the
+   battery, in random order and at the same time, also while the box switches
+   off. Every start is a process, the card and the RTC memory outlive it.
+   With ESP-IDF at hand its MQTT client runs too, against broker.c.
+     ./ops [seed] [starts] [faults: w WiFi/server, s SD card, m memory,
+     q MQTT server, - none] [-v]
+   Checked: the box obeys within its times, plays the figure that is there and
+   nothing else, is silent without one, has the volume it reports, only goes
+   off when told to, in time and with the card unmounted, and goes on where it
+   stopped. */
+#define SIM_STORY
+#include "sim.c"
+#include <math.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include "accel.h"
+#include "bootsel.h"
+#include "box_state.h"
+#include "broker.h"
+#include "charge_led.h"
+#include "control.h"
+#include "discharge_rec.h"
+#include "esp_sleep.h"
+#include "esp_system.h"
+#include "led.h"
+#include "ledman.h"
+#include "lis3dh_regs.h"
+#include "maint.h"
+#include "mqtt_ha.h"
+#include "nfc.h"
+#include "ofw_patch.h"
+#include "ota.h"
+#include "rtnl.h"
+#include "sfx.h"
+#include "tb_i2c.h"
+#include "tc_remote.h"
+#include "tonie_names.h"
+#include "tonie_seen.h"
+#include "wifi.h"
+
+void app_main(void);
+extern char __start_rtc_noinit[], __stop_rtc_noinit[];
+enum { OFF = 80, RESTART, ORIGINAL };
+static const char *const exit_name[] = {"off", "restart", "original firmware"};
+enum { E_EARS, E_HA, E_SLEEP, E_IDLE, E_BATTERY, E_RESTART, E_ORIGINAL, E_SETUP, E_HA_ORIGINAL, ENDS };
+static const char *const end_name[] = {"both ears", "Home Assistant", "sleep timer", "idle", "battery critical", "restart gesture",
+                                       "original firmware gesture", "setup from Home Assistant", "original firmware from Home Assistant"};
+
+/* --- what outlives a start */
+static struct
+{
+    char rtc[512];
+    bool kept; /* the RTC memory is valid */
+    int last;  /* how the last start ended */
+    bool setup;
+    settings_t settings;
+    int volume;
+    int figure, block, audio_id; /* where it stopped, figure -1: not known */
+    int count[ENDS], longest_ms[ENDS], figures, resumed, not_unmounted;
+} *box;
+
+#ifdef SIM_MQTT
+#define HAVE_MQTT 1
+#else
+#define HAVE_MQTT 0
+void broker_command(const char *cmd, const char *payload) { (void)cmd, (void)payload; }
+void broker_retain(const char *cmd) { (void)cmd; }
+const char *const broker_name[B_MODES] = {""};
+atomic_int broker_mode, broker_volume, broker_discoveries;
+atomic_bool broker_online, broker_retained;
+#endif
+
+/* --- the hands */
+static atomic_bool ear_big, ear_small, headphones;
+static _Atomic uint64_t tag[2]; /* on the box, 0 none */
+static _Atomic float roll, pitch;
+static atomic_int slap_side;
+static atomic_int battery = BATTERY_OK;
+static atomic_bool charging;
+static atomic_int expected; /* exit code, 0: the box has to stay on */
+static atomic_bool closing_checked; /* no faults: the card has to be unmounted */
+static atomic_bool unmounted, setup_ran;
+static int64_t asked_us;
+
+/* --- board */
+bool audio_board_ear_big(void) { return ear_big; }
+bool audio_board_ear_small(void) { return ear_small; }
+bool audio_board_charger_present(void) { return charging; }
+void audio_board_set_charge_display(bool on) { (void)on; }
+void audio_board_set_battery_test(bool on) { (void)on; }
+void audio_board_set_timer_wakeup(uint64_t us) { (void)us; }
+bool audio_board_sleep_check(bool stay, bool must) { (void)stay, (void)must; return false; }
+void audio_board_sleep_again(void) { BUG("sleep"); }
+bool audio_board_battery_test_started(void) { return false; }
+const char *audio_board_wake_info(void) { return ""; }
+void audio_board_set_charger(bool on) { (void)on; }
+bool audio_board_selftest(char *failed, size_t n) { (void)failed, (void)n; return true; }
+esp_err_t sdcard_mount(void) { return ESP_OK; }
+esp_err_t sdcard_unmount(void)
+{
+    if (sd_open_files())
+    {
+        BUG("the card is unmounted with %d open files", sd_open_files());
+    }
+    unmounted = true;
+    return ESP_OK;
+}
+static struct lis3dh_s lis;
+static struct audio_board_handle board = {.lis3dh = &lis};
+static struct trf7962a_s trf;
+trf7962a_t audio_board_get_trf(void) { return &trf; }
+static esp_err_t lis_fetch(lis3dh_t l, float *a)
+{
+    (void)l;
+    float r = roll * M_PI / 180, p = pitch * M_PI / 180;
+    a[2] = -sinf(p);
+    a[1] = sinf(r) * cosf(p);
+    a[0] = -cosf(r) * cosf(p);
+    return ESP_OK;
+}
+audio_board_handle_t audio_board_init(void)
+{
+    lis.fetch = lis_fetch;
+    dac3100_init();
+    return &board;
+}
+
+/* accelerometer: a slap fills the FIFO and rings the click interrupt */
+static void (*click)(void *);
+esp_err_t gpio_isr_handler_add(gpio_num_t pin, void (*fn)(void *), void *arg)
+{
+    (void)arg;
+    click = pin == LIS3DH_IRQ_GPIO ? fn : click;
+    return ESP_OK;
+}
+esp_err_t lis3dh_get_reg(lis3dh_t l, uint8_t reg, uint8_t *v)
+{
+    (void)l;
+    *v = reg == LIS3DH_FIFO_SRC_REG ? 0x40 : reg == LIS3DH_CLICK_SRC ? (slap_side ? 0x40 : 0) : 0;
+    return ESP_OK;
+}
+esp_err_t lis3dh_read_burst(lis3dh_t l, uint8_t reg, uint8_t *buf, int len)
+{
+    (void)l, (void)reg;
+    int16_t *s = (int16_t *)buf;
+    for (int i = 0; i < len / 6; i++)
+    {
+        int v = i == 10 ? slap_side * 6000 : i == 14 ? slap_side * -1000 : 0;
+        s[3 * i] = v / 10, s[3 * i + 1] = v, s[3 * i + 2] = v;
+    }
+    return ESP_OK;
+}
+esp_err_t lis3dh_setup_click(lis3dh_t l, uint8_t t) { (void)l, (void)t; return ESP_OK; }
+
+/* NFC: figures in privacy mode (figure 3 is a tag without it); two at once collide */
+static struct { uint64_t uid; bool powered, unlocked; } chip[2];
+static uint8_t rnd16[2];
+static bool field, heard_tag;
+static void tags(void)
+{
+    for (int i = 0; i < 2; i++)
+    {
+        uint64_t t = tag[i];
+        if (!field || chip[i].uid != t)
+        {
+            chip[i].uid = t;
+            chip[i].unlocked = t == UID(3);
+        }
+        chip[i].powered = field && t;
+    }
+}
+void trf7962a_field(trf7962a_t c, bool on) { (void)c; tags(); field = on; tags(); }
+esp_err_t trf7962a_reset(trf7962a_t c) { trf7962a_field(c, false); sim_sleep(5); return ESP_OK; }
+bool trf7962a_heard(trf7962a_t c) { (void)c; return heard_tag; }
+esp_err_t trf7962a_xmit(trf7962a_t c, uint8_t *tx, uint8_t txl, uint8_t *rx, uint8_t *rxl)
+{
+    (void)c, (void)txl;
+    sim_sleep(5);
+    tags();
+    int answers = 0;
+    *rxl = 0;
+    for (int i = 0; i < 2; i++)
+    {
+        if (!chip[i].powered)
+        {
+            continue;
+        }
+        bool plain = chip[i].uid == UID(3);
+        uint8_t a[12] = {0};
+        int n = 0;
+        switch (tx[1])
+        {
+        case 0xB2:
+            if (plain)
+            {
+                a[0] = a[1] = 1;
+                n = 4;
+                break;
+            }
+            rnd16[0] = sim_rnd(256), rnd16[1] = sim_rnd(256);
+            memcpy(a + 1, rnd16, 2);
+            n = 5;
+            break;
+        case 0xB3:
+        {
+            uint32_t p = (tx[4] ^ rnd16[0]) | (tx[5] ^ rnd16[1]) << 8 | (tx[6] ^ rnd16[0]) << 16 | (uint32_t)(tx[7] ^ rnd16[1]) << 24;
+            chip[i].unlocked = chip[i].unlocked || p == 0x7FFD6E5B;
+            n = plain ? 4 : p == 0x7FFD6E5B ? 3 : 0;
+            a[0] = plain;
+            break;
+        }
+        case 0x01:
+            for (int k = 0; k < 8; k++)
+            {
+                a[2 + k] = chip[i].uid >> (8 * k);
+            }
+            n = chip[i].unlocked ? 12 : 0;
+            break;
+        case 0x20:
+            memset(a + 1, 1, 4);
+            n = chip[i].unlocked ? 7 : 0;
+            break;
+        }
+        if (n)
+        {
+            answers++;
+            memcpy(rx, a, n);
+            *rxl = n;
+        }
+    }
+    heard_tag = answers > 0;
+    return answers == 1 ? ESP_OK : ESP_FAIL;
+}
+
+/* DAC: its registers */
+static _Atomic uint8_t dac[256][128];
+static atomic_int dac_page;
+esp_err_t tb_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t v)
+{
+    (void)addr;
+    if (reg == 0)
+    {
+        dac_page = v;
+    }
+    else
+    {
+        dac[dac_page][reg & 127] = v;
+    }
+    return ESP_OK;
+}
+esp_err_t tb_i2c_read(uint8_t addr, uint8_t reg, uint8_t *v, size_t len)
+{
+    (void)addr, (void)len;
+    *v = dac_page == 0 && reg == 67 ? (headphones ? 0x20 : 0) : dac[dac_page][reg & 127];
+    return ESP_OK;
+}
+static bool silent(void) { return dac3100_get_output() == DAC3100_OUT_SPEAKER ? dac[1][42] == 0 : !(dac[1][40] & 4); }
+static int dac_half_db(void) { return (int8_t)dac[0][65]; }
+
+/* --- the parts that do not matter here */
+#ifdef SIM_MQTT
+const char *battery_state_name(battery_state_t s) { return s == BATTERY_OK ? "ok" : "low"; }
+uint32_t battery_get_rest_mv(void) { return 3700; }
+int charge_limit_pct(int pct) { return pct; }
+const discharge_stats_t *discharge_last(void) { return NULL; }
+const dis_curve_t *discharge_curve(void)
+{
+    static dis_curve_t c;
+    return &c;
+}
+const char *taskwatch_last_reason(void) { return ""; }
+time_t maint_last(char *result, size_t n) { snprintf(result, n, "-"); return 0; }
+uint32_t tonie_names_version(void) { return 1; }
+bool tonie_name_lookup(uint64_t uid, char *out, size_t n) { snprintf(out, n, "Figure %d", (int)(uid & 15)); return true; }
+#else
+void mqtt_ha_init(void) {}
+void mqtt_ha_shutdown(void) {}
+bool mqtt_ha_flush(int timeout_ms) { (void)timeout_ms; return true; }
+#endif
+void tc_remote_init(void) {}
+void tc_remote_shutdown(void) { sim_sleep(sim_rnd(300)); }
+void rtnl_init(void) {}
+void rtnl_tag(uint64_t uid, bool valid) { (void)uid, (void)valid; }
+void rtnl_tag_removed(uint64_t uid) { (void)uid; }
+void rtnl_volume(int v) { (void)v; }
+void tonie_seen_add(uint64_t uid) { (void)uid; }
+void setup_portal_run(void) { setup_ran = true; sim_sleep(3000); expected = OFF; }
+void battery_init(void) {}
+void battery_poll(void) {}
+uint32_t battery_get_mv(void) { return 3500; }
+bool battery_is_charging(void) { return charging; }
+battery_state_t battery_get_state(void) { return battery; }
+void discharge_init(void) {}
+void discharge_tick(void) {}
+void discharge_critical(void) {}
+void charge_init(void) {}
+void charge_station(bool on) { (void)on; }
+void charge_tick(void) {}
+bool charge_led_enabled(void) { return false; }
+void charge_led_set_enabled(bool on) { (void)on; }
+bool charge_battery_test_enabled(void) { return false; }
+void charge_set_battery_test(bool on) { (void)on; }
+charge_display_result_t charge_display(uint64_t us) { (void)us; return CHARGE_DISPLAY_START; }
+void maint_clock_wake(void) {}
+void maint_clock_sleep(void) {}
+bool maint_due(void) { return false; }
+uint64_t maint_sleep_us(void) { return 0; }
+void maint_run(void) {}
+void maint_guard_start(void) {}
+void maint_stage(const char *s) { (void)s; }
+void maint_run_end(void) {}
+void maint_log_status(void) {}
+void maint_schedule_next(void) {}
+void memdiag_init(void) {}
+void memdiag_enable(bool on) { (void)on; }
+void memdiag_log_tasks(void) {}
+void ledman_init(void) { led = "idle"; }
+void ledman_set_system(led_system_t s) { (void)s; }
+static atomic_int led_level = 3;
+void led_set_brightness(int l) { led_level = l; }
+int led_get_brightness(void) { return led_level; }
+void crashlog_check(void) {}
+esp_err_t sfx_install(uint8_t l) { (void)l; return ESP_OK; }
+bool tonie_names_recover(void) { return false; }
+bool ofw_patch_recover(void) { return false; }
+void settings_init(void) {}
+void settings_load_ini(void) {}
+bool settings_recover_ini(void) { return false; }
+int settings_ini_exists(void) { return 1; }
+esp_err_t nvs_flash_init(void) { return ESP_OK; }
+bool ota_on_probation(void) { return false; }
+void ota_confirm_running(void) {}
+void ota_reject_running(const char *why) { BUG("%s", why); }
+void bootsel_init(void) {}
+esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause(void) { return ESP_SLEEP_WAKEUP_EXT0; }
+esp_reset_reason_t esp_reset_reason(void) { return box->last == RESTART ? ESP_RST_SW : ESP_RST_DEEPSLEEP; }
+/* the WiFi needs a few seconds after the start */
+static void wifi_task(void *arg)
+{
+    (void)arg;
+    sim_sleep(1000 + sim_rnd(5000));
+    wifi_up = true;
+    vTaskDelete(NULL);
+}
+void wifi_init(void) { xTaskCreate(wifi_task, "wifi", 4096, NULL, 5, NULL); }
+
+/* --- the box goes off */
+static int end = -1;
+static void leave(int how)
+{
+    static atomic_flag once = ATOMIC_FLAG_INIT;
+    if (atomic_flag_test_and_set(&once))
+    {
+        pthread_exit(NULL);
+    }
+    if (!expected || (expected != how))
+    {
+        BUG("%s, expected: %s", exit_name[how - OFF], expected ? exit_name[expected - OFF] : "stay on");
+    }
+    int ms = (esp_timer_get_time() - asked_us) / 1000;
+    NOTE("%s, %d ms after being asked", exit_name[how - OFF], ms);
+    if (end >= 0)
+    {
+        box->count[end]++;
+        box->longest_ms[end] = ms > box->longest_ms[end] ? ms : box->longest_ms[end];
+    }
+    if (!unmounted && end != E_RESTART && end != E_ORIGINAL)
+    {
+        box->not_unmounted++;
+        if (closing_checked)
+        {
+            BUG("off without unmounting the card");
+        }
+    }
+    if (HAVE_MQTT && how == OFF && closing_checked && wifi_up && broker_online)
+    {
+        BUG("off, but Home Assistant was not told");
+    }
+    if (how == OFF && closing_checked && !silent())
+    {
+        BUG("off, but not muted");
+    }
+    size_t n = __stop_rtc_noinit - __start_rtc_noinit;
+    if (n > sizeof(box->rtc))
+    {
+        BUG("%zu bytes of RTC memory", n);
+    }
+    memcpy(box->rtc, __start_rtc_noinit, n);
+    box->settings = settings;
+    box->volume = ctrl_get_volume();
+    box->kept = true;
+    box->setup = end == E_SETUP;
+    fflush(stdout);
+    _exit(how);
+}
+void audio_board_poweroff(void) { leave(OFF); }
+void esp_restart(void) { leave(RESTART); __builtin_unreachable(); }
+esp_err_t bootsel_boot_original(void)
+{
+    leave(ORIGINAL);
+    return ESP_OK;
+}
+
+/* --- the story */
+static void press(atomic_bool *ear, int ms)
+{
+    *ear = true;
+    sim_sleep(ms);
+    *ear = false;
+}
+static void put(int slot, int i)
+{
+    NOTE("figure %d %s", i, i < 0 ? "taken off" : slot ? "next to it" : "placed");
+    tag[slot] = i < 0 ? 0 : UID(i);
+}
+static void slap(int side)
+{
+    NOTE("slap");
+    slap_side = side;
+    if (click)
+    {
+        click(NULL);
+    }
+}
+static void tilt(float r, float p, int ms)
+{
+    roll = r;
+    pitch = p;
+    sim_sleep(ms);
+    roll = pitch = 0;
+}
+static void plug(bool in)
+{
+    NOTE("headphones %s", in ? "in" : "out");
+    headphones = in;
+    headset_irq = true;
+}
+/* what the hands do at any time */
+static void hands(void)
+{
+    static const char *const commands[][2] = {{"volume", "35"}, {"volume", "nan"}, {"next", "PRESS"}, {"prev", "PRESS"}, {"stop", "PRESS"},
+                                              {"led", "1"}, {"slap", "4"}, {"sleep_timer", "30"}, {"sleep_timer", "0"}, {"speaker_eq", "x"},
+                                              {"", ""}, {"volume", "123456789012345678901234567890"}, {"slap_reverse", "ON"}, {"nothing", "1"}};
+    switch (sim_rnd(HAVE_MQTT ? 20 : 17))
+    {
+    case 17:
+    case 18:
+    case 19:
+    {
+        const char *const *c = commands[sim_rnd(sizeof(commands) / sizeof(commands[0]))];
+        broker_command(c[0], c[1]);
+        break;
+    }
+    case 0:
+    case 1:
+    case 2:
+        put(0, sim_rnd(FIGURES));
+        break;
+    case 3:
+        put(0, -1);
+        break;
+    case 4:
+        put(1, sim_rnd(3) ? -1 : (int)sim_rnd(FIGURES));
+        break;
+    case 5:
+    case 6:
+        press(&ear_big, 60 + sim_rnd(700));
+        break;
+    case 7:
+    case 8:
+        press(&ear_small, 60 + sim_rnd(700));
+        break;
+    case 9:
+    case 10:
+        slap(sim_rnd(2) ? 1 : -1);
+        break;
+    case 11:
+        tilt(sim_rnd(2) ? 32 : -32, sim_rnd(2) ? 32 : -32, sim_rnd(3000));
+        break;
+    case 12:
+        plug(sim_rnd(2));
+        break;
+    case 13:
+        ctrl_request_volume(sim_rnd(101));
+        ctrl_request_volume_max(sim_rnd(2) ? 30 + (int)sim_rnd(71) : -1, 30 + (int)sim_rnd(71));
+        break;
+    case 14:
+        ctrl_request_speaker_eq(sim_rnd(SPEAKER_EQ_COUNT));
+        ctrl_request_motion(1 + sim_rnd(5), 1 + sim_rnd(5), sim_rnd(2));
+        ctrl_request_volume_min(sim_rnd(2) ? -64 : -20 - (int)sim_rnd(21));
+        break;
+    case 15:
+        charging = sim_rnd(2);
+        battery = !charging && sim_rnd(2) ? BATTERY_LOW : BATTERY_OK; /* on the station it is never low, see battery.c */
+        break;
+    default:
+        press(&ear_small, 2300 + sim_rnd(500)); /* sleep timer on or off */
+        break;
+    }
+}
+static void storm_step(void)
+{
+    if (has(faults, 'w') && sim_rnd(4) == 0)
+    {
+        calm = false;
+        wifi_up = sim_rnd(3) != 0;
+        server_mode = sim_rnd(2) ? (int)sim_rnd(S_MODES) : S_OK;
+        server_kib_s = sim_rnd(3) ? 300 : 5 + sim_rnd(20);
+        NOTE("WiFi %d, server: %s", wifi_up, mode_name[server_mode]);
+    }
+    if (has(faults, 'q') && sim_rnd(4) == 0)
+    {
+        broker_mode = sim_rnd(3) ? (int)sim_rnd(B_MODES) : B_OK;
+        NOTE("MQTT server: %s", broker_name[broker_mode]);
+    }
+    if (has(faults, 's') && sim_rnd(5) == 0)
+    {
+        sd_fault_permille = (int[]){0, 5, 50, 300}[sim_rnd(4)];
+    }
+    if (has(faults, 'm') && sim_rnd(5) == 0)
+    {
+        oom_permille = (int[]){0, 10, 100, 300}[sim_rnd(4)];
+    }
+}
+static void volume_is(int percent, const char *when)
+{
+    WAIT((int)ctrl_get_volume() == percent, 1000, when);
+    sim_sleep(200);
+    if (dac_half_db() != dac3100_volume_half_db(percent))
+    {
+        BUG("%s: the DAC has %d half dB, volume %d %% is %d", when, dac_half_db(), percent, dac3100_volume_half_db(percent));
+    }
+}
+/* nobody touches it: everything has to work */
+static int check(void)
+{
+    put(0, -1);
+    put(1, -1);
+    battery = BATTERY_OK;
+    faults_off();
+    broker_mode = B_OK;
+    NOTE("calm");
+    ctrl_request_sleep_timer(0);
+    settings.slap_reverse = false;
+    settings.slap_level = 3;
+    sim_sleep(2500);
+    WAIT(nfc_get_current_uid() == 0, 5000, "figure gone");
+    WAIT(idle(), 100000, "stop");
+    WAIT(silent(), 3000, "muted");
+    if (strcmp(led, "idle"))
+    {
+        BUG("no figure, but the LED shows '%s'", led);
+    }
+    WAIT(cloud_is_ready(), 180000, "cloud ready again");
+    if (ctrl_get_sleep_timer())
+    {
+        BUG("the sleep timer is still on");
+    }
+    ctrl_request_volume_max(100, 100);
+    sim_sleep(300);
+    ctrl_request_volume(47);
+    volume_is(47, "volume from Home Assistant");
+    press(&ear_big, 250);
+    volume_is(53, "volume up");
+    press(&ear_small, 250);
+    volume_is(47, "volume down");
+    WAIT(silent(), 1000, "muted after the ears");
+
+    if (HAVE_MQTT)
+    {
+        sim_sleep(6000); /* a write to the hanging server ends now */
+        WAIT(broker_online, 60000, "Home Assistant sees the box");
+        WAIT(broker_volume == 47 && broker_discoveries >= 20, 60000, "state in Home Assistant");
+        if (!has(faults, 'm'))
+        {
+            /* without memory it stays there, ignored, until the next connect */
+            WAIT(!broker_retained, 5000, "stored command deleted");
+        }
+        broker_command("volume", "60");
+        WAIT(broker_volume == 60, 5000, "volume set by Home Assistant");
+        broker_command("volume", "47");
+        volume_is(47, "volume from MQTT");
+    }
+
+    int i = sim_rnd(FIGURES);
+    pthread_mutex_lock(&heard_mux);
+    memset(&heard, 0, sizeof(heard));
+    pthread_mutex_unlock(&heard_mux);
+    pb_set_last(0, 0, 0);
+    put(0, i);
+    WAIT(nfc_get_current_uid() == UID(i), 2000, "figure seen");
+    WAIT(heard.id && heard.id != SOUND_ID && pb_is_playing(), 60000, "figure plays");
+    if (heard.id % 16 != (uint32_t)i)
+    {
+        BUG("figure %d plays content %x", i, heard.id);
+    }
+    WAIT(!cloud_download_busy(), 60000, "download");
+    box->figures++;
+    if (!pb_is_playing())
+    {
+        return i; /* a short one, played to the end */
+    }
+    WAIT(!silent() || !pb_is_playing(), 1000, "sound");
+    int c = pb_get_chapter();
+    if (c == 0 && pb_get_chapter_count() == 4)
+    {
+        slap(1);
+        WAIT(pb_get_chapter() > 0 || !pb_is_playing(), 1500, "chapter after the slap");
+    }
+    return i;
+}
+static void switch_off(int figure)
+{
+    /* also in the middle of the storm */
+    end = sim_rnd(ENDS);
+    if (settings.idle_timeout_s < 100)
+    {
+        end = E_IDLE;
+    }
+    else if (end == E_IDLE)
+    {
+        end = E_EARS;
+    }
+    static const int how[] = {OFF, OFF, OFF, OFF, OFF, RESTART, ORIGINAL, RESTART, ORIGINAL};
+    int limit = 60000;
+    NOTE("the end: %s", end_name[end]);
+    if (end == E_RESTART || end == E_ORIGINAL)
+    {
+        roll = 180;
+        sim_sleep(700);
+        ear_big = ear_small = true;
+        sim_sleep(end == E_RESTART ? 11000 : 21000);
+    }
+    if (figure >= 0 && nfc_get_current_uid() == UID(figure) && pb_is_playing())
+    {
+        box->figure = figure;
+    }
+    asked_us = esp_timer_get_time();
+    expected = how[end];
+    switch (end)
+    {
+    case E_EARS:
+        ear_small = true;
+        sim_sleep(sim_rnd(150));
+        ear_big = true;
+        sim_sleep(200 + sim_rnd(1000));
+        break;
+    case E_HA:
+        if (HAVE_MQTT && closing_checked)
+        {
+            broker_command("poweroff", "PRESS");
+            break;
+        }
+        ctrl_request_poweroff();
+        break;
+    case E_SLEEP:
+        ctrl_request_sleep_timer(1);
+        limit += 60000;
+        break;
+    case E_IDLE:
+        put(0, -1);
+        put(1, -1);
+        limit += (settings.idle_timeout_s + 60) * 1000;
+        break;
+    case E_BATTERY:
+        battery = BATTERY_CRITICAL;
+        break;
+    case E_SETUP:
+        ctrl_request_setup();
+        break;
+    case E_HA_ORIGINAL:
+        ctrl_request_boot_original();
+        break;
+    }
+    ear_big = ear_small = false;
+    /* hands do not stop because the box switches off */
+    bool busy_hands = end != E_IDLE && sim_rnd(2);
+    int64_t t0 = esp_timer_get_time();
+    while (esp_timer_get_time() - t0 < limit * 1000LL)
+    {
+        if ((end == E_EARS || end == E_HA) && esp_timer_get_time() - t0 > 4000000 && !silent() && pb_is_playing())
+        {
+            BUG("told to switch off (%s), plays on after 4 s", end_name[end]);
+        }
+        if (busy_hands && sim_rnd(4) == 0)
+        {
+            box->figure = -1;
+            put(0, sim_rnd(2) ? (int)sim_rnd(FIGURES) : -1);
+            slap(1);
+        }
+        sim_sleep(200);
+    }
+    BUG("still on %d s after: %s", limit / 1000, end_name[end]);
+}
+static void box_task(void *arg)
+{
+    (void)arg;
+    app_main();
+    pthread_exit(NULL);
+}
+static void resumes(int i)
+{
+    /* the figure is still there: it goes on after the start sound */
+    WAIT(heard.id && heard.id != SOUND_ID && pb_is_playing(), 30000, "figure plays after the start");
+    sim_sleep(500);
+    if (heard.id % 16 != (uint32_t)i || (box->block > 6 && heard.jumps != 1))
+    {
+        BUG("figure %d, stopped at block %d: content %x, %d jumps, now at block %ld", i, box->block, heard.id, heard.jumps, heard.next / 4096);
+    }
+    box->resumed++;
+}
+static void start(void)
+{
+    settings = box->settings;
+    if (box->kept)
+    {
+        memcpy(__start_rtc_noinit, box->rtc, __stop_rtc_noinit - __start_rtc_noinit);
+    }
+    else
+    {
+        memset(__start_rtc_noinit, 0xA5, __stop_rtc_noinit - __start_rtc_noinit);
+    }
+    faults_off();
+    wifi_up = false;
+    if (HAVE_MQTT && sim_rnd(4) == 0)
+    {
+        /* somebody published it with the retain flag */
+        broker_retain((const char *[]){"poweroff", "original", "setup", "stop"}[sim_rnd(4)]);
+    }
+    settings.idle_timeout_s = sim_rnd(6) == 0 ? 40 : 100000;
+    esp_timer_handle_t w;
+    esp_timer_create(&(esp_timer_create_args_t){.callback = check_watch}, &w);
+    esp_timer_start_periodic(w, 500000);
+    int resume = box->figure;
+    box->figure = -1;
+    if (resume >= 0)
+    {
+        put(0, resume);
+    }
+    if (box->setup)
+    {
+        xTaskCreate(box_task, "main", 8192, NULL, 1, NULL);
+        WAIT(setup_ran, 20000, "setup page");
+        sim_sleep(60000);
+        BUG("still on after the setup");
+    }
+    xTaskCreate(box_task, "main", 8192, NULL, 1, NULL);
+    WAIT(watches >= 3, 20000, "main loop");
+    if (box->kept && (int)ctrl_get_volume() != box->volume && (int)ctrl_get_volume() != ctrl_volume_max())
+    {
+        BUG("volume %u after the start, %d before", ctrl_get_volume(), box->volume);
+    }
+    if (settings.idle_timeout_s < 100)
+    {
+        expected = OFF;
+    }
+    if (resume >= 0)
+    {
+        resumes(resume);
+    }
+    int figure = -1;
+    if (settings.idle_timeout_s > 100)
+    {
+        for (int n = 5 + sim_rnd(25); n > 0; n--)
+        {
+            storm_step();
+            hands();
+            sim_sleep(sim_rnd(3) ? sim_rnd(1000) : sim_rnd(8000));
+        }
+        if (sim_rnd(4))
+        {
+            figure = check();
+            sim_sleep(sim_rnd(15000));
+            closing_checked = true;
+        }
+    }
+    switch_off(figure);
+}
+
+int main(int argc, char **argv)
+{
+    unsigned first = argc > 1 ? (unsigned)atoi(argv[1]) : 1;
+    int starts_ = argc > 2 ? atoi(argv[2]) : 20;
+    faults = argc > 3 ? argv[3] : "w";
+    verbose = argc > 4;
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    seed = first * 1000;
+    tmp_may_stay = true;
+    box = mmap(NULL, 65536, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    settings.volume_max = settings.volume_max_hdp = 100;
+    settings.volume_default = 50;
+    settings.volume_min_db = -20;
+    settings.slap_level = settings.tilt_level = 3;
+    settings.ears_poweroff = true;
+    settings.led_brightness = 3;
+    settings.cpu_mhz = 160;
+    snprintf(settings.mqtt_host, sizeof(settings.mqtt_host), "homeassistant");
+    snprintf(settings.ha_discovery_prefix, sizeof(settings.ha_discovery_prefix), "homeassistant");
+    snprintf(settings.timezone, sizeof(settings.timezone), "CET-1CEST,M3.5.0,M10.5.0/3");
+    box->settings = settings;
+    box->figure = -1;
+    new_card();
+    for (int i = 0; i < FIGURES; i++)
+    {
+        new_content(i, 0x1000 + i);
+    }
+    for (round_no = 1; round_no <= (unsigned)starts_; round_no++)
+    {
+        seed = first * 1000 + round_no;
+        pid_t pid = fork();
+        if (pid == 0)
+        {
+            sim_rnd_reset();
+            esp_timer_get_time();
+            start();
+        }
+        int status;
+        waitpid(pid, &status, 0);
+        int how = WIFEXITED(status) ? WEXITSTATUS(status) : 0;
+        if (how < OFF || how > ORIGINAL)
+        {
+            printf("ops: seed %u failed at start %u\n", first, round_no);
+            return 1;
+        }
+        box->last = how;
+    }
+    printf("ops: seed %u ok: %d starts, %d figures checked, %d went on where they stopped, card not unmounted %d times; longest", first,
+           starts_, box->figures, box->resumed, box->not_unmounted);
+    for (int i = 0; i < ENDS; i++)
+    {
+        if (box->count[i])
+        {
+            printf(", %s %.1f s", end_name[i], box->longest_ms[i] / 1000.0);
+        }
+    }
+    puts("");
+    sd_remove();
+    return 0;
+}

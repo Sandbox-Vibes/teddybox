@@ -342,6 +342,8 @@ esp_err_t dac3100_set_mute(bool mute)
     return ESP_OK;
 }
 
+bool dac3100_is_muted(void) { return cur_muted; }
+
 int dac3100_volume_index(int percent)
 {
     if (percent < 0)

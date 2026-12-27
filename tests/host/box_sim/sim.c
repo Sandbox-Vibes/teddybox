@@ -467,8 +467,10 @@ esp_err_t i2s_channel_write(i2s_chan_handle_t h, const void *src, size_t len, si
 
 /* --- the other parts of the box */
 static _Atomic uint64_t placed;
+#ifndef SIM_OPS
 uint64_t nfc_get_current_uid(void) { return placed; }
 bool nfc_get_current_token(uint8_t token[32]) { memset(token, 1, 32); return placed != 0; }
+#endif
 static settings_t settings = {.cloud_enabled = true, .cloud_host = "teddycloud", .cloud_port = 443, .claim = true,
                               .readahead = true, .freshness_min = 60};
 const settings_t *settings_get(void) { return &settings; }
@@ -476,9 +478,12 @@ settings_t *settings_get_mutable(void) { return &settings; }
 int settings_save_ini(const char *path) { (void)path; return 0; }
 static atomic_bool headset_irq;
 bool board_headset_irq(void) { return atomic_exchange(&headset_irq, false); }
+#ifndef SIM_OPS
 uint8_t dac3100_headset_detected(void) { return sim_rnd(2); }
 esp_err_t dac3100_set_output(dac3100_output_t o) { (void)o; return ESP_OK; }
 esp_err_t dac3100_set_mute(bool m) { (void)m; return ESP_OK; }
+battery_state_t battery_get_state(void) { return BATTERY_OK; }
+#endif
 static const char *_Atomic led = "";
 void ledman_change(const char *name) { led = name; }
 void rtnl_audio_id(uint32_t id) { (void)id; }
@@ -492,10 +497,9 @@ esp_err_t freshness_run(void) { return ESP_OK; }
 #endif
 void tonie_names_tc_step(void) {}
 bool bootsel_get_original_desc(esp_app_desc_t *d) { (void)d; return false; }
-battery_state_t battery_get_state(void) { return BATTERY_OK; }
 
 /* the box restarts when a task is stuck longer than this */
-static struct { const char *name; uint32_t timeout_ms; _Atomic int64_t fed; } watch[4];
+static struct { const char *name; uint32_t timeout_ms; _Atomic int64_t fed; } watch[8];
 static atomic_int watches;
 int taskwatch_add(const char *name, uint32_t timeout_ms)
 {
@@ -796,6 +800,7 @@ static void new_card(void)
     {
         BUG("sound file");
     }
+    free(sound.data);
 }
 static void switch_on(void)
 {

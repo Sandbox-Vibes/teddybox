@@ -10,6 +10,8 @@ void vTaskDelay(TickType_t t);
 TickType_t xTaskGetTickCount(void);
 uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks);
 void xTaskNotifyGive(TaskHandle_t t);
+TaskHandle_t xTaskGetCurrentTaskHandle(void);
+#define uxTaskGetStackHighWaterMark(t) ((void)(t), 4096u)
 /* only for the log of the box */
 #define uxTaskGetNumberOfTasks() 1u
 #define uxTaskGetSystemState(ts, n, total) ((void)(ts), *(total) = 0, 0u)

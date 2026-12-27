@@ -1328,6 +1328,17 @@ it is open. `./sim <seed> <rounds> [w|s|m|n]` runs more of it, a failure
 prints the last log lines and can be repeated with its seed (nearly: the
 threads are real).
 
+`./ops <seed> <starts> [w|s|m|q|-]` in the same folder adds the hands: the
+main loop, the figure reader, the accelerometer and the DAC driver run too.
+Ears, slaps, tilts, headphones, one or two figures, the sleep timer and Home
+Assistant act in random order and at the same time, also while the box
+switches off, which it does in all nine ways it knows. With ESP-IDF at hand
+its MQTT client is connected to a server that disappears, hangs, sends
+rubbish or has stored commands (`q`). In between the box must obey at once,
+play the right figure, be silent without one, show the right state in Home
+Assistant, switch off in time with the card unmounted and nothing else, and
+go on where it stopped.
+
 `make test-days` (`SEED=`, `DAYS=`; not part of `make test`, a day takes 10 to
 60 seconds) lets that box live for weeks: used by day, asleep or awake on the
 charger, the nightly update, new episodes at teddyCloud, hours without WiFi.
@@ -1341,6 +1352,14 @@ ESP-IDF's own FatFs (needs `IDF_PATH` or `./setup_libs.sh`, else skipped):
 at every point of saving the settings and the figure names, and at random
 points of downloads and playback (`./box <seed> <cuts>`). Afterwards the
 card must be sound, and the old or the new state there completely.
+
+`tests/host/ota_sim` does the same to firmware updates, with ESP-IDF's own
+update code and the bootloader's choice of the slot: the power goes away at
+every single flash access of an update and of the start after it
+(`./sim -all`), and in random stories with good, damaged and crashing
+versions and the way to the original firmware and back (`./sim <seed>
+<starts>`). The box always has to start a complete version that worked or was
+just installed, and the original firmware must not change by a byte.
 
 QEMU tests (decoder, downloads, read-ahead, hash check, setup and figures
 pages, nightly update, a playback start after a failed pipeline start, ...):
