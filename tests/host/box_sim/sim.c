@@ -965,8 +965,8 @@ static void cases(void)
         server_kib_s = 40;
         pb_set_last(UID(3), 151, 0x2020 + k);
         place(3);
-        sim_sleep(1500);
-        EXPECT(pb_is_waiting(), "does not wait for the download");
+        WAIT(pb_is_waiting() && cloud_download_busy(), 5000, "waits for the download");
+        sim_sleep(1000);
         sim_open_ms = 100;
         pb_set_chapter(1); /* is there, starts at once */
         sim_sleep(40 * k);
@@ -975,10 +975,12 @@ static void cases(void)
         WAIT(pb_is_playing() && pb_get_chapter() == 2, 5000, "chapter 2 plays");
         char *name = pb_build_filename(UID(3));
         gone();
-        WAIT(idle() && !cloud_download_busy(), 10000, "stop");
+        /* also a finished download keeps its file until the figure stayed away */
+        WAIT(idle() && !sd_open_files(), 10000, "stop");
         char tmp[64];
         snprintf(tmp, sizeof(tmp), "%s.tmp", name);
         sim_unlink(tmp);
+        sim_unlink(name);
         sim_free(name);
     }
 

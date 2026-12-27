@@ -2563,7 +2563,7 @@ void pb_mainthread(void *arg)
             /* a figure placed in the moment of the power off: its token was
                still being stored, the request came after the last stop and
                played from the card that is unmounted */
-            switch (pb_closing ? PB_REQ_TYPE_STOP : req->type)
+            switch (pb_closing && req->type != PB_REQ_TYPE_STOP ? 0 : req->type)
             {
             case PB_REQ_TYPE_PLAY:
                 pb_req_handle_play((pb_req_play_t *)req);
