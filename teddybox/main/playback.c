@@ -2123,7 +2123,7 @@ static esp_err_t pb_wait_and_play(pb_req_play_token_t *req)
         ESP_LOGI(TAG, "Network %s", cloud_is_ready() ? "ready" : "still not ready, trying anyway");
     }
 
-    ESP_LOGI(TAG, goes_on ? "download goes on" : "initiate download");
+    ESP_LOGI(TAG, "%s", goes_on ? "download goes on" : "initiate download");
     /* the read-ahead's kept blocks from an earlier tonie: this playback
        reads without them, and the pipeline and TLS need the memory (log 28:
        decoder task not created, then every TLS read failed, 32 KB short) */
