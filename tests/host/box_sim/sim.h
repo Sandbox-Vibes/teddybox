@@ -13,6 +13,7 @@ extern atomic_int sd_fault_permille; /* of the accesses fail */
 extern atomic_int oom_permille;      /* of the allocations fail */
 extern atomic_int oom_over;          /* allocations of this size and more fail */
 extern atomic_int oom_nth;           /* only the n-th allocation from now on fails */
+extern atomic_int sim_open_ms;       /* a slow card: so long to open a file for reading */
 extern atomic_int sd_faults, oom_faults;
 bool sim_oom(size_t size);
 extern _Atomic int64_t sim_skipped_us;

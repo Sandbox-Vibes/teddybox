@@ -111,8 +111,13 @@ static void forget(const char *path)
     }
 }
 
+atomic_int sim_open_ms;
 FILE *sim_fopen(const char *path, const char *mode)
 {
+    if (sim_open_ms && mode[0] == 'r')
+    {
+        sim_sleep(sim_open_ms);
+    }
     char b[200];
     LOCK();
     if (!path)

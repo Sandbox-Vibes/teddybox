@@ -66,6 +66,7 @@ static volatile bool pb_waiting = false;
 static portMUX_TYPE pb_wait_lock = portMUX_INITIALIZER_UNLOCKED;
 static int pb_wait_chapter = -1; /* wanted chapter, -1: the one of the position */
 static int pb_wait_jump = 0;     /* and so many from there */
+static unsigned pb_wait_count;   /* chapters chosen, to notice a new one */
 static int pb_taskwatch = -1;
 
 /* a teddyCloud stream that ended by itself (connection closed: live channel
@@ -1001,6 +1002,11 @@ static int pb_toniefile_read(void *context, char *buffer, int len)
         return PB_PIPE_READ_DONE;
     }
 
+    /* the stream's header is read first, then it goes on at current_block: a
+       jump that comes before that has to move current_block, else the saved
+       position wins and the jump is lost */
+    const bool at_header = !info->initialized && info->current_block > 0;
+
     /* doing seeking here, saves us some semaphores*/
     if (info->target_chapter >= 0)
     {
@@ -1019,16 +1025,17 @@ static int pb_toniefile_read(void *context, char *buffer, int len)
     if (info->seek_blocks)
     {
         int32_t skip_bytes = info->seek_blocks * TONIEFILE_FRAME_SIZE;
+        int32_t from = at_header ? info->current_block * TONIEFILE_FRAME_SIZE : info->current_pos;
 
-        if (info->current_pos + skip_bytes < 0)
+        if (from + skip_bytes < 0)
         {
             info->target_pos = 0;
         }
         else
         {
-            info->target_pos = info->current_pos + skip_bytes;
+            info->target_pos = from + skip_bytes;
         }
-        ESP_LOGI(TAG, "Seek %d blocks, current offset 0x%08X, target 0x%08X", info->seek_blocks, info->current_pos, info->target_pos);
+        ESP_LOGI(TAG, "Seek %d blocks, current offset 0x%08X, target 0x%08X", info->seek_blocks, from, info->target_pos);
         info->seek_blocks = 0;
     }
 
@@ -1041,8 +1048,13 @@ static int pb_toniefile_read(void *context, char *buffer, int len)
             info->target_pos = 2 * TONIEFILE_FRAME_SIZE;
         }
 
+        if (at_header)
+        {
+            info->current_block = info->target_pos / TONIEFILE_FRAME_SIZE;
+            info->target_pos = -1;
+        }
         /* before seeking, wait until we are block-aligned again */
-        if ((info->current_pos % TONIEFILE_FRAME_SIZE) == 0)
+        else if ((info->current_pos % TONIEFILE_FRAME_SIZE) == 0)
         {
             ESP_LOGI(TAG, "Seeking possible");
             info->current_pos = info->target_pos;
@@ -1063,7 +1075,7 @@ static int pb_toniefile_read(void *context, char *buffer, int len)
 
     /* update chapter info */
     {
-        int32_t current_block = (info->current_pos / TONIEFILE_FRAME_SIZE) - 1;
+        int32_t current_block = (at_header ? info->current_block : info->current_pos / TONIEFILE_FRAME_SIZE) - 1;
 
         /* the chapter is the last one that starts at or before this block
            (the old loop never reached the last chapter) */
@@ -1230,6 +1242,7 @@ static bool pb_wait_seek(int chapter, int jump)
         {
             pb_wait_chapter = chapter;
             pb_wait_jump = 0;
+            pb_wait_count++;
         }
         pb_wait_jump += jump;
     }
@@ -1874,6 +1887,16 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
             PB_LAST_SET(pb_last_play_position = 0; pb_last_nfc_uid = nfc_uid);
         }
         PB_LAST_SET(pb_last_audio_id = audio_id);
+        /* known before the first block is read: a slap right at the start
+           counted from chapter 0 */
+        TonieboxAudioFileHeader *taf = pb_toniefile_info.taf;
+        for (int i = 0; taf && i < taf->n_track_page_nums && pb_toniefile_info.current_block; i++)
+        {
+            if (pb_toniefile_info.current_block > taf->track_page_nums[i])
+            {
+                pb_toniefile_info.current_chapter = i;
+            }
+        }
     }
 
     /* events of a run that ended on its own (jingle just finished) are stale now */
@@ -2013,21 +2036,38 @@ static void pb_wait_set(bool waiting)
     taskEXIT_CRITICAL(&pb_wait_lock);
 }
 
-/* chapter jumps while the figure waits: the position moves, a chapter that is
-   already there starts at once (#149); true if it moved */
-static bool pb_wait_apply_chapters(const cloud_content_req_t *dl)
+/* what was asked for while the figure waits; true if there is something */
+static bool pb_wait_asked(int *chapter, int *jump, unsigned *chosen)
 {
     taskENTER_CRITICAL(&pb_wait_lock);
-    int chapter = pb_wait_chapter, jump = pb_wait_jump;
+    *chapter = pb_wait_chapter;
+    *jump = pb_wait_jump;
+    *chosen = pb_wait_count;
     taskEXIT_CRITICAL(&pb_wait_lock);
-    if ((chapter < 0 && !jump) || dl->is_stream)
+    return *chapter >= 0 || *jump;
+}
+
+/* this much is done. Jumps that came meanwhile count from the new position;
+   a chapter chosen while the card was read stays, it is next */
+static void pb_wait_done(int jump, unsigned chosen)
+{
+    taskENTER_CRITICAL(&pb_wait_lock);
+    if (pb_wait_count == chosen)
     {
-        return false;
+        pb_wait_chapter = -1;
+        pb_wait_jump -= jump;
     }
-    TonieboxAudioFileHeader *taf = pb_file_header(dl->tmpname);
+    taskEXIT_CRITICAL(&pb_wait_lock);
+}
+
+/* the chapter meant (-1: the one of the position) and so many further, its
+   first block in *block; -1: the file has no header yet */
+static int pb_wait_target(const char *path, int chapter, int jump, uint32_t *block)
+{
+    TonieboxAudioFileHeader *taf = pb_file_header(path);
     if (!taf)
     {
-        return false; /* not there yet, kept until it is */
+        return -1;
     }
     int count = taf->n_track_page_nums;
     for (int i = 0; chapter < 0 && i < count; i++)
@@ -2041,16 +2081,57 @@ static bool pb_wait_apply_chapters(const cloud_content_req_t *dl)
     chapter += jump;
     chapter = chapter >= count ? count - 1 : chapter;
     chapter = chapter < 0 ? 0 : chapter;
-    uint32_t block = count ? taf->track_page_nums[chapter] : 0;
+    *block = count ? taf->track_page_nums[chapter] : 0;
     toniebox_audio_file_header__free_unpacked(taf, NULL);
+    return chapter;
+}
+
+/* chapter jumps while the figure waits: the position moves, a chapter that is
+   already there starts at once (#149); true if it moved */
+static bool pb_wait_apply_chapters(const cloud_content_req_t *dl)
+{
+    int chapter, jump;
+    unsigned chosen;
+    uint32_t block;
+    if (!pb_wait_asked(&chapter, &jump, &chosen) || dl->is_stream)
+    {
+        return false;
+    }
+    chapter = pb_wait_target(dl->tmpname, chapter, jump, &block);
+    if (chapter < 0)
+    {
+        return false; /* not there yet, kept until it is */
+    }
     ESP_LOGI(TAG, "Chapter %d while waiting for the download, block %u", chapter, (unsigned)block);
     PB_LAST_SET(pb_last_play_position = block);
-    taskENTER_CRITICAL(&pb_wait_lock);
-    /* one that came meanwhile counts from the new position */
-    pb_wait_chapter = -1;
-    pb_wait_jump -= jump;
-    taskEXIT_CRITICAL(&pb_wait_lock);
+    pb_wait_done(jump, chosen);
     return true;
+}
+
+/* the wait is over: a jump that came in the moment of the start goes to the
+   playback, from then on they go there directly */
+static void pb_wait_end(uint64_t uid)
+{
+    int chapter, jump;
+    unsigned chosen;
+    uint32_t block;
+    while (pb_playing && !pb_default_content && pb_wait_asked(&chapter, &jump, &chosen))
+    {
+        /* not the name in pb_toniefile_info: the pipeline's task may just be
+           closing that file */
+        char *own = current_dl_req ? NULL : pb_build_filename(uid);
+        chapter = pb_wait_target(current_dl_req ? current_dl_req->tmpname : own, chapter, jump, &block);
+        free(own);
+        if (chapter < 0)
+        {
+            break;
+        }
+        ESP_LOGI(TAG, "Chapter %d asked for at the start", chapter);
+        pb_toniefile_info.target_chapter = chapter;
+        PB_LAST_SET(pb_last_play_position = block);
+        pb_wait_done(jump, chosen);
+    }
+    pb_wait_set(false);
 }
 
 static esp_err_t pb_wait_and_play(pb_req_play_token_t *req)
@@ -2299,7 +2380,7 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
 {
     pb_wait_set(!pb_playing);
     esp_err_t ret = pb_wait_and_play(req);
-    pb_wait_set(false);
+    pb_wait_end(req->uid);
     return ret;
 }
 

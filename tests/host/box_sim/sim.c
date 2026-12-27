@@ -923,6 +923,22 @@ static void cases(void)
     place(1);
     sim_sleep(2000);
     EXPECT(pb_is_waiting() && content_requests == asked, "waiting %d, %d new requests", pb_is_waiting(), content_requests - asked);
+    NOTE("case: a chapter is chosen while the jump before it is handled");
+    uint64_t uid;
+    uint32_t at, id;
+    server_kib_s = 5;
+    for (int k = 0; k < 8; k++)
+    {
+        sim_open_ms = 300;
+        pb_seek_chapter(-1);
+        sim_sleep(60 * k); /* one of them while the header is read */
+        pb_set_chapter(3);
+        sim_open_ms = 0;
+        sim_sleep(1000);
+        pb_get_last(&uid, &at, &id);
+        EXPECT(at == 150 && pb_is_waiting(), "round %d: block %u, not chapter 3", k, at);
+    }
+    server_kib_s = 40;
     NOTE("case: chapter back while it waits (#149)");
     pb_seek_chapter(-1);
     pb_seek_chapter(-1);
@@ -930,6 +946,33 @@ static void cases(void)
     WAIT(pb_is_playing() && heard.id, 1500, "chapter 0 plays");
     EXPECT(pb_get_chapter() == 0, "chapter %d", (int)pb_get_chapter());
     whole_figure(1, "chapter back");
+
+    for (int k = 0; k < 8; k++)
+    {
+        NOTE("case: another chapter in the moment it starts, %d ms after the first", 40 * k);
+        long_figure(3, 0x2020 + k, 200);
+        part_of(3, 100, 120);
+        gone();
+        WAIT(idle(), 10000, "stop");
+        server_kib_s = 40;
+        pb_set_last(UID(3), 151, 0x2020 + k);
+        place(3);
+        sim_sleep(1500);
+        EXPECT(pb_is_waiting(), "does not wait for the download");
+        sim_open_ms = 100;
+        pb_set_chapter(1); /* is there, starts at once */
+        sim_sleep(40 * k);
+        k & 1 ? pb_seek_chapter(1) : pb_set_chapter(2);
+        sim_open_ms = 0;
+        WAIT(pb_is_playing() && pb_get_chapter() == 2, 5000, "chapter 2 plays");
+        char *name = pb_build_filename(UID(3));
+        gone();
+        WAIT(idle() && !cloud_download_busy(), 10000, "stop");
+        char tmp[64];
+        snprintf(tmp, sizeof(tmp), "%s.tmp", name);
+        sim_unlink(tmp);
+        sim_free(name);
+    }
 
     NOTE("case: stop from Home Assistant while it waits (#178)");
     long_figure(2, 0x2002, 200);
