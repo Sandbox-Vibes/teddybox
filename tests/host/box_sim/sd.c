@@ -112,6 +112,7 @@ static void forget(const char *path)
 }
 
 atomic_int sim_open_ms;
+atomic_bool sd_unmounted; /* nothing may open a file any more */
 FILE *sim_fopen(const char *path, const char *mode)
 {
     if (sim_open_ms && mode[0] == 'r')
@@ -123,6 +124,10 @@ FILE *sim_fopen(const char *path, const char *mode)
     if (!path)
     {
         BUG("fopen(NULL)");
+    }
+    if (sd_unmounted)
+    {
+        BUG("opens '%s' after the unmount", path);
     }
     if (fault() || sim_oom(600))
     {
@@ -369,6 +374,18 @@ void sd_remove(void)
 }
 
 /* FatFs would write into freed memory for a file that is still open */
+const char *sd_open_name(void)
+{
+    LOCK();
+    for (int i = 0; i < MAX_OPEN; i++)
+    {
+        if (open_files[i].f)
+        {
+            return open_files[i].path;
+        }
+    }
+    return "none";
+}
 int sd_open_files(void)
 {
     LOCK();

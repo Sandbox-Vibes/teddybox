@@ -901,6 +901,8 @@ often right after a long download.
 - Downloads are written in 4 KiB blocks aligned to the file offset. A failed
   write reopens the file and retries up to 4 times. `received` only counts
   data that reached the card, so a resume continues at the right place.
+  If the card gives up during a write, it may have kept only what was synced
+  last: the next attempt looks at the file and continues at its end.
 - The 3 s are per attempt: as long as the download runs, the playback asks
   again and goes on once the data is there.
 - **While a figure waits for its download** (the saved position can be far

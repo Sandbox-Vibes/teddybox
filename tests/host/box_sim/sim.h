@@ -13,6 +13,7 @@ extern atomic_int sd_fault_permille; /* of the accesses fail */
 extern atomic_int oom_permille;      /* of the allocations fail */
 extern atomic_int oom_over;          /* allocations of this size and more fail */
 extern atomic_int oom_nth;           /* only the n-th allocation from now on fails */
+extern atomic_bool sd_unmounted;
 extern atomic_int sim_open_ms;       /* a slow card: so long to open a file for reading */
 extern atomic_int sd_faults, oom_faults;
 bool sim_oom(size_t size);
@@ -22,6 +23,7 @@ void sim_sleep(long long ms);
 void sd_new(void);
 void sd_remove(void);
 int sd_open_files(void);
+const char *sd_open_name(void);
 /* heap.c: one allocating place fails, see there */
 extern char oom_place[64];
 extern int oom_place_skip, oom_place_us;

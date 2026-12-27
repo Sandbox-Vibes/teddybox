@@ -494,7 +494,15 @@ void rtnl_event(uint32_t type) { (void)type; }
 bool rtnl_is_connected(void) { return false; }
 void memdiag_log(const char *where) { (void)where; }
 #ifndef SIM_DAYS
-void maint_token_save(uint64_t uid, const uint8_t token[32]) { (void)uid, (void)token; }
+atomic_int token_save_ms;
+atomic_bool token_saving;
+void maint_token_save(uint64_t uid, const uint8_t token[32])
+{
+    (void)uid, (void)token;
+    token_saving = true;
+    sim_sleep(token_save_ms ? token_save_ms : sim_rnd(4) ? 5 : 300); /* the NVS, sometimes with a page to erase */
+    token_saving = false;
+}
 void maint_clock_synced(time_t t) { (void)t; }
 esp_err_t freshness_run(void) { return ESP_OK; }
 #endif
@@ -971,6 +979,26 @@ static void cases(void)
         char tmp[64];
         snprintf(tmp, sizeof(tmp), "%s.tmp", name);
         sim_unlink(tmp);
+        sim_free(name);
+    }
+
+    NOTE("case: the card fails during a download and keeps only what was synced");
+    WAIT(!taf_verify_running(), 60000, "file check");
+    char *old = pb_build_filename(UID(0));
+    sim_unlink(old);
+    sim_free(old);
+    long_figure(0, 0x2030, 60);
+    part_of(0, 20, 12);
+    sd_fault_permille = 1000;
+    sim_sleep(9000); /* longer than all retries of a write */
+    sd_fault_permille = 0;
+    WAIT(!cloud_download_busy(), 90000, "download");
+    gone();
+    WAIT(idle(), 10000, "stop");
+    {
+        char *name = pb_build_filename(UID(0));
+        struct stat st;
+        EXPECT(sim_stat(name, &st) == 0 && st.st_size == 61 * 4096, "file not complete");
         sim_free(name);
     }
 

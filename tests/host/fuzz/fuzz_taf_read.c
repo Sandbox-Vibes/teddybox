@@ -37,7 +37,10 @@
 
 /* --- what the cut out part uses from the rest of playback.c */
 static pb_progress_t pb_prog;
-static int pb_prog_lock, pb_dur_lock;
+static int pb_prog_lock, pb_dur_lock, pb_wait_lock;
+static bool pb_waiting; /* the figure plays */
+static int pb_wait_chapter, pb_wait_jump;
+static unsigned pb_wait_count;
 static bool pb_dur_tried, pb_default_content, pb_headset;
 static cloud_content_req_t *current_dl_req;
 static pb_toniefile_t pb_toniefile_info;

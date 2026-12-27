@@ -120,8 +120,9 @@ esp_err_t audio_board_sdcard_unmount(void)
 {
     if (sd_open_files())
     {
-        BUG("the card is unmounted with %d open files", sd_open_files());
+        BUG("the card is unmounted with %d open files: %s", sd_open_files(), sd_open_name());
     }
+    sd_unmounted = true;
     unmounted = true;
     return ESP_OK;
 }
@@ -886,7 +887,7 @@ static void all_commands(void)
 }
 #endif
 /* one case after the other, for errors that were found */
-enum { CASE_WARNING = 1, CASE_RESTART_HANGS, CASE_ORIGINAL_HANGS, CASES };
+enum { CASE_WARNING = 1, CASE_RESTART_HANGS, CASE_ORIGINAL_HANGS, CASE_LATE_FIGURE, CASES = CASE_LATE_FIGURE + 10 };
 static int case_no;
 static void both_ears_upside_down(int ms)
 {
@@ -899,6 +900,20 @@ static void both_ears_upside_down(int ms)
 }
 static void one_case(void)
 {
+    if (case_no >= CASE_LATE_FIGURE)
+    {
+        int before = 40 * (case_no - CASE_LATE_FIGURE);
+        NOTE("case: power off %d ms before a new figure's token is stored", before);
+        sim_sleep(3000);
+        token_save_ms = 1000;
+        put(0, 0);
+        WAIT(token_saving, 10000, "token");
+        expected = OFF;
+        sim_sleep(1000 - before);
+        ctrl_request_poweroff();
+        sim_sleep(20000);
+        BUG("still on");
+    }
     if (case_no != CASE_WARNING)
     {
         NOTE("case: both ears with a hanging main loop (#181)");

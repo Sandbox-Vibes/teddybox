@@ -195,7 +195,21 @@ esp_err_t cloud_content_length_cbr(void *ctx, size_t range_start, size_t total_l
         fclose(req->handle);
     }
     req->handle = fopen(req->tmpname, resume ? "rb+" : "wb+");
+    /* after an SD error the card may have kept less than was written: only up
+       to the last sync. Going on at "received" left a hole in the file */
+    long size = resume && req->handle ? (fseek(req->handle, 0, SEEK_END) == 0 ? ftell(req->handle) : -1) : 0;
+    bool shorter = resume && req->handle && size >= 0 && (uint32_t)size < req->received;
+    if (shorter)
+    {
+        req->received = size;
+        req->synced = size;
+    }
     xSemaphoreGive(req->file_sem);
+    if (shorter || size < 0)
+    {
+        ESP_LOGW(TAG, "[CDL] File on the card ends at %ld, the next attempt continues there", size);
+        return ESP_FAIL;
+    }
     if (!req->handle)
     {
         ESP_LOGE(TAG, "[CDL] Failed to open '%s'", req->tmpname);
