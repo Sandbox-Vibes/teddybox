@@ -628,7 +628,7 @@ static int check(void)
         sim_sleep(6000); /* a write to the hanging server ends now */
         WAIT(broker_online, 60000, "Home Assistant sees the box");
         WAIT(broker_volume == 47 && broker_discoveries >= 20, 60000, "state in Home Assistant");
-        if (!has(faults, 'm'))
+        if (!has(faults, 'm') && !scarce)
         {
             /* without memory it stays there, ignored, until the next connect */
             WAIT(!broker_retained, 5000, "stored command deleted");

@@ -353,7 +353,7 @@ static void nightly_update(void)
         box->figures_updated += old[i] && card_id(i) == box->cloud[i].id;
         if (good && box->cloud[i].placed && (card_id(i) != box->cloud[i].id || on_card(i, ".old") || on_card(i, ".tmp")))
         {
-            BUG("figure %d not up to date after the nightly update: %s", i, result);
+            BUG("figure %d not up to date after the nightly update: %s (on the card %x%s%s, teddyCloud %x)", i, result, card_id(i), on_card(i, ".old") ? " .old" : "", on_card(i, ".tmp") ? " .tmp" : "", box->cloud[i].id);
         }
     }
     if (good)
@@ -364,14 +364,16 @@ static void nightly_update(void)
 static void play_something(void)
 {
     int i = sim_rnd(FIGURES);
-    if (cloud_is_ready() && wifi_up && server_mode == S_OK)
-    {
-        box->cloud[i].placed = true;
-    }
+    bool good = cloud_is_ready() && wifi_up && server_mode == S_OK;
     place(i);
     sim_sleep(sim_rnd(20000));
     take_off();
     WAIT(idle(), 100000, "stop");
+    if (good && (card_id(i) || on_card(i, ".tmp") || on_card(i, ".old")))
+    {
+        /* not if it was taken off before its download could begin */
+        box->cloud[i].placed = true;
+    }
 }
 static void start(int day, bool first)
 {

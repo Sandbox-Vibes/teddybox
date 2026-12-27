@@ -511,7 +511,7 @@ int taskwatch_add(const char *name, uint32_t timeout_ms)
     watch[i].name = name;
     watch[i].timeout_ms = timeout_ms;
     watch[i].fed = esp_timer_get_time();
-    watches = i + 1;
+    watches++; /* not i + 1: two tasks may start at the same time */
     return i;
 }
 void taskwatch_feed(int id)
