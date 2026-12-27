@@ -645,9 +645,26 @@ static bool get_int(cJSON *o, const char *key, int min, int max, int *out)
     return true;
 }
 
+/* saving and changing to the original firmware restart the box: that cut a
+   running online update off, without a word */
+static bool update_runs(httpd_req_t *req)
+{
+    if (!fw_fetch_running())
+    {
+        return false;
+    }
+    send_result(req, false, L("An update is being installed, please try again when it is done",
+                              "Gerade wird ein Update installiert, bitte danach noch einmal versuchen"));
+    return true;
+}
+
 static esp_err_t save_handler(httpd_req_t *req)
 {
     touch();
+    if (update_runs(req))
+    {
+        return ESP_OK;
+    }
     size_t len = 0;
     char *body = read_body(req, &len);
     cJSON *o = body ? cJSON_Parse(body) : NULL;
@@ -1038,6 +1055,10 @@ static volatile bool original_requested = false;
 static esp_err_t original_handler(httpd_req_t *req)
 {
     touch();
+    if (update_runs(req))
+    {
+        return ESP_OK;
+    }
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"ok\":true}");
     original_requested = true;

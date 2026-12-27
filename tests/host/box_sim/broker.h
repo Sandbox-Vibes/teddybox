@@ -11,3 +11,9 @@ extern atomic_int broker_discoveries, broker_states, broker_connects;
 extern atomic_bool broker_retained;    /* a stored command is still there */
 void broker_command(const char *cmd, const char *payload);
 void broker_retain(const char *cmd);
+/* only with a real mosquitto (broker_real.c) */
+void broker_setup(void);   /* before the first start of the box */
+void broker_start(void);   /* in every one */
+void broker_restart(void);
+void broker_send(const char *cmd, const char *payload, bool retain);
+void broker_end(void);

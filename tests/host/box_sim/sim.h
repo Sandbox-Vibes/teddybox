@@ -21,6 +21,11 @@ void sim_sleep(long long ms);
 void sd_new(void);
 void sd_remove(void);
 int sd_open_files(void);
+/* heap.c: one allocating place fails, see there */
+extern char oom_place[64];
+extern int oom_place_skip, oom_place_us;
+extern atomic_bool oom_place_hit;
+int heap_places(char (*out)[64], int max);
 void heap_mark(void);
 void heap_check(const char *when);
 int heap_live(void);

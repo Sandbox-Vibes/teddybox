@@ -59,7 +59,20 @@ static struct
     int volume;
     int figure, block, audio_id; /* where it stopped, figure -1: not known */
     int count[ENDS], longest_ms[ENDS], figures, resumed, not_unmounted;
+    /* -oom */
+    char place[200][64];
+    int places;
+    bool place_hit;
 } *box;
+#ifdef SIM_MOSQUITTO
+#define MQ_STORY (mq_story >= 0)
+static atomic_int box_commands; /* carried out */
+void broker_watch(const char *cmd);
+#else
+#define MQ_STORY 0
+#endif
+static char scarce_place[64];
+static bool scarce; /* -oom: one place gets no memory, see scarce_story() */
 
 #ifdef SIM_MQTT
 #define HAVE_MQTT 1
@@ -374,6 +387,12 @@ static void leave(int how)
             BUG("off without unmounting the card");
         }
     }
+#ifdef SIM_MOSQUITTO
+    for (int i = 0; i < 300 && broker_online; i++)
+    {
+        usleep(1000); /* a real server is not 50 times faster */
+    }
+#endif
     if (HAVE_MQTT && how == OFF && closing_checked && wifi_up && broker_online)
     {
         BUG("off, but Home Assistant was not told");
@@ -392,6 +411,10 @@ static void leave(int how)
     box->volume = ctrl_get_volume();
     box->kept = true;
     box->setup = end == E_SETUP;
+    if (scarce && !box->places)
+    {
+        box->places = heap_places(box->place, 200);
+    }
     fflush(stdout);
     _exit(how);
 }
@@ -711,6 +734,125 @@ static void resumes(int i)
     }
     box->resumed++;
 }
+/* everything once that needs memory: the start, WiFi, MQTT, downloads, a
+   figure from the card, commands. Not the start of the tasks before the main
+   loop: more than 200 KB are free then, and nothing works without them */
+static void scarce_story(void)
+{
+    static const char *const cmd[][2] = {{"volume", "35"}, {"next", "PRESS"}, {"led", "1"}, {"sleep_timer", "30"}, {"sleep_timer", "0"}, {"speaker_eq", "0"}};
+    memcpy(oom_place, scarce_place, sizeof(oom_place));
+    put(0, 0);
+    sim_sleep(12000);
+    slap(1);
+    sim_sleep(3000);
+    put(0, 1);
+    sim_sleep(6000);
+    for (int i = 0; i < 6; i++)
+    {
+        broker_command(cmd[i][0], cmd[i][1]);
+        sim_sleep(500);
+    }
+    press(&ear_big, 200);
+    plug(true);
+    sim_sleep(1000);
+    plug(false);
+    put(0, 3);
+    sim_sleep(8000);
+    put(0, 0);
+    sim_sleep(3000);
+    put(0, -1);
+    sim_sleep(8000);
+    box->place_hit = oom_place_hit;
+    oom_place[0] = 0;
+}
+#ifdef SIM_MOSQUITTO
+/* every command: once, twice, stored on the server while the box is there,
+   stored while it is not, after a restart of the server */
+static const char *const mq_cmd[][3] = {{"volume", "61", "47"}, {"led", "1", "3"}, {"slap", "2", "4"}, {"tilt", "2", "4"}, {"sleep_timer", "30", "0"},
+                                        {"speaker_eq", "Bass cut only", "Like original"}, {"slap_reverse", "ON", "OFF"}, {"charge_led", "ON", "OFF"},
+                                        {"battery_test", "ON", "OFF"}, {"stop", "PRESS", ""}, {"next", "PRESS", ""}, {"prev", "PRESS", ""},
+                                        {"setup", "PRESS", ""}, {"original", "PRESS", ""}, {"poweroff", "PRESS", ""}};
+#define MQ_CMDS 15
+static int mq_story = -1;
+void __real_box_cmd_exec(ha_cmd_t cmd, int value, const char *who);
+void __wrap_box_cmd_exec(ha_cmd_t cmd, int value, const char *who)
+{
+    box_commands++;
+    __real_box_cmd_exec(cmd, value, who);
+}
+static int commands_done(void) { return atomic_load(&box_commands); }
+static void all_commands(void)
+{
+    const char *cmd = mq_cmd[mq_story][0], *v = mq_cmd[mq_story][1], *back = mq_cmd[mq_story][2];
+    bool ends = mq_story >= MQ_CMDS - 3;
+    WAIT(broker_online && broker_volume >= 0, 60000, "Home Assistant sees the box");
+    put(0, 0);
+    WAIT(pb_is_playing() && heard.id != SOUND_ID, 60000, "figure plays");
+    int n = commands_done();
+    if (!ends)
+    {
+        NOTE("%s", cmd);
+        broker_send(cmd, v, false);
+        WAIT(commands_done() == n + 1, 3000, "command done");
+        broker_send(cmd, v, false);
+        broker_send(cmd, back[0] ? back : v, false);
+        WAIT(commands_done() == n + 3, 3000, "both commands done");
+        n += 3;
+        NOTE("%s, stored while the box is there", cmd);
+        broker_send(cmd, v, true);
+        WAIT(commands_done() == n + 1, 3000, "command done");
+        broker_send(cmd, back[0] ? back : v, false);
+        WAIT(commands_done() == n + 2, 3000, "command back");
+        n += 2;
+        sim_sleep(2000);
+        /* it is still stored there: the next connect must not bring it */
+    }
+    else
+    {
+        NOTE("%s, stored while the box is away", cmd);
+        wifi_up = false;
+        sim_sleep(500);
+        broker_send(cmd, v, true);
+        sim_sleep(500);
+        wifi_up = true;
+    }
+    atomic_store(&broker_retained, true);
+    broker_watch(cmd);
+    NOTE("restart of the server");
+    broker_online = false;
+    broker_restart();
+    WAIT(broker_online, 60000, "the box is back");
+    WAIT(!broker_retained, 10000, "stored command deleted");
+    sim_sleep(10000);
+    if (commands_done() != n)
+    {
+        BUG("%s: a stored command was carried out", cmd);
+    }
+    NOTE("restart of the server, a command at once");
+    broker_restart();
+    broker_send(ends ? "volume" : cmd, ends ? "47" : v, false); /* the box is not there yet: gone or carried out, not more */
+    sim_sleep(20000);
+    WAIT(broker_online, 60000, "the box is back");
+    if (commands_done() > n + 1)
+    {
+        BUG("%s: %d commands", cmd, commands_done() - n);
+    }
+    if (ends)
+    {
+        static const int how[] = {RESTART, ORIGINAL, OFF};
+        NOTE("%s, twice", cmd);
+        end = -1;
+        asked_us = esp_timer_get_time();
+        expected = how[mq_story - (MQ_CMDS - 3)];
+        broker_send(cmd, v, false);
+        broker_send(cmd, v, false);
+        sim_sleep(20000);
+        BUG("%s: still on", cmd);
+    }
+    closing_checked = true;
+    switch_off(-1);
+}
+#endif
 static void start(void)
 {
     settings = box->settings;
@@ -724,12 +866,15 @@ static void start(void)
     }
     faults_off();
     wifi_up = false;
-    if (HAVE_MQTT && sim_rnd(4) == 0)
+#ifdef SIM_MOSQUITTO
+    broker_start();
+#endif
+    if (HAVE_MQTT && !MQ_STORY && sim_rnd(4) == 0)
     {
         /* somebody published it with the retain flag */
         broker_retain((const char *[]){"poweroff", "original", "setup", "stop"}[sim_rnd(4)]);
     }
-    settings.idle_timeout_s = sim_rnd(6) == 0 ? 40 : 100000;
+    settings.idle_timeout_s = !scarce && !MQ_STORY && sim_rnd(6) == 0 ? 40 : 100000;
     esp_timer_handle_t w;
     esp_timer_create(&(esp_timer_create_args_t){.callback = check_watch}, &w);
     esp_timer_start_periodic(w, 500000);
@@ -761,7 +906,21 @@ static void start(void)
         resumes(resume);
     }
     int figure = -1;
-    if (settings.idle_timeout_s > 100)
+#ifdef SIM_MOSQUITTO
+    if (MQ_STORY)
+    {
+        settings.idle_timeout_s = 100000;
+        all_commands();
+    }
+#endif
+    if (scarce)
+    {
+        scarce_story();
+        figure = check();
+        sim_sleep(5000);
+        closing_checked = true;
+    }
+    else if (settings.idle_timeout_s > 100)
     {
         for (int n = 5 + sim_rnd(25); n > 0; n--)
         {
@@ -779,12 +938,100 @@ static void start(void)
     switch_off(figure);
 }
 
+/* one start in a process of its own */
+static int one_start(void)
+{
+    pid_t pid = fork();
+    if (pid == 0)
+    {
+        sim_rnd_reset();
+        esp_timer_get_time();
+        start();
+    }
+    int status;
+    waitpid(pid, &status, 0);
+    int how = WIFEXITED(status) ? WEXITSTATUS(status) : 0;
+    return how < OFF || how > ORIGINAL ? 0 : how;
+}
+static void fresh_card(void)
+{
+    if (box->places)
+    {
+        sd_remove();
+    }
+    new_card();
+    for (int i = 0; i < FIGURES; i++)
+    {
+        new_content(i, 0x1000 + i);
+    }
+    box->kept = box->setup = false;
+    box->figure = -1;
+}
+/* every place that asks for memory gets none once: at its first, second or
+   third use, or for 20 s. Afterwards everything has to work by itself */
+static int every_place(const char *only)
+{
+    /* "1/4": the first of four parts */
+    int part = 0, parts = 1;
+    if (only && sscanf(only, "%d/%d", &part, &parts) == 2)
+    {
+        part--;
+        only = NULL;
+    }
+    int runs = 0, bad = 0;
+    scarce = true;
+    if (!one_start())
+    {
+        puts("ops: failed without a fault");
+        return 1;
+    }
+    int n = box->places;
+    static const int how_long[] = {0, 1, 2, 20000000};
+    for (int i = 0; i < n; i++)
+    {
+        for (int k = 0; k < 4; k++)
+        {
+            if ((only && strcmp(only, box->place[i])) || i % parts != part)
+            {
+                continue;
+            }
+            snprintf(scarce_place, sizeof(scarce_place), "%s", box->place[i]);
+            oom_place_skip = how_long[k];
+            oom_place_us = k == 3 ? how_long[k] / SIM_SPEED : 0;
+            box->place_hit = false;
+            round_no++;
+            seed++;
+            fresh_card();
+            NOTE("no memory at %s, %s", scarce_place, k == 3 ? "20 s" : k == 2 ? "3rd use" : k ? "2nd use" : "1st use");
+            bool ok = one_start();
+            runs += box->place_hit || !ok;
+            if (verbose && k == 0)
+            {
+                printf("place %s%s\n", box->place[i], box->place_hit ? "" : ", not used");
+            }
+            if (!ok)
+            {
+                bad++;
+                printf("FAILED: no memory at %s, %s\n", scarce_place, k == 3 ? "20 s" : k == 2 ? "3rd use" : k ? "2nd use" : "1st use");
+            }
+        }
+    }
+    printf("ops: no memory at any of %d places: %d starts, %d failed\n", n, runs, bad);
+    sd_remove();
+    return bad > 0;
+}
+
 int main(int argc, char **argv)
 {
-    unsigned first = argc > 1 ? (unsigned)atoi(argv[1]) : 1;
+    bool places = argc > 1 && !strcmp(argv[1], "-oom");
+    unsigned first = argc > 1 && !places ? (unsigned)atoi(argv[1]) : 1;
     int starts_ = argc > 2 ? atoi(argv[2]) : 20;
-    faults = argc > 3 ? argv[3] : "w";
-    verbose = argc > 4;
+    faults = argc > 3 && !places ? argv[3] : "w";
+    if (argc > 1 && !strcmp(argv[1], "-mqtt"))
+    {
+        faults = "-";
+    }
+    verbose = argc > (places || (argc > 1 && !strcmp(argv[1], "-mqtt")) ? 3 : 4);
     setvbuf(stdout, NULL, _IOLBF, 0);
     seed = first * 1000;
     tmp_may_stay = true;
@@ -801,25 +1048,40 @@ int main(int argc, char **argv)
     snprintf(settings.timezone, sizeof(settings.timezone), "CET-1CEST,M3.5.0,M10.5.0/3");
     box->settings = settings;
     box->figure = -1;
-    new_card();
-    for (int i = 0; i < FIGURES; i++)
+    fresh_card();
+#ifdef SIM_MOSQUITTO
+    broker_setup();
+    atexit(broker_end);
+    if (argc > 1 && !strcmp(argv[1], "-mqtt"))
     {
-        new_content(i, 0x1000 + i);
+        settings.idle_timeout_s = 100000;
+        for (mq_story = 0; mq_story < MQ_CMDS; mq_story++)
+        {
+            round_no++;
+            seed++;
+            int how = one_start();
+            if (!how)
+            {
+                printf("ops: failed with '%s'\n", mq_cmd[mq_story][0]);
+                return 1;
+            }
+            box->setup = false;
+            box->figure = -1;
+        }
+        printf("ops: all %d commands ok with a real MQTT server\n", MQ_CMDS);
+        sd_remove();
+        return 0;
+    }
+#endif
+    if (places)
+    {
+        return every_place(argc > 2 ? argv[2] : NULL);
     }
     for (round_no = 1; round_no <= (unsigned)starts_; round_no++)
     {
         seed = first * 1000 + round_no;
-        pid_t pid = fork();
-        if (pid == 0)
-        {
-            sim_rnd_reset();
-            esp_timer_get_time();
-            start();
-        }
-        int status;
-        waitpid(pid, &status, 0);
-        int how = WIFEXITED(status) ? WEXITSTATUS(status) : 0;
-        if (how < OFF || how > ORIGINAL)
+        int how = one_start();
+        if (!how)
         {
             printf("ops: seed %u failed at start %u\n", first, round_no);
             return 1;

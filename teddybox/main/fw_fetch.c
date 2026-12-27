@@ -32,6 +32,11 @@ static bool allow_pd;
 static void (*touch_cb)(void);
 static void (*finished_cb)(void);
 
+bool fw_fetch_running(void)
+{
+    return state == FF_RUNNING;
+}
+
 static bool tag_ok(const char *t)
 {
     /* v<digits>.<digits>.<digits> */

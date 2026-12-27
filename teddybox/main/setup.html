@@ -946,7 +946,7 @@ $('fwbtn').onclick=()=>{
 };
 $('ofwbtn').onclick=async()=>{
   if(!confirm(T('Original-Firmware jetzt starten?\n\nZurück zur TeddyBox geht danach nur über den Seriell-Adapter (Installer im teddyCloud-Plugin oder esptool).')))return;
-  try{await fetch('/api/original',{method:'POST'});alert(T('Die Original-Firmware startet.'));}
+  try{const j=await (await fetch('/api/original',{method:'POST'})).json();alert(j.ok?T('Die Original-Firmware startet.'):T('Fehler: {s}',{s:j.error||T('unbekannt')}));}
   catch(e){alert(T('Hat nicht geklappt.'));}
 };
 $('save').onclick=async()=>{

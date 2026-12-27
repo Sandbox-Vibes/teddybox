@@ -20,6 +20,7 @@
 #include "setup_portal.h"
 #include "tonie_seen.h"
 
+#ifndef SETUP_SIM /* ../setup_sim has its own of what is left out */
 void sim_log(char level, const char *tag, const char *fmt, ...)
 {
     char s[300];
@@ -49,6 +50,7 @@ unsigned sim_rnd(unsigned n)
     return (s >> 8) % n;
 }
 
+#endif
 /* heap_check() looks for leaks */
 const char *__asan_default_options(void) { return "detect_leaks=0"; }
 
@@ -65,6 +67,9 @@ esp_err_t httpd_register_uri_handler(httpd_handle_t h, const httpd_uri_t *u) { (
 int httpd_req_recv(httpd_req_t *r, char *buf, size_t len)
 {
     (void)r;
+#ifdef SETUP_SIM
+    slow_network();
+#endif
     if (timeouts && sim_rnd(3) == 0)
     {
         return HTTPD_SOCK_ERR_TIMEOUT;
@@ -118,7 +123,9 @@ esp_err_t httpd_resp_send_chunk(httpd_req_t *r, const char *buf, ssize_t len)
 esp_err_t httpd_resp_send(httpd_req_t *r, const char *buf, ssize_t len) { return httpd_resp_send_chunk(r, buf, len); }
 
 /* --- the rest of the box */
+#ifndef SETUP_SIM
 int64_t esp_timer_get_time(void) { static int64_t t; return t += 1000; }
+#endif
 static esp_partition_t slot = {.label = "ota_1"};
 const esp_partition_t *esp_ota_get_running_partition(void) { return &slot; }
 esp_err_t esp_wifi_scan_get_ap_records(uint16_t *n, wifi_ap_record_t *r)
@@ -198,11 +205,15 @@ const char *audio_board_accel_part(void) { return "LIS3DH"; }
 bool backup_unlocked(void) { return true; }
 esp_err_t backup_register(httpd_handle_t s) { (void)s; return ESP_OK; }
 esp_err_t crashlog_register(httpd_handle_t s, void (*t)(void)) { (void)s, (void)t; return ESP_OK; }
+#ifndef SETUP_SIM
+bool fw_fetch_running(void) { return false; }
 esp_err_t fw_fetch_register(httpd_handle_t s, void (*t)(void), void (*f)(void)) { (void)s, (void)t, (void)f; return ESP_OK; }
+#endif
 bool ofw_patch_host_valid(const char *h) { return h[0] && strlen(h) <= OFW_HOST_MAX; }
 esp_err_t ofw_patch_status(ofw_patch_status_t *st) { memset(st, 0, sizeof(*st)); return ESP_OK; }
 esp_err_t ofw_patch_apply(const char *h, char *err, size_t n) { snprintf(err, n, "%s", h); return ESP_FAIL; }
 esp_err_t ofw_patch_undo(char *err, size_t n) { (void)err, (void)n; return ESP_OK; }
+#ifndef SETUP_SIM
 const char *ota_check_header(const uint8_t *d, size_t len, size_t total, esp_app_desc_t *desc)
 {
     memset(desc, 0, sizeof(*desc));
@@ -232,6 +243,7 @@ const char *ota_session_finish(ota_session_t *s)
     return NULL;
 }
 void ota_session_abort(ota_session_t *s) { (void)s; ota_open = false; }
+#endif
 int tonie_seen_get(tonie_seen_t o[TONIE_SEEN_MAX]) { o[0] = (tonie_seen_t){0xE004035000000001ULL, 1}; return 1; }
 char *pb_build_filename(uint64_t uid)
 {
@@ -291,6 +303,7 @@ static void same_after_start(void)
 
 static void *json_alloc(size_t n) { return sim_alloc(n, "cJSON", 1); }
 
+#ifndef SETUP_SIM
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     static bool ready;
@@ -368,3 +381,4 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     return 0;
 }
+#endif

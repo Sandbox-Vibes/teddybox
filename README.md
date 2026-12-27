@@ -1337,7 +1337,17 @@ its MQTT client is connected to a server that disappears, hangs, sends
 rubbish or has stored commands (`q`). In between the box must obey at once,
 play the right figure, be silent without one, show the right state in Home
 Assistant, switch off in time with the card unmounted and nothing else, and
-go on where it stopped.
+go on where it stopped. `make -C tests/host test-oom` lets every single place
+that asks for memory get none, once or for 20 s: afterwards everything has to
+work by itself. `make -C tests/host/box_sim mosquitto MOSQUITTO=<path>` runs
+all Home Assistant commands, once, twice and stored (`retain`), against a real
+mosquitto that is restarted in between.
+
+`tests/host/setup_sim` does the same for the setup mode (needs ESP-IDF's
+cJSON): a browser asks for everything in any order, next to an online update,
+and leaves by saving, both ears, an empty battery or by going away. Only one
+update may write, none may be cut off by a restart, and what the page reports
+as saved or installed has to be there afterwards.
 
 `make test-days` (`SEED=`, `DAYS=`; not part of `make test`, a day takes 10 to
 60 seconds) lets that box live for weeks: used by day, asleep or awake on the

@@ -45,6 +45,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	$(MAKE) -C box_sim ROUNDS=8
 	$(MAKE) -C power_sim CUTS=10
 	$(MAKE) -C ota_sim
+	$(MAKE) -C setup_sim ROUNDS=10
 	./test_settings
 	./test_freshness
 	./test_mqtt_ha_payload
@@ -150,6 +151,11 @@ test-days:
 	$(MAKE) -C box_sim days
 	cd box_sim && ./days $(or $(SEED),1) $(or $(DAYS),7)
 
+# no memory at any single place, see box_sim/ops.c, in 4 parts next to each other
+test-oom:
+	$(MAKE) -C box_sim ops
+	cd box_sim && for i in 1 2 3 4; do ./ops -oom $$i/4 & p="$$p $$!"; done; for i in $$p; do wait $$i || e=1; done; exit $$e
+
 test-asan:
 	$(MAKE) clean
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 $(MAKE) test XFLAGS="$(SANFLAGS)"
@@ -164,4 +170,5 @@ clean:
 	$(MAKE) -C box_sim clean
 	$(MAKE) -C power_sim clean
 	$(MAKE) -C ota_sim clean
+	$(MAKE) -C setup_sim clean
 	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan

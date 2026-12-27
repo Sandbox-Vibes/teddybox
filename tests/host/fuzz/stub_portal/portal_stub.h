@@ -47,7 +47,15 @@ esp_err_t httpd_register_uri_handler(httpd_handle_t h, const httpd_uri_t *u);
 /* HTTP client */
 typedef struct client *esp_http_client_handle_t;
 typedef enum { HTTP_METHOD_GET, HTTP_METHOD_POST } esp_http_client_method_t;
-typedef struct { const char *host, *path, *query; int port, timeout_ms, buffer_size, buffer_size_tx; esp_http_client_method_t method; } esp_http_client_config_t;
+typedef struct
+{
+    const char *host, *path, *query, *url, *user_agent;
+    int port, timeout_ms, buffer_size, buffer_size_tx, max_redirection_count;
+    esp_http_client_method_t method;
+    void *crt_bundle_attach;
+} esp_http_client_config_t;
+#define esp_crt_bundle_attach NULL
+void esp_http_client_set_redirection(esp_http_client_handle_t c);
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *c);
 esp_err_t esp_http_client_open(esp_http_client_handle_t c, int len);
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t c);
@@ -59,14 +67,15 @@ int esp_http_client_write(esp_http_client_handle_t c, const char *buf, int len);
 void esp_http_client_cleanup(esp_http_client_handle_t c);
 
 /* system */
-typedef struct { char version[32], project_name[32]; } esp_app_desc_t;
-typedef struct { const char *label; } esp_partition_t;
+typedef struct { uint32_t magic_word; char version[32], project_name[32]; } esp_app_desc_t;
+#define ESP_APP_DESC_MAGIC_WORD 0xABCD5432
+typedef struct { const char *label; uint32_t address, size; } esp_partition_t;
 typedef int esp_ota_handle_t;
 const esp_partition_t *esp_ota_get_running_partition(void);
 #define esp_ota_get_partition_description(p, d) ((void)(p), snprintf((d)->version, 32, "v1.2.3"), snprintf((d)->project_name, 32, "teddybox"), ESP_OK)
 enum { ESP_MAC_WIFI_STA, ESP_MAC_WIFI_SOFTAP };
 #define esp_read_mac(m, t) memset(m, 0xAB, 6)
-typedef union { struct { uint8_t ssid[32], password[64]; } sta; } wifi_config_t;
+typedef union { struct { uint8_t ssid[32], password[64]; } sta; struct { uint8_t ssid[32]; int ssid_len, channel, max_connection, authmode; } ap; } wifi_config_t;
 typedef struct { bool show_hidden; } wifi_scan_config_t;
 typedef struct { uint8_t ssid[33]; int8_t rssi; int authmode; } wifi_ap_record_t;
 #define WIFI_AUTH_OPEN 0
@@ -85,12 +94,18 @@ typedef void esp_netif_t;
 #define esp_netif_get_ip_info(n, i) ((void)(i), ESP_FAIL)
 #define IPSTR "%d.%d.%d.%d"
 #define IP2STR(a) 1, 2, 3, 4
+#ifdef SETUP_SIM /* the setup mode as a whole, with tasks */
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "setup_mode.h"
+#else
 typedef uint32_t TickType_t;
 #define pdMS_TO_TICKS(ms) (ms)
 #define portMAX_DELAY 0xFFFFFFFFu
 #define vTaskDelay(t) ((void)(t))
 #define vTaskDelete(t) ((void)(t))
 #define xTaskCreate(f, n, s, a, p, h) ((void)(f), 1)
+#endif
 #define MALLOC_CAP_8BIT 4
 #define heap_caps_get_largest_free_block(c) ((size_t)60000)
 

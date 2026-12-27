@@ -25,9 +25,62 @@ bool sim_oom(size_t size)
     return false;
 }
 
+/* one place fails: "file:line", from its first use on for a while (us of the PC; 0: only
+   its skip-th use) */
+char oom_place[64];
+int oom_place_skip, oom_place_us;
+atomic_bool oom_place_hit;
+static bool place_fails(const char *file, int line)
+{
+    static int64_t until;
+    static int used;
+    char here[64];
+    const char *base = strrchr(file, '/');
+    if (!oom_place[0])
+    {
+        return false;
+    }
+    snprintf(here, sizeof(here), "%s:%d", base ? base + 1 : file, line);
+    if (strcmp(here, oom_place))
+    {
+        return false;
+    }
+    pthread_mutex_lock(&heap_mux);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    int64_t now = ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
+    bool fails;
+    if (oom_place_us)
+    {
+        until = until ? until : now + oom_place_us;
+        fails = now < until;
+    }
+    else
+    {
+        fails = used++ == oom_place_skip;
+    }
+    pthread_mutex_unlock(&heap_mux);
+    if (fails)
+    {
+        oom_place_hit = true;
+        oom_faults++;
+    }
+    return fails;
+}
+int heap_places(char (*out)[64], int max)
+{
+    int n = 0;
+    for (; n < n_sites && n < max; n++)
+    {
+        const char *base = strrchr(site[n].file, '/');
+        snprintf(out[n], 64, "%s:%d", base ? base + 1 : site[n].file, site[n].line);
+    }
+    return n;
+}
+
 void *sim_alloc(size_t size, const char *file, int line)
 {
-    if (sim_oom(size))
+    if (sim_oom(size) || place_fails(file, line))
     {
         return NULL;
     }

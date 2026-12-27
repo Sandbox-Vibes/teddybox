@@ -29,6 +29,11 @@ tests/host/box_sim/build/
 tests/host/box_sim/days
 tests/host/box_sim/build_days/
 tests/host/box_sim/ops
+tests/host/box_sim/ops_mosquitto
+tests/host/box_sim/build_mosquitto/
+tests/host/setup_sim/sim
+tests/host/setup_sim/build_setup/
+tests/host/setup_sim/portal_copy.c
 tests/host/box_sim/build_ops/
 tests/host/power_sim/box
 tests/host/power_sim/test_replace

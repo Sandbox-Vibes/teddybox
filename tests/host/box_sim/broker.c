@@ -16,6 +16,7 @@
 #include "freertos/event_groups.h"
 #include "wifi.h"
 
+#ifndef SIM_MOSQUITTO
 const char *const broker_name[] = {"ok", "refuses", "gone", "silent", "drops", "rubbish", "stuck", "denies"};
 atomic_int broker_mode, broker_volume = -1, broker_discoveries, broker_states, broker_connects;
 atomic_bool broker_online, broker_retained;
@@ -189,6 +190,8 @@ static void cut(void)
     }
 }
 
+#endif
+
 /* --- the transport */
 struct esp_transport_item_t { int dummy; };
 static struct esp_transport_item_t tcp;
@@ -205,6 +208,9 @@ void esp_transport_tcp_set_interface_name(esp_transport_handle_t t, struct ifreq
 int esp_transport_get_errno(esp_transport_handle_t t) { (void)t; return 0; }
 esp_tls_error_handle_t esp_transport_get_error_handle(esp_transport_handle_t t) { (void)t; return NULL; }
 
+#ifdef SIM_MOSQUITTO
+#include "broker_real.c"
+#else
 int esp_transport_connect(esp_transport_handle_t t, const char *host, int port, int timeout_ms)
 {
     (void)t, (void)host, (void)port;
@@ -317,6 +323,7 @@ int esp_transport_read(esp_transport_handle_t t, char *buf, int len, int timeout
     pthread_mutex_unlock(&mux);
     return n;
 }
+#endif
 
 /* --- the client's event loop: run by its task, under its lock */
 static struct event { int32_t id; esp_event_base_t base; char data[256]; } events[8];
