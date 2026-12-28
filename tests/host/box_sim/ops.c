@@ -318,7 +318,7 @@ static int dac_half_db(void) { return (int8_t)dac[0][65]; }
 #ifdef SIM_MQTT
 const char *battery_state_name(battery_state_t s) { return s == BATTERY_OK ? "ok" : "low"; }
 /* the load pulls the voltage down after a start */
-uint32_t battery_get_rest_mv(void) { return esp_timer_get_time() < 40000000 ? 3610 : 3700; }
+uint32_t battery_get_rest_mv(void) { return esp_timer_get_time() < 30000000 ? 3610 : 3700; }
 int charge_limit_pct(int pct) { return pct; }
 int64_t charge_clock_s(void) { return 1000; }
 static atomic_bool charged; /* in this start, see charge_since() */
@@ -512,8 +512,8 @@ static void leave(int how)
     box->settings = settings;
     box->volume = ctrl_get_volume();
     box->kept = true;
-    /* 150 s: the settled value took over (battery_pct.h) */
-    box->percent = !charged && (box->percent || (main_runs && esp_timer_get_time() > 150000000));
+    /* 75 s: the settled value took over (battery_pct.h) */
+    box->percent = !charged && (box->percent || (main_runs && esp_timer_get_time() > 75000000));
     box->setup = end == E_SETUP || end == E_WEB_SETUP;
     if (scarce && !box->places)
     {
@@ -1329,7 +1329,7 @@ static void start(void)
         ha_state_t st;
         box_state_collect(&st, &names);
         int before = ha_battery_percent(3700, settings.bat_critical_mv);
-        if (st.battery_percent != before && !charged && esp_timer_get_time() < 40000000)
+        if (st.battery_percent != before && !charged && esp_timer_get_time() < 30000000)
         {
             BUG("%d %% after the start, %d %% before", st.battery_percent, before);
         }
@@ -1499,6 +1499,7 @@ int main(int argc, char **argv)
 #endif
     settings.volume_max = settings.volume_max_hdp = 100;
     settings.volume_default = 50;
+    settings.bat_critical_mv = 3600;
     settings.volume_min_db = -20;
     settings.slap_level = settings.tilt_level = 3;
     settings.ears_poweroff = true;
