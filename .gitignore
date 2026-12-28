@@ -55,3 +55,4 @@ tests/host/fuzz/leak-*
 tests/host/fuzz/timeout-*
 tests/host/fuzz/oom-*
 tests/host/lock_sim/sim
+tests/host/charge_sim/sim

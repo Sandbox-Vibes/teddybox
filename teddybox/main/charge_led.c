@@ -29,6 +29,9 @@ static const char *TAG = "Charge";
 #define CAP_FOR_S (60 * 60)
 /* a charge that starts again this soon after the last one ended continues it */
 #define RESUME_WITHIN_S 120
+/* away for less than this: the voltage has not settled again (the box asleep
+   notices the station only every 5 minutes) */
+#define AWAY_S (15 * 60)
 
 /* survives deep sleep (not a power loss); times in seconds of the RTC clock */
 static RTC_NOINIT_ATTR struct
@@ -37,9 +40,14 @@ static RTC_NOINIT_ATTR struct
     int64_t start_s, end_s;
     int16_t start_pct, last_pct;
     uint8_t active, pending;
-    uint8_t ended, ended_full; /* a charge ended (for discharge_rec.c), and whether it was full */
+    uint8_t ended, ended_full; /* a charge ended (for discharge_rec.c), and whether it was full (FULL_...) */
     int16_t cap_pct;            /* after the last charge: at most this many percent (-1: none) */
 } cs;
+/* by the time alone it may be wrong (a weak USB port charges slower, a battery
+   from deep empty takes 154 instead of about 90 min, #127): shown as full, but
+   the discharge after it is not learned as one from full */
+#define FULL_TIME 1
+#define FULL_VOLTAGE 2
 
 static int64_t now_s(void)
 {
@@ -55,6 +63,24 @@ void charge_init(void)
         cs.start_pct = cs.last_pct = -1;
         cs.cap_pct = -1;
     }
+}
+
+/* the box runs with its load although the battery monitor does not (setup) */
+static bool awake;
+
+void charge_awake(void)
+{
+    awake = true;
+}
+
+int64_t charge_clock_s(void)
+{
+    return now_s();
+}
+
+bool charge_since(int64_t t_s)
+{
+    return cs.magic == MAGIC && (cs.active || cs.end_s >= t_s);
 }
 
 static bool nvs_ns(nvs_handle_t *h, nvs_open_mode_t mode)
@@ -138,31 +164,6 @@ static int full_min(void)
     return charge_full_min_stored(v);
 }
 
-static void start_session(void)
-{
-    if (cs.active)
-    {
-        return;
-    }
-    cs.active = 1;
-    cs.pending = 0;
-    /* back on the charger within moments (box lifted, contact lost, the
-       charger seen once more at the next start): the same charge goes on.
-       Log 14: a new session of 0 min right after a 20 min charge replaced it. */
-    if (cs.end_s && cs.start_pct >= 0 && now_s() - cs.end_s >= 0 && now_s() - cs.end_s < RESUME_WITHIN_S)
-    {
-        cs.ended = 0;
-        cs.cap_pct = -1;
-        ESP_LOGI(TAG, "Charging continued (from %d %%, %lld min so far)", cs.start_pct,
-                 (long long)((cs.end_s - cs.start_s) / 60));
-        return;
-    }
-    cs.start_s = now_s();
-    cs.start_pct = cs.last_pct;
-    ESP_LOGI(TAG, "Charging from %d %%, full in about %d min", cs.start_pct,
-             charge_needed_min(cs.start_pct, full_min()));
-}
-
 /* while charging: the battery and station voltage about every 5 minutes, to
    see where the charger ends the fast charge (the current falls from about
    1 A to a trickle, so the voltage should drop; #110). Kept in RTC memory:
@@ -170,7 +171,7 @@ static void start_session(void)
    the SD card, the log of those wakes is lost. The next normal start writes
    the samples to the log. Not in cs, so its layout stays and an update does
    not forget a running charge. */
-#define VLOG_MAGIC 0x564C4732u /* "VLG2" (-dV state added) */
+#define VLOG_MAGIC 0x564C4733u /* "VLG3" (-dV state with the station voltage) */
 #define VLOG_N 48
 #define VLOG_EVERY_S (4 * 60 + 30) /* the 5 min wakes come a little early */
 static RTC_NOINIT_ATTR struct
@@ -185,12 +186,56 @@ static RTC_NOINIT_ATTR struct
     uint16_t vchg[VLOG_N];
     charge_dv_t dv;      /* "full" from the voltage, charge_model.h */
     int16_t full_at_min; /* minute it was seen full, -1 not yet */
+    int64_t back_s;      /* back on the station after a moment, 0: was not away */
 } vl;
+
+static const char *pct_text(int pct)
+{
+    static char t[8];
+    snprintf(t, sizeof(t), "%d %%", pct);
+    return pct < 0 ? "an unknown level" : t;
+}
+
+static void start_session(void)
+{
+    if (cs.active)
+    {
+        return;
+    }
+    cs.active = 1;
+    cs.pending = 0;
+    vl.back_s = cs.end_s && now_s() - cs.end_s < AWAY_S ? now_s() : 0;
+    /* back on the charger within moments (box lifted, contact lost, the
+       charger seen once more at the next start): the same charge goes on.
+       Log 14: a new session of 0 min right after a 20 min charge replaced it. */
+    if (cs.end_s && cs.start_pct >= 0 && now_s() - cs.end_s >= 0 && now_s() - cs.end_s < RESUME_WITHIN_S)
+    {
+        cs.ended = 0;
+        cs.cap_pct = -1;
+        /* the voltage was down without the charger and climbs again: that is
+           no drop at the end of the charge */
+        charge_dv_reset(&vl.dv);
+        ESP_LOGI(TAG, "Charging continued (from %s, %lld min so far)", pct_text(cs.start_pct),
+                 (long long)((cs.end_s - cs.start_s) / 60));
+        return;
+    }
+    cs.start_s = now_s();
+    cs.start_pct = cs.last_pct;
+    ESP_LOGI(TAG, "Charging from %s, full in about %d min", pct_text(cs.start_pct),
+             charge_light_full_min(cs.start_pct, full_min()));
+}
 
 /* this charge was seen full from its voltage (-dV, #110) */
 static bool dv_full(void)
 {
     return vl.magic == VLOG_MAGIC && vl.start_s == cs.start_s && vl.full_at_min >= 0;
+}
+
+/* the time of a full charge from this one, -1: none. Not if the station was
+   away for a moment: "full" was then seen later. */
+static int dv_full_min(void)
+{
+    return dv_full() && !vl.back_s ? charge_full_min_from_dv(cs.start_pct, vl.full_at_min) : -1;
 }
 
 static void store_full_min(int neu)
@@ -204,8 +249,6 @@ static void store_full_min(int neu)
     }
 }
 
-
-
 static void end_session(void)
 {
     if (!cs.active)
@@ -216,8 +259,10 @@ static void end_session(void)
     cs.end_s = now_s();
     cs.pending = cs.start_pct >= 0;
     cs.ended = 1;
-    cs.ended_full = charge_ended_full(cs.start_pct, (int)((cs.end_s - cs.start_s) / 60), full_min()) || dv_full();
-    if (dv_full() && charge_full_min_from_dv(cs.start_pct, vl.full_at_min) > 0)
+    cs.ended_full = dv_full() ? FULL_VOLTAGE
+                    : charge_ended_full(cs.start_pct, (int)((cs.end_s - cs.start_s) / 60), full_min()) ? FULL_TIME
+                                                                                                       : 0;
+    if (dv_full_min() > 0)
     {
         cs.pending = 0; /* the charge time was learned from the voltage already */
     }
@@ -229,7 +274,10 @@ static void end_session(void)
     }
     else
     {
-        ESP_LOGI(TAG, "Charged for %lld min", (long long)((cs.end_s - cs.start_s) / 60));
+        ESP_LOGI(TAG, "Charged for %lld min%s", (long long)((cs.end_s - cs.start_s) / 60),
+                 cs.ended_full == FULL_VOLTAGE ? ", full (seen from the voltage)"
+                 : cs.ended_full               ? ", full by the time only: the discharge is not used for the battery curve"
+                                               : "");
     }
 }
 
@@ -242,7 +290,9 @@ static void charge_vlog(void)
     }
     if (vl.magic != VLOG_MAGIC || vl.start_s != cs.start_s || vl.n > VLOG_N || vl.dumped > vl.n)
     {
+        int64_t back = vl.magic == VLOG_MAGIC ? vl.back_s : 0;
         memset(&vl, 0, sizeof(vl));
+        vl.back_s = back;
         vl.magic = VLOG_MAGIC;
         vl.start_s = cs.start_s;
         vl.every_s = VLOG_EVERY_S;
@@ -280,10 +330,11 @@ static void charge_vlog(void)
     vl.last_s = now;
     ESP_LOGI(TAG, "Charging %lld min: battery %lu mV, station %lu mV", (long long)m, (unsigned long)vbat,
              (unsigned long)vchg);
-    if (vl.full_at_min < 0 && charge_dv_step(&vl.dv, (int)vbat, (int)m, running))
+    if (vl.full_at_min < 0 && charge_dv_step(&vl.dv, (int)vbat, (int)vchg, (int)m, running || awake) &&
+        (!vl.back_s || now - vl.back_s >= CHARGE_DV_QUIET_S))
     {
         vl.full_at_min = (int16_t)m;
-        int est = charge_full_min_from_dv(cs.start_pct, (int)m);
+        int est = dv_full_min();
         int old = full_min();
         int neu = est > 0 ? (old + est) / 2 : old;
         ESP_LOGI(TAG, "Full after %lld min (voltage %d mV below its peak of %d mV); full charge %d -> %d min",
@@ -382,7 +433,7 @@ bool charge_locked(void)
         return false;
     }
     uint32_t vbat = 0, vchg = 0;
-    if (!cs.active && battery_probe(&vbat, &vchg) && vbat >= settings_get()->bat_critical_mv + LOCK_CHARGED_MV)
+    if (!cs.active && battery_probe(&vbat, &vchg, NULL) && vbat >= settings_get()->bat_critical_mv + LOCK_CHARGED_MV)
     {
         ESP_LOGI(TAG, "Battery at %lu mV: charged, unlocked", (unsigned long)vbat);
         lock_write(false);
@@ -495,12 +546,9 @@ void charge_tick(void)
         int old = full_min(), neu = charge_learn(old, cs.start_pct, cs.last_pct, dur);
         ESP_LOGI(TAG, "Last charge: %d %% -> %d %% in %d min; full charge %d -> %d min", cs.start_pct, cs.last_pct,
                  dur, old, neu);
-        nvs_handle_t h;
-        if (neu != old && nvs_ns(&h, NVS_READWRITE))
+        if (neu != old)
         {
-            nvs_set_u16(h, "full", (uint16_t)neu);
-            nvs_commit(h);
-            nvs_close(h);
+            store_full_min(neu);
         }
     }
 }
@@ -512,7 +560,7 @@ bool charge_take_ended(bool *full, int *minutes)
         return false;
     }
     cs.ended = 0;
-    *full = cs.ended_full;
+    *full = cs.ended_full == FULL_VOLTAGE;
     *minutes = (int)((cs.end_s - cs.start_s) / 60);
     return true;
 }
@@ -520,7 +568,7 @@ bool charge_take_ended(bool *full, int *minutes)
 charge_display_result_t charge_display(uint64_t until_timer_us)
 {
     start_session();
-    const int need = charge_needed_min(cs.start_pct, full_min());
+    const int need = charge_light_full_min(cs.start_pct, full_min());
     ESP_LOGI(TAG, "Charging light: %lld of %d min", (long long)((now_s() - cs.start_s) / 60), need);
     led_init();
     const int64_t t0 = esp_timer_get_time();

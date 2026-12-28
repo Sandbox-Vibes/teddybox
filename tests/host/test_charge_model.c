@@ -59,32 +59,33 @@ int main(void)
         int at = -1;
         for (unsigned i = 0; i < sizeof(min) / sizeof(min[0]) && at < 0; i++)
         {
-            if (charge_dv_step(&dv, mv[i], min[i], false))
+            if (charge_dv_step(&dv, mv[i], 5003, min[i], false))
             {
                 at = min[i];
             }
         }
-        CHECK("-dV: the charge of 11/12 Dec is full at 94 min (plug: 86)", at == 94);
+        CHECK("-dV: the charge of 11/12 Dec is full at 99 min (plug: 86)", at == 99);
     }
     {
         /* log 20 (12 Dec): setup mode at first, then one high reading at 18
-           min and 4727 for 20 min; the plug showed the end at 88 min */
-        static const int min[] = {4, 9, 13, 18, 22, 27, 31, 36, 40, 45, 49, 54, 58, 63, 67, 72, 76, 81, 85, 90, 94};
+           min and 4727 for 20 min; the plug showed the end at 88 min.
+           The reading at 99 min was not noted, taken as unchanged */
+        static const int min[] = {4, 9, 13, 18, 22, 27, 31, 36, 40, 45, 49, 54, 58, 63, 67, 72, 76, 81, 85, 90, 94, 99};
         static const int mv[] = {4662, 4674, 4666, 4735, 4727, 4727, 4727, 4727, 4731, 4731, 4731,
-                                 4731, 4735, 4731, 4731, 4731, 4735, 4735, 4735, 4727, 4723};
+                                 4731, 4735, 4731, 4731, 4731, 4735, 4735, 4735, 4727, 4723, 4723};
         charge_dv_t dv;
         charge_dv_reset(&dv);
         int at = -1;
         for (unsigned i = 0; i < sizeof(min) / sizeof(min[0]) && at < 0; i++)
         {
-            if (charge_dv_step(&dv, mv[i], min[i], false))
+            if (charge_dv_step(&dv, mv[i], 5003, min[i], false))
             {
                 at = min[i];
             }
         }
         printf("     log 20: full at %d min\n", at);
-        CHECK("-dV: one high reading is no peak (log 20: not at 31 min, at 94)", at == 94);
-        CHECK("-dV: charge time from it", charge_full_min_from_dv(0, at) == 94);
+        CHECK("-dV: one high reading is no peak (log 20: not at 31 min, at 99)", at == 99);
+        CHECK("-dV: charge time from it", charge_full_min_from_dv(0, at) == 99);
     }
     {
         /* a full battery, box running on the station (log 17): +-9 mV, ignored */
@@ -94,15 +95,15 @@ int main(void)
         bool full = false;
         for (unsigned i = 0; i < sizeof(mv) / sizeof(mv[0]); i++)
         {
-            full |= charge_dv_step(&dv, mv[i], 112 + 5 * (int)i, true);
+            full |= charge_dv_step(&dv, mv[i], 5003, 112 + 5 * (int)i, true);
         }
         CHECK("-dV: readings while running are not used", !full && dv.readings == 0);
-        /* the same asleep: 8 mV below the peak once, not twice in a row */
+        /* the same asleep: 8 mV below the peak once, not three times in a row */
         charge_dv_reset(&dv);
         full = false;
         for (unsigned i = 0; i < sizeof(mv) / sizeof(mv[0]); i++)
         {
-            full |= charge_dv_step(&dv, mv[i], 112 + 5 * (int)i, false);
+            full |= charge_dv_step(&dv, mv[i], 5003, 112 + 5 * (int)i, false);
         }
         CHECK("-dV: noise of one reading is not full", !full);
     }
@@ -110,12 +111,42 @@ int main(void)
         /* nearly full at the start: the drop comes early, full only after 30 min */
         charge_dv_t dv;
         charge_dv_reset(&dv);
-        CHECK("-dV: not before 30 min", !charge_dv_step(&dv, 4740, 5, false) && !charge_dv_step(&dv, 4744, 10, false) &&
-                                            !charge_dv_step(&dv, 4734, 15, false) && !charge_dv_step(&dv, 4732, 20, false) &&
-                                            !charge_dv_step(&dv, 4730, 25, false) && charge_dv_step(&dv, 4730, 30, false));
+        static const int mv[] = {4740, 4744, 4740, 4732, 4731, 4730};
+        int at = -1;
+        for (int i = 0; i < 6; i++)
+        {
+            at = charge_dv_step(&dv, mv[i], 5003, 5 + 5 * i, false) && at < 0 ? 5 + 5 * i : at;
+        }
+        CHECK("-dV: not before 30 min", at == 30);
         CHECK("-dV: a start above 50 % says nothing about the charge time", charge_full_min_from_dv(80, 30) == -1);
         CHECK("-dV: from 30 % after 70 min: 100 min", charge_full_min_from_dv(30, 70) == 100);
     }
+    {
+        /* log 22 (13 Dec), the end of it; the contact lost for a moment while
+           asleep; a weaker supply; a weak one that recovers at the end */
+        static const struct { const char *what; int full, n, mv[14], chg[14]; } c[] = {
+            {"-dV: log 22", 1, 9, {4723, 4727, 4727, 4731, 4731, 4731, 4723, 4715, 4715}, {0}},
+            {"-dV: contact lost for a moment is not full", 0, 12, {4723, 4727, 4727, 4727, 4727, 4697, 4717, 4724, 4727, 4727, 4731, 4731}, {0}},
+            {"-dV: contact lost for longer is not full", 0, 12, {4723, 4727, 4727, 4727, 4727, 4627, 4692, 4715, 4723, 4727, 4727, 4731}, {0}},
+            {"-dV: a weaker supply is not full", 0, 12, {4723, 4727, 4727, 4727, 4727, 4703, 4703, 4703, 4703, 4703, 4707, 4707},
+             {5003, 5003, 5003, 5003, 5003, 4600, 4600, 4600, 4600, 4600, 4600, 4600}},
+            {"-dV: the supply recovers at the end: full", 1, 10, {4703, 4707, 4707, 4707, 4707, 4711, 4711, 4699, 4695, 4695},
+             {4600, 4600, 4600, 4600, 4600, 4600, 4600, 5003, 5003, 5003}},
+        };
+        for (unsigned k = 0; k < sizeof(c) / sizeof(c[0]); k++)
+        {
+            charge_dv_t dv;
+            charge_dv_reset(&dv);
+            bool full = false;
+            for (int i = 0; i < c[k].n; i++)
+            {
+                full |= charge_dv_step(&dv, c[k].mv[i], c[k].chg[i] ? c[k].chg[i] : 5003, 50 + 5 * i, false);
+            }
+            CHECK(c[k].what, full == c[k].full);
+        }
+    }
+    CHECK("light: from 100 % not before 30 min", charge_light_full_min(100, 120) == 30);
+    CHECK("light: from 50 % half the time", charge_light_full_min(50, 120) == 60);
     printf("charge_model: %s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 
 /*
  * The battery percent shown (Home Assistant, teddyCloud plugin) from the raw
@@ -39,6 +40,22 @@ typedef struct
 #define BATTERY_PCT_WARMUP_S 90.0f
 #define BATTERY_PCT_WARMUP_RAW_S 45.0f
 #define BATTERY_PCT_WARMUP_TAU_S 20.0f
+
+/* The value last shown, kept in memory that survives deep sleep and a restart
+   (#171: RTC_DATA_ATTR is set back by a restart, the percent fell from 66 to
+   23 for 30 s after setup mode). After a power loss or a new firmware there is
+   anything in it, hence the check value. t_s: charge_clock_s(). */
+typedef struct
+{
+    uint32_t magic;
+    int32_t pct;
+    int64_t t_s;
+    uint32_t check;
+} battery_pct_kept_t;
+void battery_pct_keep(battery_pct_kept_t *k, int pct, int64_t t_s);
+void battery_pct_forget(battery_pct_kept_t *k);
+/* the kept value and its time, or -1: none, or not from before now_s */
+int battery_pct_kept(const battery_pct_kept_t *k, int64_t now_s, int64_t *t_s);
 
 /* the value shown before sleeping (0-100), before the first update; a
    value out of range is ignored */

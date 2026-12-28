@@ -61,6 +61,7 @@ static struct
 {
     char rtc[512];
     bool ok, locked, kept; /* the RTC memory is valid */
+    bool percent; /* the percent of a battery at rest was shown, and it was not charged since */
     int last;  /* how the last start ended */
     bool setup;
     settings_t settings;
@@ -316,8 +317,12 @@ static int dac_half_db(void) { return (int8_t)dac[0][65]; }
 /* --- the parts that do not matter here */
 #ifdef SIM_MQTT
 const char *battery_state_name(battery_state_t s) { return s == BATTERY_OK ? "ok" : "low"; }
-uint32_t battery_get_rest_mv(void) { return 3700; }
+/* the load pulls the voltage down after a start */
+uint32_t battery_get_rest_mv(void) { return esp_timer_get_time() < 40000000 ? 3610 : 3700; }
 int charge_limit_pct(int pct) { return pct; }
+int64_t charge_clock_s(void) { return 1000; }
+static atomic_bool charged; /* in this start, see charge_since() */
+bool charge_since(int64_t t_s) { (void)t_s; return charged; }
 const discharge_stats_t *discharge_last(void) { return NULL; }
 const dis_curve_t *discharge_curve(void)
 {
@@ -507,6 +512,8 @@ static void leave(int how)
     box->settings = settings;
     box->volume = ctrl_get_volume();
     box->kept = true;
+    /* 150 s: the settled value took over (battery_pct.h) */
+    box->percent = !charged && (box->percent || (main_runs && esp_timer_get_time() > 150000000));
     box->setup = end == E_SETUP || end == E_WEB_SETUP;
     if (scarce && !box->places)
     {
@@ -632,6 +639,7 @@ static void hands(void)
         break;
     case 15:
         charging = sim_rnd(2);
+        charged = charged || charging;
         battery = !charging && sim_rnd(2) ? BATTERY_LOW : BATTERY_OK; /* on the station it is never low, see battery.c */
         break;
     default:
@@ -1300,6 +1308,20 @@ static void start(void)
     {
         BUG("volume %u after the start, %d before", ctrl_get_volume(), box->volume);
     }
+#ifdef SIM_MQTT
+    if (box->kept && box->percent)
+    {
+        /* #171 */
+        static box_name_cache_t names;
+        ha_state_t st;
+        box_state_collect(&st, &names);
+        int before = ha_battery_percent(3700, settings.bat_critical_mv);
+        if (st.battery_percent != before && !charged && esp_timer_get_time() < 40000000)
+        {
+            BUG("%d %% after the start, %d %% before", st.battery_percent, before);
+        }
+    }
+#endif
     if (case_no)
     {
         one_case();

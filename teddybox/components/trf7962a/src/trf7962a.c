@@ -332,7 +332,18 @@ esp_err_t trf7962a_read_packet(trf7962a_t ctx, uint8_t *data, uint8_t *length)
         trf7962a_irq_check(ctx);
         if (ctx->irq_status & 0x1F)
         {
-            ESP_LOGE(TAG, "Rx failed (reason 0x%02X), %d bytes read", ctx->irq_status & 0x1F, *length);
+            /* a second tag next to the figure gives one about every 500 ms
+               (#143): at most one line in 10 s, with the count since the last */
+            static int64_t rx_logged_us;
+            static unsigned rx_failed;
+            rx_failed++;
+            if (!rx_logged_us || t_loop_us - rx_logged_us >= 10000000)
+            {
+                ESP_LOGW(TAG, "Rx failed (reason 0x%02X), %d bytes read (%u since the last line)", ctx->irq_status & 0x1F,
+                         *length, rx_failed);
+                rx_logged_us = t_loop_us;
+                rx_failed = 0;
+            }
             /* bit 0 alone: no response; collision, CRC, parity, framing: a tag (or two) did answer */
             ctx->heard = ctx->heard || (ctx->irq_status & 0x1E) || *length > 0;
             ret = ESP_FAIL;

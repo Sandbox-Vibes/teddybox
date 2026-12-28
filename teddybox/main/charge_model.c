@@ -28,6 +28,12 @@ int charge_ended_full(int start_pct, int dur_min, int full_min)
     return dur_min >= charge_needed_min(start_pct, full_min) && dur_min >= CHARGE_FULL_SESSION_MIN;
 }
 
+int charge_light_full_min(int start_pct, int full_min)
+{
+    int need = charge_needed_min(start_pct, full_min);
+    return need > CHARGE_FULL_SESSION_MIN ? need : CHARGE_FULL_SESSION_MIN;
+}
+
 int charge_learn(int full_min, int start_pct, int end_pct, int dur_min)
 {
     full_min = clamp(full_min);
@@ -71,32 +77,33 @@ int charge_unlocks(long long start_s, long long lock_s, long long now_s)
 
 void charge_dv_reset(charge_dv_t *s)
 {
-    s->peak_mv = 0;
-    s->below = 0;
-    s->readings = 0;
-    s->prev_mv = 0;
+    *s = (charge_dv_t){0};
 }
 
-bool charge_dv_step(charge_dv_t *s, int mv, int dur_min, bool running)
+bool charge_dv_step(charge_dv_t *s, int mv, int chg_mv, int dur_min, bool running)
 {
     if (running || mv <= 0)
     {
         return false;
     }
-    int prev = s->prev_mv;
-    s->prev_mv = mv;
-    if (!prev)
+    if (s->peak_mv && (chg_mv < s->peak_chg_mv - CHARGE_DV_SUPPLY_MV || mv < s->peak_mv - CHARGE_DV_MAX_MV))
     {
-        return false; /* the first one only sets the pair up */
+        charge_dv_reset(s);
     }
-    mv = mv < prev ? mv : prev;
+    const int prev = s->prev_mv, prev2 = s->prev2_mv;
+    s->prev2_mv = prev;
+    s->prev_mv = mv;
     s->readings++;
-    if (mv > s->peak_mv)
+    /* only what three readings in a row reached is a peak */
+    int low = mv < prev ? mv : prev;
+    low = low < prev2 ? low : prev2;
+    if (low > s->peak_mv)
     {
-        s->peak_mv = mv;
+        s->peak_mv = low;
+        s->peak_chg_mv = chg_mv;
         s->below = 0;
     }
-    else if (s->peak_mv - mv >= CHARGE_DV_MV)
+    else if (s->peak_mv - mv >= CHARGE_DV_MV && mv - prev < CHARGE_DV_RISE_MV)
     {
         s->below++;
     }

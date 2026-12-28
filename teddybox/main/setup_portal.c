@@ -1346,6 +1346,7 @@ static bool connect_home_net(void)
 void setup_portal_run(void)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
+    charge_awake(); /* WiFi loads the battery: no readings for "full" */
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -1446,7 +1447,7 @@ void setup_portal_run(void)
         {
             bat_tick = 0;
             uint32_t vbat = 0, vchg = 0;
-            if (!audio_board_charger_present() && battery_probe(&vbat, &vchg) && vbat > 0)
+            if (!audio_board_charger_present() && battery_probe(&vbat, &vchg, NULL) && vbat > 0)
             {
                 bat_low = vbat < settings_get()->bat_critical_mv ? bat_low + 1 : 0;
                 if (bat_low >= 3)

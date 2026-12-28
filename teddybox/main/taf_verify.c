@@ -151,7 +151,25 @@ static void verify_task(void *arg)
     }
     free(buf);
 
+    /* logged while the check still counts as running: a power off waits for
+       that and then stops the log (#143) */
     int ms = (int)((esp_timer_get_time() - t0) / 1000);
+    if (paused)
+    {
+        ESP_LOGI(TAG, "'%s': check paused, %s", job->filename, stop_req ? "powering off" : "continues when the playback ends");
+    }
+    if (postponed)
+    {
+        ESP_LOGI(TAG, "'%s': check postponed, a download needs the RAM", job->filename);
+    }
+    if (result == 1)
+    {
+        ESP_LOGI(TAG, "Audio hash OK: '%s' (%d.%d s)", job->filename, ms / 1000, ms % 1000 / 100);
+    }
+    else if (result == 0)
+    {
+        ESP_LOGE(TAG, "Audio hash MISMATCH: '%s' is damaged (%d.%d s)", job->filename, ms / 1000, ms % 1000 / 100);
+    }
     bool rename_now = false;
     portENTER_CRITICAL(&lock);
     if (result == 1 && good_n < GOOD_MAX)
@@ -174,32 +192,18 @@ static void verify_task(void *arg)
         pending_job = *job;
         has_pending = true;
     }
-    running = false;
+    /* renaming still needs the SD card */
+    running = rename_now;
     portEXIT_CRITICAL(&lock);
 
-    if (paused)
+    if (rename_now)
     {
-        ESP_LOGI(TAG, "'%s': check paused, %s", job->filename, stop_req ? "powering off" : "continues when the playback ends");
-    }
-    if (postponed)
-    {
-        ESP_LOGI(TAG, "'%s': check postponed, a download needs the RAM", job->filename);
-    }
-    if (result == 1)
-    {
-        ESP_LOGI(TAG, "Audio hash OK: '%s' (%d.%d s)", job->filename, ms / 1000, ms % 1000 / 100);
+        rename_bad(job->filename);
+        running = false;
     }
     else if (result == 0)
     {
-        ESP_LOGE(TAG, "Audio hash MISMATCH: '%s' is damaged (%d.%d s)", job->filename, ms / 1000, ms % 1000 / 100);
-        if (rename_now)
-        {
-            rename_bad(job->filename);
-        }
-        else
-        {
-            ESP_LOGW(TAG, "  renamed to .bad when its playback ends");
-        }
+        ESP_LOGW(TAG, "  renamed to .bad when its playback ends");
     }
     free(job);
     vTaskDelete(NULL);

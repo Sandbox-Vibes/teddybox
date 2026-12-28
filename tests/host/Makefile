@@ -43,6 +43,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	$(MAKE) -C battery_sim
 	$(MAKE) -C dac_sim
 	$(MAKE) -C lock_sim
+	$(MAKE) -C charge_sim
 	$(MAKE) -C box_sim ROUNDS=8
 	$(MAKE) -C power_sim CUTS=10
 	$(MAKE) -C ota_sim
@@ -178,6 +179,7 @@ clean:
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
 	$(MAKE) -C lock_sim clean
+	$(MAKE) -C charge_sim clean
 	$(MAKE) -C box_sim clean
 	$(MAKE) -C power_sim clean
 	$(MAKE) -C ota_sim clean
