@@ -65,7 +65,16 @@ int battery_pct_update(battery_pct_t *s, int raw, float dt_s)
     {
         dt_s = 0;
     }
+    bool only_start = s->age_s <= BATTERY_PCT_WARMUP_RAW_S;
     s->age_s += dt_s;
+    if (only_start && s->age_s > BATTERY_PCT_WARMUP_RAW_S && dt_s >= BATTERY_PCT_WARMUP_GAP_S)
+    {
+        /* asked rarely (Home Assistant not reached): so far there are only
+           readings from the first seconds, with the start load */
+        s->avg = (float)raw;
+        s->shown = raw;
+        return s->shown;
+    }
     if (s->age_s <= BATTERY_PCT_WARMUP_S)
     {
         /* start load: follow both ways, average only the settled part */

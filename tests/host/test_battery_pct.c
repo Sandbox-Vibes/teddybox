@@ -110,6 +110,13 @@ int main(void)
     battery_pct_t q = {0};
     battery_pct_set_prior(&q, 150);
     CHECK("prior out of range ignored", battery_pct_update(&q, 50, 0) == 50);
+    battery_pct_t r = {0};
+    battery_pct_set_prior(&r, 60);
+    CHECK("asked rarely: the prior first", battery_pct_update(&r, 5, 0) == 60);
+    CHECK("asked rarely: then the settled value, not half the low one", battery_pct_update(&r, 58, 55) == 58);
+    battery_pct_t u = {0};
+    battery_pct_update(&u, 5, 0);
+    CHECK("asked rarely, after minutes: the settled value", battery_pct_update(&u, 58, 200) == 58);
     /* kept over a restart (#171), garbage after a power loss */
     {
         battery_pct_kept_t k;

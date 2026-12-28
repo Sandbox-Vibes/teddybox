@@ -40,6 +40,7 @@ typedef struct
 #define BATTERY_PCT_WARMUP_S 90.0f
 #define BATTERY_PCT_WARMUP_RAW_S 45.0f
 #define BATTERY_PCT_WARMUP_TAU_S 20.0f
+#define BATTERY_PCT_WARMUP_GAP_S 10.0f
 
 /* The value last shown, kept in memory that survives deep sleep and a restart
    (#171: RTC_DATA_ATTR is set back by a restart, the percent fell from 66 to

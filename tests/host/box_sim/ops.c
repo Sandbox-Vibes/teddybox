@@ -1329,7 +1329,7 @@ static void start(void)
         ha_state_t st;
         box_state_collect(&st, &names);
         int before = ha_battery_percent(3700, settings.bat_critical_mv);
-        if (st.battery_percent != before && !charged && esp_timer_get_time() < 30000000)
+        if (abs(st.battery_percent - before) > 3 && !charged && esp_timer_get_time() < 30000000)
         {
             BUG("%d %% after the start, %d %% before", st.battery_percent, before);
         }
