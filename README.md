@@ -168,8 +168,9 @@ issues (templates "Idea", "Test report").
   minutes on the station in deep sleep and notes start and end there; it is
   also noted at every start (after a restart from the setup page too) and
   while the setup page is open. Back on the station within 2 minutes (box
-  lifted, contact lost) the same charge goes on. A charge counts as full
-  only when the time for it has passed and it lasted at least 30 minutes. Instead of
+  lifted, contact lost) the same charge goes on. If the
+  end is not seen in the voltage, a charge counts as full when the time for
+  it has passed and it lasted at least 30 minutes. Instead of
   deep sleep the box stays awake with WiFi, audio and SD card off. Open
   question: after one night with the (then pulsing) light the battery was
   only half full (3.86 V instead of 4.05 V after a night in deep sleep).
@@ -1043,6 +1044,8 @@ to make room. Making room automatically is an idea (#199).
   within 10 minutes (30 mV of jitter under load, flat middle of the curve).
   The first 90 s after power on follow the raw value both ways: the start
   load (startup sound, WiFi, figure) reads up to 30 points low for ~30 s.
+  The first 45 s therefore show the value from before the sleep or the
+  restart, unless the box was charged in between.
   For an hour after a charge that did not count as full, the percent is
   capped by what the charge can have added (start level + charged time's
   share of a full charge): a NiMH battery shows a raised voltage after

@@ -191,7 +191,7 @@ static RTC_NOINIT_ATTR struct
 
 static const char *pct_text(int pct)
 {
-    static char t[8];
+    static char t[16];
     snprintf(t, sizeof(t), "%d %%", pct);
     return pct < 0 ? "an unknown level" : t;
 }

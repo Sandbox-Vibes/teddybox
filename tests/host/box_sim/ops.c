@@ -866,12 +866,25 @@ static void switch_off(int figure)
     /* hands do not stop because the box switches off */
     bool busy_hands = end != E_IDLE && end < E_WEB && sim_rnd(2); /* the remote control waits for the start of a figure */
     int64_t t0 = esp_timer_get_time();
+#ifdef SIM_MQTT
+    int web_timers = web->ran[HA_CMD_SLEEP_TIMER];
+#endif
     while (esp_timer_get_time() - t0 < limit * 1000LL)
     {
         if ((end == E_EARS || end == E_HA) && esp_timer_get_time() - t0 > 4000000 && !silent() && pb_is_playing())
         {
             BUG("told to switch off (%s), plays on after 4 s", end_name[end]);
         }
+#ifdef SIM_MQTT
+        if (end == E_SLEEP && web->ran[HA_CMD_SLEEP_TIMER] != web_timers)
+        {
+            /* a command from before came through late and set the timer again */
+            web_timers = web->ran[HA_CMD_SLEEP_TIMER];
+            sim_sleep(1000);
+            ctrl_request_sleep_timer(1);
+            t0 = esp_timer_get_time();
+        }
+#endif
         if (busy_hands && sim_rnd(4) == 0)
         {
             box->figure = -1;
