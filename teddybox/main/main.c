@@ -647,6 +647,7 @@ void app_main(void)
     const bool battery_test = charge_battery_test_enabled();
     audio_board_set_battery_test(battery_test);
     bool battery_test_start = false;
+    const char *timer_wake = "timer (charger check)";
     /* switched off because the battery was empty, and not charged since: no
        start and no nightly update (#173). A new firmware on probation has to
        start, see below. */
@@ -664,6 +665,14 @@ void app_main(void)
            update is due (both: sleep) */
         charge_display_result_t r = charge_display(locked ? charge_lock_wake_us() + 1000000 : maint_sleep_us());
         locked = locked && charge_locked();
+        if (r == CHARGE_DISPLAY_START)
+        {
+            timer_wake = "ear (charging light)"; /* the sleep before ended earlier, by the timer */
+        }
+        else if (r == CHARGE_DISPLAY_REMOVED)
+        {
+            timer_wake = "taken off the charger";
+        }
         /* battery test: taken off (the station lost power), start and play */
         if (r == CHARGE_DISPLAY_REMOVED && battery_test)
         {
@@ -690,12 +699,14 @@ void app_main(void)
        learned curve and charge time never showed in the log (#110) */
     esp_log_level_set("Discharge", ESP_LOG_INFO);
     esp_log_level_set("Charge", ESP_LOG_INFO);
+    /* what Home Assistant and teddyCloud changed (box_state.c, #143) */
+    esp_log_level_set("Remote", ESP_LOG_INFO);
     memdiag_init();
     {
         esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
         ESP_LOGI(TAG, "Wake cause: %s", cause == ESP_SLEEP_WAKEUP_EXT0   ? "wake line"
-                                        : cause == ESP_SLEEP_WAKEUP_EXT1 ? "ear (on the charger)"
-                                        : cause == ESP_SLEEP_WAKEUP_TIMER ? "timer (nightly update)"
+                                        : cause == ESP_SLEEP_WAKEUP_EXT1 ? "ear"
+                                        : cause == ESP_SLEEP_WAKEUP_TIMER ? (maint_mode ? "timer (nightly update)" : timer_wake)
                                         : cause == ESP_SLEEP_WAKEUP_UNDEFINED ? "power on / reset"
                                                                            : "other");
         if (*audio_board_wake_info())

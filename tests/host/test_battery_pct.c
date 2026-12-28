@@ -1,3 +1,6 @@
+#include <stdint.h>
+#include <string.h>
+#include <stddef.h>
 /* battery_pct.c: the shown percent from jittering raw values */
 #include <stdio.h>
 #include <stdlib.h>
@@ -107,5 +110,44 @@ int main(void)
     battery_pct_t q = {0};
     battery_pct_set_prior(&q, 150);
     CHECK("prior out of range ignored", battery_pct_update(&q, 50, 0) == 50);
+    battery_pct_t r = {0};
+    battery_pct_set_prior(&r, 60);
+    CHECK("asked rarely: the prior first", battery_pct_update(&r, 5, 0) == 60);
+    CHECK("asked rarely: then the settled value, not half the low one", battery_pct_update(&r, 58, 55) == 58);
+    battery_pct_t u = {0};
+    battery_pct_update(&u, 5, 0);
+    CHECK("asked rarely, after minutes: the settled value", battery_pct_update(&u, 58, 200) == 58);
+    /* kept over a restart (#171), garbage after a power loss */
+    {
+        battery_pct_kept_t k;
+        int64_t t = 0;
+        memset(&k, 0, sizeof(k));
+        CHECK("kept: none (zeros)", battery_pct_kept(&k, 1000, &t) == -1);
+        battery_pct_keep(&k, 66, 900);
+        CHECK("kept: 66 with its time", battery_pct_kept(&k, 1000, &t) == 66 && t == 900);
+        CHECK("kept: 0 % too", (battery_pct_keep(&k, 0, 900), battery_pct_kept(&k, 900, &t) == 0));
+        CHECK("kept: not if the clock started again", battery_pct_kept(&k, 10, &t) == -1);
+        battery_pct_forget(&k);
+        CHECK("kept: forgotten", battery_pct_kept(&k, 1000, &t) == -1);
+        battery_pct_keep(&k, 66, 900);
+        int wrong = 0;
+        for (unsigned bit = 0; bit < 8 * (offsetof(battery_pct_kept_t, check) + sizeof(k.check)); bit++)
+        {
+            ((uint8_t *)&k)[bit / 8] ^= 1u << (bit % 8);
+            wrong += battery_pct_kept(&k, INT64_MAX, &t) != -1;
+            ((uint8_t *)&k)[bit / 8] ^= 1u << (bit % 8);
+        }
+        CHECK("kept: every changed bit is noticed", !wrong);
+        for (int i = 0; i < 1000000; i++)
+        {
+            for (unsigned j = 0; j < sizeof(k); j++)
+            {
+                ((uint8_t *)&k)[j] = (uint8_t)rand();
+            }
+            k.magic = i % 2 ? k.magic : 0x42504331u;
+            wrong += battery_pct_kept(&k, INT64_MAX, &t) != -1;
+        }
+        CHECK("kept: garbage is ignored", !wrong);
+    }
     return fails != 0;
 }

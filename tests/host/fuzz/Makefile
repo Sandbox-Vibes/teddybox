@@ -12,7 +12,7 @@ CJSON := $(IDF)/components/json/cJSON
 CC := clang
 FLAGS := -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -I$(MAIN) -I../stub
 FUZZ_SECONDS ?= 60
-NAMES := mdns http ha_command freshness ogg tonie_names settings celt taf_read $(if $(wildcard $(CJSON)/cJSON.c),portal tc_json)
+NAMES := mdns http ha_command freshness ogg tonie_names settings celt taf_read charge $(if $(wildcard $(CJSON)/cJSON.c),portal tc_json)
 
 all: $(addprefix fuzz_,$(NAMES))
 
@@ -30,6 +30,10 @@ fuzz_tonie_names: fuzz_tonie_names.c $(MAIN)/tonie_names.c $(MAIN)/safe_file.c
 	$(CC) $(FLAGS) -DTONIE_NAMES_DIR=\"/tmp/tb_names_fuzz\" $^ -o $@
 fuzz_settings: fuzz_settings.c $(MAIN)/settings.c $(MAIN)/safe_file.c ../../../teddybox/components/toniebox/dac3100/speaker_eq.c
 	$(CC) $(FLAGS) -Wno-unused-parameter -I../../../teddybox/components/toniebox/dac3100 -DSETTINGS_INI_PATH='"/tmp/teddybox_fuzz.ini"' $^ -lm -o $@
+
+# a story of charges, discharges and restarts
+fuzz_charge: fuzz_charge.c $(addprefix $(MAIN)/,charge_led.c charge_model.c discharge_rec.c discharge_model.c battery_pct.c) $(wildcard stub_charge/*.h)
+	$(CC) -Istub_charge -I../lock_sim/stub -I../stub_rtos -I$(MAIN)/proto -I$(MAIN)/proto/proto $(FLAGS) -Wno-format -I../../../teddybox/components/toniebox/dac3100 fuzz_charge.c $(addprefix $(MAIN)/,charge_model.c discharge_model.c battery_pct.c) -o $@
 
 # the vendored libopus with the options of its CMakeLists.txt
 O := ../../../teddybox/components/opus_celt

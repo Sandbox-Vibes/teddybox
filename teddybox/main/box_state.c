@@ -25,8 +25,8 @@
 #include "tonie_names.h"
 #include "wifi.h"
 
-/* survives the deep sleep (not a reset): see battery_pct.h */
-static RTC_DATA_ATTR int8_t rtc_battery_pct = -1;
+/* survives the deep sleep and a restart: see battery_pct.h */
+static RTC_NOINIT_ATTR battery_pct_kept_t kept_pct;
 
 static const char *TAG = "Remote";
 
@@ -63,13 +63,18 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
         static int64_t last_us;
         static portMUX_TYPE pct_lock = portMUX_INITIALIZER_UNLOCKED;
         int64_t now = esp_timer_get_time();
+        int64_t now_s = charge_clock_s();
         bool chg = battery_is_charging();
         portENTER_CRITICAL(&pct_lock);
         if (!prior_set)
         {
-            /* the value shown before the deep sleep: shown while the start
-               load pulls the voltage down (battery_pct.h) */
-            battery_pct_set_prior(&smooth, rtc_battery_pct);
+            /* the value shown before the deep sleep or the restart: shown
+               while the start load pulls the voltage down (battery_pct.h).
+               Not if the box was charged in between, also while it slept or
+               was in setup mode. */
+            int64_t t_s = 0;
+            int pct = battery_pct_kept(&kept_pct, now_s, &t_s);
+            battery_pct_set_prior(&smooth, pct >= 0 && !charge_since(t_s) ? pct : -1);
             prior_set = true;
         }
         float dt = last_us ? (now - last_us) / 1e6f : 0;
@@ -83,13 +88,15 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
         {
             st->battery_percent = battery_pct_update(&smooth, raw, dt);
         }
-        if (st->battery_percent >= 0)
+        if (st->battery_percent >= 0 && smooth.age_s > BATTERY_PCT_WARMUP_RAW_S)
         {
-            rtc_battery_pct = (int8_t)st->battery_percent;
+            /* not the first seconds: with the start load it may be far too
+               low, the value from before stays */
+            battery_pct_keep(&kept_pct, st->battery_percent, now_s);
         }
         else if (chg)
         {
-            rtc_battery_pct = -1; /* charged in between: no prior */
+            battery_pct_forget(&kept_pct); /* charged in between: no prior */
         }
         portEXIT_CRITICAL(&pct_lock);
     }

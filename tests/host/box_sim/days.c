@@ -84,6 +84,8 @@ static bool charging;
 bool battery_is_charging(void) { return charging; }
 uint32_t battery_get_rest_mv(void) { return 3900; }
 int charge_limit_pct(int pct) { return pct; }
+int64_t charge_clock_s(void) { return 1000; }
+bool charge_since(int64_t t_s) { (void)t_s; return false; }
 int ha_battery_percent(unsigned mv, unsigned critical_mv) { return mv > critical_mv ? 70 : 0; }
 void freshness_box_settings_received(const freshness_settings_t *s) { (void)s; }
 

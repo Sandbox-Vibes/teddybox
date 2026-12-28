@@ -41,6 +41,9 @@ static const char *TAG = "Battery";
 #define CRITICAL_CONFIRM 15 /* 30 s */
 #define LOW_CONFIRM 30      /* 60 s */
 #define IMPLAUSIBLE_MV 2800
+/* the first reading after a start was 35-63 mV below those a few seconds
+   later (#108) */
+#define START_DIP_MV 60
 
 static adc_oneshot_unit_handle_t adc_unit;
 /* NULL if the chip has no calibration in eFuse: then a nominal full scale */
@@ -193,6 +196,13 @@ void battery_poll(void)
         uint32_t mv = read_mv(VBAT_CHANNEL, cal_vbat, 1750, VBAT_RATIO_X1000);
         uint32_t chg = read_mv(VCHG_CHANNEL, cal_vchg, 3100, VCHG_RATIO_X1000);
         vchg_mv = chg;
+        static int logged;
+        if (logged < 5)
+        {
+            /* how the voltage settles after a start (#108) */
+            logged++;
+            ESP_LOGI(TAG, "Reading %d after the start: %lu mV", logged, (unsigned long)mv);
+        }
 
         /* simple IIR filter, initialize with the first value */
         filtered = filtered ? (filtered * 3 + mv) / 4 : mv;
@@ -239,10 +249,12 @@ void battery_init(void)
     cal_vchg = battery_cali(VCHG_CHANNEL, ADC_ATTEN_DB_12);
 
     /* One reading at start, before the startup sound, WiFi and playback load
-       the battery: below the low threshold at rest the battery is low for
-       sure, so it counts at once (LED orange from the start, warning when
-       idle). The 60 s confirmation is for the dip when a tonie starts, there
-       is none yet. Critical still needs its confirmation. */
+       the battery: clearly below the low threshold at rest the battery is
+       low for sure, so it counts at once (LED orange from the start, warning
+       when idle). This reading is up to 63 mV too low (#108: 3639 to 3667 mV
+       at the start, 3702 mV 9 to 19 s later), so closer to the threshold the
+       60 s confirmation decides, as for the dip when a tonie starts. Critical
+       always needs its confirmation. */
     const settings_t *s = settings_get();
     uint32_t mv = read_mv(VBAT_CHANNEL, cal_vbat, 1750, VBAT_RATIO_X1000);
     uint32_t chg = read_mv(VCHG_CHANNEL, cal_vchg, 3100, VCHG_RATIO_X1000);
@@ -250,7 +262,7 @@ void battery_init(void)
     {
         filtered = vbat_mv = mv;
         charging = chg > CHARGER_PRESENT_MV;
-        if (!charging && mv < s->bat_low_down_mv)
+        if (!charging && mv + START_DIP_MV < s->bat_low_down_mv)
         {
             below_low = LOW_CONFIRM;
             state = BATTERY_LOW;
@@ -260,8 +272,12 @@ void battery_init(void)
 
 }
 
-bool battery_probe(uint32_t *vbat, uint32_t *vchg)
+bool battery_probe(uint32_t *vbat, uint32_t *vchg, bool *running)
 {
+    if (running)
+    {
+        *running = adc_unit != NULL;
+    }
     if (adc_unit)
     {
         /* the monitor runs: its readings (filtered, with the load) */

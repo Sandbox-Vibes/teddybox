@@ -624,7 +624,7 @@ bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
         small = sleep_pin_low(EAR_SMALL_GPIO);
         station = charger_present();
         snprintf(wake_info, sizeof(wake_info), "%s; then line %s, ear %s, charger %s (%d)",
-                 cause == ESP_SLEEP_WAKEUP_EXT0 ? "wake line" : "ear (on the charger)",
+                 cause == ESP_SLEEP_WAKEUP_EXT0 ? "wake line" : "ear",
                  line ? "low" : "high", big ? (small ? "both" : "big") : (small ? "small" : "none"),
                  station ? "yes" : "no", charger_raw);
     }

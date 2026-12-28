@@ -1,4 +1,5 @@
 #pragma once
+#include <stdbool.h>
 /* charging light: when "full" is reached and how long a full charge takes
    (pure functions, host test tests/host/test_charge_model.c) */
 
@@ -34,6 +35,10 @@ int charge_needed_min(int start_pct, int full_min);
 #define CHARGE_FULL_SESSION_MIN 30
 int charge_ended_full(int start_pct, int dur_min, int full_min);
 
+/* minutes until the charging light shows full by the time alone, never
+   earlier than a charge counts as full */
+int charge_light_full_min(int start_pct, int full_min);
+
 /* new estimate of the minutes of a full charge from one finished charge:
    start_pct before, end_pct measured some time after taking it off (< 0 =
    unknown), dur_min on the charger. Charges that gained little are not used;
@@ -58,3 +63,48 @@ int charge_cap_pct(int start_pct, int dur_min, int full_min, int full);
 #define CHARGE_UNLOCK_S (4 * 60 + 30)
 int charge_unlocks(long long start_s, long long lock_s, long long now_s);
 
+/* "full" from the battery voltage on the station (#110): NiMH peaks at the
+   end of the fast charge and then falls a little (-dV). Measured 11/12 Dec in
+   deep sleep: 4735 mV at 76-85 min, 4727 at 90, 4723 at 94; the plug showed
+   the end of the fast phase at 86 min. Readings while the box runs vary by
+   about +-9 mV (load), those are not used. */
+#define CHARGE_DV_MV 8        /* below the peak of this charge */
+#define CHARGE_DV_READINGS 3  /* in a row */
+#define CHARGE_DV_MIN_READINGS 4
+/* the station's voltage this far below the one at the peak: a weaker supply
+   (USB port, #127) charges with less current, which lowers the battery
+   voltage too. That is no end of the charge, the search for the peak starts
+   over. A rise is none: at the end of the charge the load on the supply goes. */
+#define CHARGE_DV_SUPPLY_MV 60
+/* a reading this far above the one before: the voltage still climbs, e.g. after
+   the contact was lost for a moment while the box slept. The ADC has steps of
+   4 mV here, one of them is noise. */
+#define CHARGE_DV_RISE_MV 5
+/* more than this below the peak is no end of the charge either (measured: 8 to
+   16 mV when it is seen, 28 mV two hours later), but less current from the
+   supply: the search starts over. A supply that loses only a few percent
+   cannot be told from the end of the charge. */
+#define CHARGE_DV_MAX_MV 40
+/* after the station was away for a moment "full" is not taken from the voltage
+   for this long: a plug that goes off for a minute now and then (#127, 15 Dec)
+   gives falling readings, too */
+#define CHARGE_DV_QUIET_S (45 * 60)
+typedef struct
+{
+    int peak_mv;  /* the highest value that three readings in a row reached: a
+                     single high one is no peak (log 20: 4735 mV once at 18 min,
+                     then 4727 for 20 min: "full" at 31 min, the charger ended
+                     at 88) */
+    int below;    /* readings in a row at least CHARGE_DV_MV below the peak */
+    int readings; /* used readings (asleep) */
+    int prev_mv, prev2_mv; /* the two readings before */
+    int peak_chg_mv; /* station voltage at the peak */
+} charge_dv_t;
+void charge_dv_reset(charge_dv_t *s);
+/* one reading of a running charge (battery and station voltage): true once
+   "full" is seen. Readings taken while the box runs (running = true) are
+   ignored. */
+bool charge_dv_step(charge_dv_t *s, int mv, int chg_mv, int dur_min, bool running);
+/* the time of a full charge from one that was seen full after full_at_min,
+   starting at start_pct; -1 if it says nothing (start unknown or above 50 %) */
+int charge_full_min_from_dv(int start_pct, int full_at_min);

@@ -43,6 +43,7 @@ void sim_bug(const char *file, int line, const char *fmt, ...)
     va_end(ap);
     abort();
 }
+void sim_sleep(long long ms) { (void)ms; } /* a slow card (sd.c) */
 unsigned sim_rnd(unsigned n)
 {
     static unsigned s = 1;

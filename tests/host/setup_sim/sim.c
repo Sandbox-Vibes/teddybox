@@ -238,8 +238,9 @@ bool audio_board_ear_big(void) { return ears; }
 bool audio_board_ear_small(void) { return ears; }
 bool audio_board_charger_present(void) { return false; }
 void charge_station(bool on) { (void)on; }
+void charge_awake(void) {}
 void charge_lock(void) {}
-bool battery_probe(uint32_t *vbat, uint32_t *vchg) { *vbat = weak ? 3000 : 3900, *vchg = 0; return true; }
+bool battery_probe(uint32_t *vbat, uint32_t *vchg, bool *run) { (void)run; *vbat = weak ? 3000 : 3900, *vchg = 0; return true; }
 void ledman_change(const char *n) { (void)n; }
 bool pb_is_playing(void) { return false; }
 static void leave(int how)

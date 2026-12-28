@@ -61,6 +61,7 @@ static struct
 {
     char rtc[512];
     bool ok, locked, kept; /* the RTC memory is valid */
+    bool percent; /* the percent of a battery at rest was shown, and it was not charged since */
     int last;  /* how the last start ended */
     bool setup;
     settings_t settings;
@@ -316,8 +317,20 @@ static int dac_half_db(void) { return (int8_t)dac[0][65]; }
 /* --- the parts that do not matter here */
 #ifdef SIM_MQTT
 const char *battery_state_name(battery_state_t s) { return s == BATTERY_OK ? "ok" : "low"; }
-uint32_t battery_get_rest_mv(void) { return 3700; }
+/* the load pulls the voltage down after a start */
+static atomic_bool percent_settled; /* asked for the percent in the first 45 s and after them */
+uint32_t battery_get_rest_mv(void)
+{
+    static _Atomic int64_t first;
+    int64_t none = 0, t = esp_timer_get_time();
+    atomic_compare_exchange_strong(&first, &none, t);
+    percent_settled = percent_settled || t - first > 46000000;
+    return esp_timer_get_time() < 30000000 ? 3610 : 3700;
+}
 int charge_limit_pct(int pct) { return pct; }
+int64_t charge_clock_s(void) { return 1000; }
+static atomic_bool charged; /* in this start, see charge_since() */
+bool charge_since(int64_t t_s) { (void)t_s; return charged; }
 const discharge_stats_t *discharge_last(void) { return NULL; }
 const dis_curve_t *discharge_curve(void)
 {
@@ -507,6 +520,7 @@ static void leave(int how)
     box->settings = settings;
     box->volume = ctrl_get_volume();
     box->kept = true;
+    box->percent = !charged && (box->percent || percent_settled);
     box->setup = end == E_SETUP || end == E_WEB_SETUP;
     if (scarce && !box->places)
     {
@@ -632,6 +646,7 @@ static void hands(void)
         break;
     case 15:
         charging = sim_rnd(2);
+        charged = charged || charging;
         battery = !charging && sim_rnd(2) ? BATTERY_LOW : BATTERY_OK; /* on the station it is never low, see battery.c */
         break;
     default:
@@ -858,12 +873,25 @@ static void switch_off(int figure)
     /* hands do not stop because the box switches off */
     bool busy_hands = end != E_IDLE && end < E_WEB && sim_rnd(2); /* the remote control waits for the start of a figure */
     int64_t t0 = esp_timer_get_time();
+#ifdef SIM_MQTT
+    int web_timers = web->ran[HA_CMD_SLEEP_TIMER];
+#endif
     while (esp_timer_get_time() - t0 < limit * 1000LL)
     {
         if ((end == E_EARS || end == E_HA) && esp_timer_get_time() - t0 > 4000000 && !silent() && pb_is_playing())
         {
             BUG("told to switch off (%s), plays on after 4 s", end_name[end]);
         }
+#ifdef SIM_MQTT
+        if (end == E_SLEEP && web->ran[HA_CMD_SLEEP_TIMER] != web_timers)
+        {
+            /* a command from before came through late and set the timer again */
+            web_timers = web->ran[HA_CMD_SLEEP_TIMER];
+            sim_sleep(1000);
+            ctrl_request_sleep_timer(1);
+            t0 = esp_timer_get_time();
+        }
+#endif
         if (busy_hands && sim_rnd(4) == 0)
         {
             box->figure = -1;
@@ -1300,6 +1328,20 @@ static void start(void)
     {
         BUG("volume %u after the start, %d before", ctrl_get_volume(), box->volume);
     }
+#ifdef SIM_MQTT
+    if (box->kept && box->percent)
+    {
+        /* #171 */
+        static box_name_cache_t names;
+        ha_state_t st;
+        box_state_collect(&st, &names);
+        int before = ha_battery_percent(3700, settings.bat_critical_mv);
+        if (abs(st.battery_percent - before) > 3 && !charged && esp_timer_get_time() < 30000000)
+        {
+            BUG("%d %% after the start, %d %% before", st.battery_percent, before);
+        }
+    }
+#endif
     if (case_no)
     {
         one_case();
@@ -1464,6 +1506,7 @@ int main(int argc, char **argv)
 #endif
     settings.volume_max = settings.volume_max_hdp = 100;
     settings.volume_default = 50;
+    settings.bat_critical_mv = 3600;
     settings.volume_min_db = -20;
     settings.slap_level = settings.tilt_level = 3;
     settings.ears_poweroff = true;

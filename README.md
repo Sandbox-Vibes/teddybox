@@ -138,9 +138,10 @@ issues (templates "Idea", "Test report").
 - **Charging light while switched off** (`charge_led`, setup page Box →
   "Ladeanzeige", **off by default, still being tested**): on the charging
   station the LED lights dimmed orange (steady); dimmed green once the
-  learned time for a full charge has passed. It is an estimate: on the
-  station the battery reading is lifted by the charger and flat for hours,
-  so the box counts time from the level it had before (last reading off the
+  battery voltage shows the end of the charge (below) or, if that is not
+  seen, the learned time for a full charge has passed (at least 30 min).
+  The level itself cannot be read there: the reading is lifted by the charger
+  and flat for hours, so the box counts time from the level it had before (last reading off the
   station). The time of a full charge starts at 2 h and stays between 1 and
   3 h (the battery is NiMH; smart plugs showed a charge from empty at full
   power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min
@@ -149,12 +150,27 @@ issues (templates "Idea", "Test report").
   learned time, can only shorten it); "Akkukurve zurücksetzen" forgets it
   too. A stored time outside 1–3 h (480 or 240 min from older firmware)
   counts as not learned.
+  "Full" is also seen from the battery voltage while the box sleeps on the
+  station: NiMH peaks at the end of the fast charge and then falls a little
+  (-dV). Three readings in a row 8 to 40 mV below the peak of this charge,
+  after at least 30 minutes, count as full (about 13 min after the end of the
+  fast phase in the measured charges). The light turns green then, the charge
+  counts as full, and a charge from 50 % or less sets the learned time half
+  way to the time it took. Readings while the box runs on the station (setup
+  mode too) vary with the load and are not used; after the contact was lost
+  or the supply got weaker the search starts over. This does not depend on
+  how fast the supply charges, the learned time does: a weak USB port may
+  take longer. So only a charge seen full from the voltage is a sure one, the
+  discharge after a charge that is full by the time alone is not used for the
+  battery curve. Measured with the mains station only, the USB station is
+  still to be tested. Simulation of whole charges: `tests/host/charge_sim`.
   The charge itself is noted with the light off too: the box wakes every 5
   minutes on the station in deep sleep and notes start and end there; it is
   also noted at every start (after a restart from the setup page too) and
   while the setup page is open. Back on the station within 2 minutes (box
-  lifted, contact lost) the same charge goes on. A charge counts as full
-  only when the time for it has passed and it lasted at least 30 minutes. Instead of
+  lifted, contact lost) the same charge goes on. If the
+  end is not seen in the voltage, a charge counts as full when the time for
+  it has passed and it lasted at least 30 minutes. Instead of
   deep sleep the box stays awake with WiFi, audio and SD card off. Open
   question: after one night with the (then pulsing) light the battery was
   only half full (3.86 V instead of 4.05 V after a night in deep sleep).
@@ -1028,6 +1044,8 @@ to make room. Making room automatically is an idea (#199).
   within 10 minutes (30 mV of jitter under load, flat middle of the curve).
   The first 90 s after power on follow the raw value both ways: the start
   load (startup sound, WiFi, figure) reads up to 30 points low for ~30 s.
+  The first 45 s therefore show the value from before the sleep or the
+  restart, unless the box was charged in between.
   For an hour after a charge that did not count as full, the percent is
   capped by what the charge can have added (start level + charged time's
   share of a full charge): a NiMH battery shows a raised voltage after
@@ -1035,8 +1053,8 @@ to make room. Making room automatically is an idea (#199).
   The level noted when the box comes off the station is already capped, so
   the next charge does not start from a too high level.
   The learning:
-  - a discharge starts when a full charge ends (the charging light's learned
-    time passed, at least 30 minutes on the station);
+  - a discharge starts when a full charge ends (its end was seen in the
+    battery voltage, see the charging light; the time alone is not enough);
   - while awake it adds up running time every 2 s, playing counting more than
     idle (100 / 60 units per second, rough shares of the current), deep sleep
     almost nothing (1); it averages the rest voltage over 2 minutes and
@@ -1433,6 +1451,8 @@ interface answers (`tc_json`). Each runs
 up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 `crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails
 the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
+`fuzz_charge` is no parser: it plays random stories of charges, discharges,
+restarts and power losses with the real charging and battery code.
 
 `tests/host/box_sim` runs the playback and the whole cloud code together,
 50 times faster than on the box: figures are placed, swapped and taken off

@@ -609,11 +609,6 @@ void tc_remote_init(void)
     xTaskCreate(&tc_remote_task, "[TB] tc_remote", 5120, NULL, 4, NULL);
 }
 
-void tc_remote_status_now(void)
-{
-    status_now = true;
-}
-
 void tc_remote_shutdown(void)
 {
     const settings_t *s = settings_get();

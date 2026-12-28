@@ -183,7 +183,9 @@ def check_line(s, line):
     if "Tag disappeared" in msg:
         s.c["nfc removed"] += 1
     if "Rx failed" in msg:
-        s.c["nfc rx failed"] += 1
+        # beta.4: at most one line in 10 s, with a count
+        n = re.search(r"\((\d+) since the last line\)", msg)
+        s.c["nfc rx failed"] += int(n.group(1)) if n else 1
     if "Answers collide" in msg:
         s.c["nfc collision"] += 1
     if "Could not read tag memory" in msg:

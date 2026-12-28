@@ -36,7 +36,7 @@ void led_set_rgb(float r, float g, float b)
     red += is && !on;
     on = is;
 }
-bool battery_probe(uint32_t *b, uint32_t *c) { *b = station ? 4200 : rest_mv; *c = station ? 5000 : 0; return true; }
+bool battery_probe(uint32_t *b, uint32_t *c, bool *run) { if (run) *run = false; *b = station ? 4200 : rest_mv; *c = station ? 5000 : 0; return true; }
 bool battery_is_charging(void) { return station; }
 uint32_t battery_get_rest_mv(void) { return rest_mv; }
 static settings_t settings = {.bat_critical_mv = 3600};
