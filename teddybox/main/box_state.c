@@ -88,8 +88,10 @@ void box_state_collect(ha_state_t *st, box_name_cache_t *names)
         {
             st->battery_percent = battery_pct_update(&smooth, raw, dt);
         }
-        if (st->battery_percent >= 0)
+        if (st->battery_percent >= 0 && smooth.age_s > BATTERY_PCT_WARMUP_RAW_S)
         {
+            /* not the first seconds: with the start load it may be far too
+               low, the value from before stays */
             battery_pct_keep(&kept_pct, st->battery_percent, now_s);
         }
         else if (chg)

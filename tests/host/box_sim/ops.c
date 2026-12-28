@@ -318,7 +318,15 @@ static int dac_half_db(void) { return (int8_t)dac[0][65]; }
 #ifdef SIM_MQTT
 const char *battery_state_name(battery_state_t s) { return s == BATTERY_OK ? "ok" : "low"; }
 /* the load pulls the voltage down after a start */
-uint32_t battery_get_rest_mv(void) { return esp_timer_get_time() < 30000000 ? 3610 : 3700; }
+static atomic_bool percent_settled; /* asked for the percent in the first 45 s and after them */
+uint32_t battery_get_rest_mv(void)
+{
+    static _Atomic int64_t first;
+    int64_t none = 0, t = esp_timer_get_time();
+    atomic_compare_exchange_strong(&first, &none, t);
+    percent_settled = percent_settled || t - first > 46000000;
+    return esp_timer_get_time() < 30000000 ? 3610 : 3700;
+}
 int charge_limit_pct(int pct) { return pct; }
 int64_t charge_clock_s(void) { return 1000; }
 static atomic_bool charged; /* in this start, see charge_since() */
@@ -512,8 +520,7 @@ static void leave(int how)
     box->settings = settings;
     box->volume = ctrl_get_volume();
     box->kept = true;
-    /* 75 s: the settled value took over (battery_pct.h) */
-    box->percent = !charged && (box->percent || (main_runs && esp_timer_get_time() > 75000000));
+    box->percent = !charged && (box->percent || percent_settled);
     box->setup = end == E_SETUP || end == E_WEB_SETUP;
     if (scarce && !box->places)
     {
