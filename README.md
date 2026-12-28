@@ -1451,6 +1451,8 @@ interface answers (`tc_json`). Each runs
 up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 `crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails
 the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
+`fuzz_charge` is no parser: it plays random stories of charges, discharges,
+restarts and power losses with the real charging and battery code.
 
 `tests/host/box_sim` runs the playback and the whole cloud code together,
 50 times faster than on the box: figures are placed, swapped and taken off
