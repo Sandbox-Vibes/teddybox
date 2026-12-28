@@ -33,6 +33,10 @@ char *sim_strdup(const char *s, const char *file, int line);
 #define fseek sim_fseek
 #define ftell sim_ftell
 #define fgetc sim_fgetc
+#ifdef SIM_OPS /* the FILE of ../power_sim is a real one */
+#define fgets sim_fgets
+#define fprintf sim_fprintf
+#endif
 #define fflush sim_fflush
 #define fsync(fd) sim_fsync(fd)
 #define fileno(f) sim_fileno(f)
@@ -62,6 +66,8 @@ size_t sim_fwrite(const void *p, size_t size, size_t n, FILE *f);
 int sim_fseek(FILE *f, long off, int whence);
 long sim_ftell(FILE *f);
 int sim_fgetc(FILE *f);
+char *sim_fgets(char *s, int size, FILE *f);
+int sim_fprintf(FILE *f, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 int sim_fflush(FILE *f);
 int sim_fileno(FILE *f);
 int sim_fsync(int fd);

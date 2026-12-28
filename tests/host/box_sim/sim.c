@@ -32,6 +32,9 @@
 #include "readahead.h"
 #include "settings.h"
 #include "taf_verify.h"
+#ifdef SIM_MQTT
+#include "web.h"
+#endif
 
 /* --- log and errors: the last lines are kept for a failure */
 #define LINES 160
@@ -172,6 +175,10 @@ struct esp_tls
     int mode;
     size_t event_at; /* body position where the mode strikes */
     int wait_ms;
+#ifdef SIM_MQTT
+    rtnl_conn_t rtnl;
+    bool is_rtnl;
+#endif
 };
 /* one connection at a time (tls_slot.c) */
 static esp_tls_t *connection;
@@ -206,6 +213,10 @@ int esp_tls_conn_destroy(esp_tls_t *t)
 int esp_tls_conn_http_new_sync(const char *url, const esp_tls_cfg_t *cfg, esp_tls_t *t)
 {
     (void)url;
+    if (connection)
+    {
+        BUG("two TLS connections at once"); /* no memory for that */
+    }
     connection = t;
     t->mode = calm ? S_OK : server_mode;
     t->wait_ms = cfg->timeout_ms;
@@ -297,8 +308,40 @@ static void answer(esp_tls_t *t)
     n += snprintf(t->header + n, sizeof(t->header) - n, "\r\n");
     t->header_len = n;
 }
+#ifdef SIM_MQTT
+/* the events have no answer: whether they arrive is only seen when the socket is full */
+static ssize_t rtnl_write(esp_tls_t *t, const void *data, size_t len)
+{
+    if (!t->is_rtnl)
+    {
+        t->is_rtnl = t->rtnl.first = true;
+        rtnl_connects++;
+        t->event_at = sim_rnd(400);
+    }
+    len = 1 + sim_rnd(len);
+    bool strike = t->body_pos >= t->event_at && !calm;
+    if (!wifi_up || (strike && (t->mode == S_STALL || t->mode == S_SILENT)))
+    {
+        sim_sleep(2000);
+        return ESP_TLS_ERR_SSL_WANT_WRITE;
+    }
+    if (strike && (t->mode == S_DROP || t->mode == S_ERROR))
+    {
+        return -0x50;
+    }
+    t->body_pos += len;
+    rtnl_server(&t->rtnl, data, len);
+    return len;
+}
+#endif
 ssize_t esp_tls_conn_write(esp_tls_t *t, const void *data, size_t len)
 {
+#ifdef SIM_MQTT
+    if (t->is_rtnl || (!t->request_len && *(const uint8_t *)data == 0))
+    {
+        return rtnl_write(t, data, len);
+    }
+#endif
     if (t->request_len + len >= sizeof(t->request))
     {
         BUG("request too long");
@@ -489,9 +532,12 @@ battery_state_t battery_get_state(void) { return BATTERY_OK; }
 #endif
 static const char *_Atomic led = "";
 void ledman_change(const char *name) { led = name; }
+#ifndef SIM_MQTT /* ops.c: the real ones, against web.c */
 void rtnl_audio_id(uint32_t id) { (void)id; }
 void rtnl_event(uint32_t type) { (void)type; }
 bool rtnl_is_connected(void) { return false; }
+void tonie_names_tc_step(void) {}
+#endif
 void memdiag_log(const char *where) { (void)where; }
 #ifndef SIM_DAYS
 atomic_int token_save_ms;
@@ -506,7 +552,6 @@ void maint_token_save(uint64_t uid, const uint8_t token[32])
 void maint_clock_synced(time_t t) { (void)t; }
 esp_err_t freshness_run(void) { return ESP_OK; }
 #endif
-void tonie_names_tc_step(void) {}
 bool bootsel_get_original_desc(esp_app_desc_t *d) { (void)d; return false; }
 
 /* the box restarts when a task is stuck longer than this */

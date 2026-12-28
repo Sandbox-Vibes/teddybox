@@ -3,9 +3,12 @@
    (also two at once), headphones, the sleep timer, Home Assistant and the
    battery, in random order and at the same time, also while the box switches
    off. Every start is a process, the card and the RTC memory outlive it.
-   With ESP-IDF at hand its MQTT client runs too, against broker.c.
+   With ESP-IDF at hand its MQTT client runs too, against broker.c, and the
+   remote control, the figures' names and the RTNL events of teddyCloud,
+   against web.c.
      ./ops [seed] [starts] [faults: w WiFi/server, s SD card, m memory,
-     q MQTT server, - none] [-v]
+     q MQTT server,
+     h teddyCloud's web interface, - none] [-v]
    Checked: the box obeys within its times, plays the figure that is there and
    nothing else, is silent without one, has the volume it reports, only goes
    off when told to, in time and with the card unmounted, and goes on where it
@@ -39,14 +42,19 @@
 #include "tonie_names.h"
 #include "tonie_seen.h"
 #include "wifi.h"
+#ifdef SIM_MQTT
+#include "cJSON.h"
+#include "crashlog.h"
+#endif
 
 void app_main(void);
 extern char __start_rtc_noinit[], __stop_rtc_noinit[];
 enum { OFF = 80, RESTART, ORIGINAL };
 static const char *const exit_name[] = {"off", "restart", "original firmware"};
-enum { E_EARS, E_HA, E_SLEEP, E_IDLE, E_BATTERY, E_RESTART, E_ORIGINAL, E_SETUP, E_HA_ORIGINAL, ENDS };
+enum { E_EARS, E_HA, E_SLEEP, E_IDLE, E_BATTERY, E_RESTART, E_ORIGINAL, E_SETUP, E_HA_ORIGINAL, E_WEB, E_WEB_SETUP, E_WEB_ORIGINAL, ENDS };
 static const char *const end_name[] = {"both ears", "Home Assistant", "sleep timer", "idle", "battery critical", "restart gesture",
-                                       "original firmware gesture", "setup from Home Assistant", "original firmware from Home Assistant"};
+                                       "original firmware gesture", "setup from Home Assistant", "original firmware from Home Assistant",
+                                       "teddyCloud", "setup from teddyCloud", "original firmware from teddyCloud"};
 
 /* --- what outlives a start */
 static struct
@@ -84,6 +92,28 @@ const char *const broker_name[B_MODES] = {""};
 atomic_int broker_mode, broker_volume, broker_discoveries;
 atomic_bool broker_online, broker_retained;
 #endif
+/* what the page of teddyCloud's plugin sends; counted: nothing may be carried out twice */
+static void web_do(const char *cmd, const char *key, const char *value, int age)
+{
+#ifdef SIM_MQTT
+    static const struct { const char *name; int cmd; } kind[] = {
+        {"volume", HA_CMD_VOLUME}, {"stop", HA_CMD_STOP}, {"next", HA_CMD_NEXT}, {"prev", HA_CMD_PREV}, {"poweroff", HA_CMD_POWEROFF},
+        {"original", HA_CMD_BOOT_ORIGINAL}, {"setup", HA_CMD_SETUP}, {"sleep_timer", HA_CMD_SLEEP_TIMER}, {"led", HA_CMD_LED},
+        {"speaker_eq", HA_CMD_SPEAKER_EQ}, {"slap", HA_CMD_SLAP}, {"tilt", HA_CMD_TILT}, {"slap_reverse", HA_CMD_SLAP_REVERSE}};
+    for (size_t i = 0; i < sizeof(kind) / sizeof(kind[0]); i++)
+    {
+        /* too old: only settings are carried out */
+        if (!strcmp(kind[i].name, key ? key : cmd) && (key || age < 600))
+        {
+            web->sent[kind[i].cmd]++;
+        }
+    }
+    NOTE("teddyCloud's page: %s %s %s%s", cmd, key ? key : "", value ? value : "", age ? ", old" : "");
+    web_command(cmd, key, value, age);
+#else
+    (void)cmd, (void)key, (void)value, (void)age;
+#endif
+}
 
 /* --- the hands */
 static atomic_bool ear_big, ear_small, headphones;
@@ -296,19 +326,37 @@ const dis_curve_t *discharge_curve(void)
 }
 const char *taskwatch_last_reason(void) { return ""; }
 time_t maint_last(char *result, size_t n) { snprintf(result, n, "-"); return 0; }
-uint32_t tonie_names_version(void) { return 1; }
-bool tonie_name_lookup(uint64_t uid, char *out, size_t n) { snprintf(out, n, "Figure %d", (int)(uid & 15)); return true; }
+bool crashlog_delete(void) { return sim_unlink(CRASHLOG_PATH) == 0; }
+void __real_box_cmd_exec(ha_cmd_t cmd, int value, const char *who);
+void __wrap_box_cmd_exec(ha_cmd_t cmd, int value, const char *who)
+{
+    if (!strcmp(who, "teddyCloud"))
+    {
+        web_ran(cmd);
+    }
+#ifdef SIM_MOSQUITTO
+    else
+    {
+        box_commands++;
+    }
+#endif
+    __real_box_cmd_exec(cmd, value, who);
+}
+/* cJSON takes its memory from the box's heap */
+static void *json_malloc(size_t n) { return sim_alloc(n, "cJSON", 1); }
 #else
 void mqtt_ha_init(void) {}
 void mqtt_ha_shutdown(void) {}
 bool mqtt_ha_flush(int timeout_ms) { (void)timeout_ms; return true; }
-#endif
 void tc_remote_init(void) {}
 void tc_remote_shutdown(void) { sim_sleep(sim_rnd(300)); }
 void rtnl_init(void) {}
 void rtnl_tag(uint64_t uid, bool valid) { (void)uid, (void)valid; }
 void rtnl_tag_removed(uint64_t uid) { (void)uid; }
 void rtnl_volume(int v) { (void)v; }
+bool tonie_names_recover(void) { return false; }
+bool tonie_names_close(void) { return true; }
+#endif
 void tonie_seen_add(uint64_t uid) { (void)uid; }
 void setup_portal_run(void) { setup_ran = true; sim_sleep(3000); expected = OFF; }
 void battery_init(void) {}
@@ -336,9 +384,10 @@ void audio_board_sleep_unstarted(void)
     box->locked = false; /* charged */
     _exit(OFF);
 }
-static atomic_bool main_hangs;
+static atomic_bool main_hangs, main_runs;
 void charge_tick(void)
 {
+    main_runs = true;
     while (main_hangs)
     {
         sim_sleep(100);
@@ -369,7 +418,6 @@ void led_set_brightness(int l) { led_level = l; }
 int led_get_brightness(void) { return led_level; }
 void crashlog_check(void) {}
 esp_err_t sfx_install(uint8_t l) { (void)l; return ESP_OK; }
-bool tonie_names_recover(void) { return false; }
 bool ofw_patch_recover(void) { return false; }
 void settings_init(void) {}
 void settings_load_ini(void) {}
@@ -393,6 +441,12 @@ static void wifi_task(void *arg)
 void wifi_init(void) { xTaskCreate(wifi_task, "wifi", 4096, NULL, 5, NULL); }
 
 /* --- the box goes off */
+#ifdef SIM_MQTT
+static bool web_only_once;
+static bool web_used(void) { return settings.tc_remote && settings.tc_web_port; }
+#else
+static bool web_used(void) { return false; }
+#endif
 static int end = -1;
 static void leave(int how)
 {
@@ -430,6 +484,16 @@ static void leave(int how)
     {
         BUG("off, but Home Assistant was not told");
     }
+#ifdef SIM_MQTT
+    if (web_only_once && web->nvs_done != web->last_id)
+    {
+        BUG("%s, and the next start would do it again", exit_name[how - OFF]);
+    }
+    if (how == OFF && closing_checked && web_used() && wifi_up && web->online)
+    {
+        BUG("off, but teddyCloud was not told");
+    }
+#endif
     if (how == OFF && closing_checked && !silent())
     {
         BUG("off, but not muted");
@@ -443,7 +507,7 @@ static void leave(int how)
     box->settings = settings;
     box->volume = ctrl_get_volume();
     box->kept = true;
-    box->setup = end == E_SETUP;
+    box->setup = end == E_SETUP || end == E_WEB_SETUP;
     if (scarce && !box->places)
     {
         box->places = heap_places(box->place, 200);
@@ -499,8 +563,27 @@ static void hands(void)
     static const char *const commands[][2] = {{"volume", "35"}, {"volume", "nan"}, {"next", "PRESS"}, {"prev", "PRESS"}, {"stop", "PRESS"},
                                               {"led", "1"}, {"slap", "4"}, {"sleep_timer", "30"}, {"sleep_timer", "0"}, {"speaker_eq", "x"},
                                               {"", ""}, {"volume", "123456789012345678901234567890"}, {"slap_reverse", "ON"}, {"nothing", "1"}};
-    switch (sim_rnd(HAVE_MQTT ? 20 : 17))
+    static const char *const page[][3] = {{"volume", NULL, "35"}, {"volume", NULL, "1e99"}, {"next"}, {"prev"}, {"stop"}, {"refresh"},
+                                          {"sleep_timer", NULL, "30"}, {"sleep_timer", NULL, "0"}, {"sleep_timer", NULL, "-1000000"},
+                                          {"set", "led", "2"}, {"set", "led", "1000000"}, {"set", "speaker_eq", "1"}, {"set", "slap", "4"},
+                                          {"set", "tilt", "-3"}, {"set", "slap_reverse", "true"}, {"set", "volume_max", "80"},
+                                          {"set", "volume_max_hdp", "60"}, {"set", "volume_min_db", "-64"}, {"set", "ears_poweroff", "1"},
+                                          {"set", "nothing", "1"}, {"set"}, {"nothing"}, {"crash_clear"}, {"set", "idle_timeout", "9"}};
+    switch (sim_rnd(HAVE_MQTT ? 23 : 17))
     {
+    case 20:
+    case 21:
+    case 22:
+        for (int n = sim_rnd(4) ? 1 : 1 + sim_rnd(12); n > 0; n--)
+        {
+            const char *const *c = page[sim_rnd(sizeof(page) / sizeof(page[0]))];
+            web_do(c[0], c[1], c[2], 0);
+        }
+        if (sim_rnd(4) == 0)
+        {
+            web_do((const char *[]){"poweroff", "original", "setup", "stop"}[sim_rnd(4)], NULL, NULL, 700);
+        }
+        break;
     case 17:
     case 18:
     case 19:
@@ -571,6 +654,13 @@ static void storm_step(void)
         broker_mode = sim_rnd(3) ? (int)sim_rnd(B_MODES) : B_OK;
         NOTE("MQTT server: %s", broker_name[broker_mode]);
     }
+#ifdef SIM_MQTT
+    if (has(faults, 'h') && sim_rnd(4) == 0)
+    {
+        web_mode = sim_rnd(3) ? (int)sim_rnd(WEB_MODES) : WEB_OK;
+        NOTE("teddyCloud's web interface: %s", web_mode_name[web_mode]);
+    }
+#endif
     if (has(faults, 's') && sim_rnd(5) == 0)
     {
         sd_fault_permille = (int[]){0, 5, 50, 300}[sim_rnd(4)];
@@ -580,15 +670,16 @@ static void storm_step(void)
         oom_permille = (int[]){0, 10, 100, 300}[sim_rnd(4)];
     }
 }
-static void volume_is(int percent, const char *when)
+static void volume_is_in(int percent, int ms, const char *when)
 {
-    WAIT((int)ctrl_get_volume() == percent, 1000, when);
+    WAIT((int)ctrl_get_volume() == percent, ms, when);
     sim_sleep(200);
     if (dac_half_db() != dac3100_volume_half_db(percent))
     {
         BUG("%s: the DAC has %d half dB, volume %d %% is %d", when, dac_half_db(), percent, dac3100_volume_half_db(percent));
     }
 }
+static void volume_is(int percent, const char *when) { volume_is_in(percent, 1000, when); }
 /* nobody touches it: everything has to work */
 static int check(void)
 {
@@ -597,7 +688,19 @@ static int check(void)
     battery = BATTERY_OK;
     faults_off();
     broker_mode = B_OK;
+#ifdef SIM_MQTT
+    web_mode = WEB_OK;
+#endif
     NOTE("calm");
+#ifdef SIM_MQTT
+    if (web_used())
+    {
+        /* what the page sent in the storm still comes: 30 s until the box tries again,
+           it waits for downloads and handshakes */
+        WAIT(cloud_is_ready(), 180000, "cloud ready again");
+        WAIT(web->cmd_done >= web->last_id && web->online, 90000, "commands of the storm");
+    }
+#endif
     ctrl_request_sleep_timer(0);
     settings.slap_reverse = false;
     settings.slap_level = 3;
@@ -640,6 +743,18 @@ static int check(void)
         volume_is(47, "volume from MQTT");
     }
 
+#ifdef SIM_MQTT
+    if (web_used())
+    {
+        WAIT(web->volume == 47, 60000, "state in teddyCloud");
+        web_do("volume", NULL, "60", 0);
+        volume_is_in(60, 20000, "volume from teddyCloud");
+        web_do("volume", NULL, "47", 0);
+        volume_is_in(47, 20000, "volume from teddyCloud");
+        WAIT(web->volume == 47 && web->cmd_done == web->last_id, 20000, "teddyCloud knows the volume");
+    }
+#endif
+
     int i = sim_rnd(FIGURES);
     pthread_mutex_lock(&heard_mux);
     memset(&heard, 0, sizeof(heard));
@@ -679,7 +794,11 @@ static void switch_off(int figure)
     {
         end = E_EARS;
     }
-    static const int how[] = {OFF, OFF, OFF, OFF, OFF, RESTART, ORIGINAL, RESTART, ORIGINAL};
+    if (end >= E_WEB && !(web_used() && closing_checked))
+    {
+        end -= E_WEB - E_EARS; /* both ears, Home Assistant, sleep timer */
+    }
+    static const int how[] = {OFF, OFF, OFF, OFF, OFF, RESTART, ORIGINAL, RESTART, ORIGINAL, OFF, RESTART, ORIGINAL};
     int limit = 60000;
     NOTE("the end: %s", end_name[end]);
     if (end == E_RESTART || end == E_ORIGINAL)
@@ -729,10 +848,15 @@ static void switch_off(int figure)
     case E_HA_ORIGINAL:
         ctrl_request_boot_original();
         break;
+    case E_WEB:
+    case E_WEB_SETUP:
+    case E_WEB_ORIGINAL:
+        web_do(end == E_WEB ? "poweroff" : end == E_WEB_SETUP ? "setup" : "original", NULL, NULL, 0);
+        break;
     }
     ear_big = ear_small = false;
     /* hands do not stop because the box switches off */
-    bool busy_hands = end != E_IDLE && sim_rnd(2);
+    bool busy_hands = end != E_IDLE && end < E_WEB && sim_rnd(2); /* the remote control waits for the start of a figure */
     int64_t t0 = esp_timer_get_time();
     while (esp_timer_get_time() - t0 < limit * 1000LL)
     {
@@ -807,12 +931,6 @@ static const char *const mq_cmd[][3] = {{"volume", "61", "47"}, {"led", "1", "3"
                                         {"setup", "PRESS", ""}, {"original", "PRESS", ""}, {"poweroff", "PRESS", ""}};
 #define MQ_CMDS 15
 static int mq_story = -1;
-void __real_box_cmd_exec(ha_cmd_t cmd, int value, const char *who);
-void __wrap_box_cmd_exec(ha_cmd_t cmd, int value, const char *who)
-{
-    box_commands++;
-    __real_box_cmd_exec(cmd, value, who);
-}
 static int commands_done(void) { return atomic_load(&box_commands); }
 static void all_commands(void)
 {
@@ -887,7 +1005,7 @@ static void all_commands(void)
 }
 #endif
 /* one case after the other, for errors that were found */
-enum { CASE_WARNING = 1, CASE_RESTART_HANGS, CASE_ORIGINAL_HANGS, CASE_LATE_FIGURE, CASES = CASE_LATE_FIGURE + 10 };
+enum { CASE_WARNING = 1, CASE_RESTART_HANGS, CASE_ORIGINAL_HANGS, CASE_WEB, CASE_WEB_LATE, CASE_CRASH_OFF, CASE_CRASH_SETUP, CASE_NAME_SETUP, CASE_WEB_SETUP, CASE_LATE_FIGURE, CASES = CASE_LATE_FIGURE + 10 };
 static int case_no;
 static void both_ears_upside_down(int ms)
 {
@@ -898,8 +1016,158 @@ static void both_ears_upside_down(int ms)
     asked_us = esp_timer_get_time();
     ear_big = ear_small = false;
 }
+#ifdef SIM_MQTT
+/* Home Assistant and the remote control ask at any time */
+static void names_task(void *arg)
+{
+    (void)arg;
+    char name[96];
+    while (true)
+    {
+        tonie_name_lookup(UID(0), name, sizeof(name));
+        sim_sleep(5);
+    }
+}
+/* the card is unmounted while the remote control has the crash log open, or reads a name */
+static void unmount_case(void)
+{
+    WAIT(cloud_is_ready(), 60000, "cloud");
+    if (case_no == CASE_WEB_SETUP)
+    {
+        web->nvs_ms = 1500;
+        web_only_once = true;
+        asked_us = esp_timer_get_time();
+        expected = RESTART;
+        web_do("setup", NULL, NULL, 0);
+        sim_sleep(30000);
+        BUG("still on");
+    }
+    if (case_no == CASE_NAME_SETUP)
+    {
+        WAIT(web->online, 60000, "status in teddyCloud");
+        tonie_names_set(TONIE_TCNAME_FILE, UID(1), "Name");
+        tonie_names_set(TONIE_ALIAS_FILE, UID(1), "Name");
+        sim_open_ms = 100;
+        for (int i = 0; i < 3; i++)
+        {
+            /* one has a file open at any time */
+            xTaskCreate(names_task, "names", 4096, NULL, 5, NULL);
+            sim_sleep(30);
+        }
+    }
+    else
+    {
+        web_mode_next = WEB_SILENT;
+        WAIT(web->online, 60000, "status in teddyCloud");
+        sim_sleep(500);
+    }
+    closing_checked = case_no != CASE_CRASH_OFF; /* teddyCloud is not told there: silent */
+    asked_us = esp_timer_get_time();
+    expected = case_no == CASE_CRASH_OFF ? OFF : RESTART;
+    if (case_no == CASE_CRASH_OFF)
+    {
+        ctrl_request_poweroff();
+    }
+    else
+    {
+        ctrl_request_setup();
+    }
+    sim_sleep(30000);
+    BUG("still on");
+}
+/* every way between the box and teddyCloud once: status, commands, crash log, names, events */
+static void web_case(void)
+{
+    char want[96];
+    pthread_mutex_lock(&content_mux);
+    for (int i = 0; i < FIGURES; i++)
+    {
+        /* long enough for a status while it plays */
+        free(figure[i].data);
+        figure[i] = make_content(0x2000 + i, 400);
+    }
+    pthread_mutex_unlock(&content_mux);
+    /* the first requests fail: the library has no folder for the box yet */
+    web_mode = case_no == CASE_WEB_LATE ? WEB_500 : WEB_OK;
+    WAIT(cloud_is_ready(), 60000, "cloud");
+    if (case_no == CASE_WEB_LATE)
+    {
+        sim_sleep(20000);
+        if (web->refused > 14)
+        {
+            BUG("%d requests in 20 s to a server that refuses them", web->refused);
+        }
+        NOTE("%d requests refused", web->refused);
+        web_mode = WEB_OK;
+    }
+    WAIT(web->online, 60000, "status in teddyCloud");
+    WAIT(web->crash_len, 30000, "crash log in teddyCloud");
+    if (web->crash_len > 8192 || memcmp(web->crash + web->crash_len - 9, "crash 400\n" + 1, 9))
+    {
+        BUG("crash log of %d bytes, ends with '%.9s'", web->crash_len, web->crash + web->crash_len - 9);
+    }
+    web_do("crash_clear", NULL, NULL, 0);
+    WAIT(!web->crash_len, 20000, "crash log deleted");
+    struct stat st;
+    if ((sim_stat)(CRASHLOG_PATH, &st) == 0)
+    {
+        BUG("the crash log is still on the card");
+    }
+    for (int i = 0; i < FIGURES; i++)
+    {
+        put(0, i);
+        WAIT(pb_is_playing() && heard.id != SOUND_ID && heard.id % 16 == (uint32_t)i, 60000, "figure plays");
+        WAIT(rtnl_last_tag == UID(i) && rtnl_last_audio == heard.id, 60000, "figure and content over RTNL");
+        web_figure_name(i, want, sizeof(want));
+        /* it waits while RTNL is connected, the figure may have ended by then */
+        char name[96] = "";
+        WAIT(!want[0] || tonie_name_lookup(UID(i), name, sizeof(name)), 200000, "name of the figure");
+        if (strcmp(name, want))
+        {
+            BUG("the name is '%s', not '%s'", name, want);
+        }
+        put(0, -1);
+        sim_sleep(2000);
+        put(0, i);
+        WAIT(pb_is_playing() && heard.id != SOUND_ID, 30000, "figure plays again");
+        WAIT(!strcmp(web->name, want), 30000, "name of the figure in the status");
+    }
+    put(0, -1);
+    press(&ear_big, 250);
+    WAIT(rtnl_last_removed == UID(FIGURES - 1) && (rtnl_types & 1 << RTNL3_EAR_BIG) && rtnl_volumes, 60000, "events");
+    NOTE("the web interface is gone for a while");
+    web_mode = WEB_REFUSE;
+    sim_sleep(40000);
+    web_do("volume", NULL, "33", 0);
+    web_do("original", NULL, NULL, 700);
+    web_mode = WEB_OK;
+    volume_is_in(33, 45000, "volume from teddyCloud");
+    WAIT(web->cmd_done == web->last_id && web->volume == 33, 10000, "done");
+    closing_checked = true;
+    asked_us = esp_timer_get_time();
+    expected = OFF;
+    web_do("poweroff", NULL, NULL, 0);
+    sim_sleep(30000);
+    BUG("still on");
+}
+#endif
 static void one_case(void)
 {
+#ifdef SIM_MQTT
+    if (case_no == CASE_WEB || case_no == CASE_WEB_LATE)
+    {
+        web_case();
+    }
+    if (case_no >= CASE_CRASH_OFF && case_no <= CASE_WEB_SETUP)
+    {
+        unmount_case();
+    }
+#else
+    if (case_no >= CASE_WEB && case_no <= CASE_WEB_SETUP)
+    {
+        _exit(OFF); /* needs ESP-IDF */
+    }
+#endif
     if (case_no >= CASE_LATE_FIGURE)
     {
         int before = 40 * (case_no - CASE_LATE_FIGURE);
@@ -982,7 +1250,28 @@ static void start(void)
         /* somebody published it with the retain flag */
         broker_retain((const char *[]){"poweroff", "original", "setup", "stop"}[sim_rnd(4)]);
     }
-    settings.idle_timeout_s = case_no ? 10 : !scarce && !MQ_STORY && sim_rnd(6) == 0 ? 40 : 100000;
+#ifdef SIM_MQTT
+    cJSON_InitHooks(&(cJSON_Hooks){.malloc_fn = json_malloc, .free_fn = sim_free});
+    web_mode = WEB_OK;
+    settings.rtnl = sim_rnd(5) != 0;
+    settings.tc_remote = MQ_STORY ? false : sim_rnd(5) != 0;
+    settings.tc_web_port = sim_rnd(8) ? 80 : 0;
+    if (case_no || scarce)
+    {
+        settings.rtnl = settings.tc_remote = true;
+        settings.tc_web_port = 80;
+    }
+    if ((case_no >= CASE_WEB && case_no <= CASE_CRASH_SETUP) || sim_rnd(3) == 0)
+    {
+        FILE *f = sim_fopen(CRASHLOG_PATH, "w");
+        for (int n = case_no ? 1 : 1 + sim_rnd(400); n <= 400; n++)
+        {
+            sim_fprintf(f, "TeddyBox, crash %d\n", n);
+        }
+        sim_fclose(f);
+    }
+#endif
+    settings.idle_timeout_s = case_no >= CASE_WEB && case_no <= CASE_WEB_SETUP ? 100000 : case_no ? 10 : !scarce && !MQ_STORY && sim_rnd(6) == 0 ? 40 : 100000;
     esp_timer_handle_t w;
     esp_timer_create(&(esp_timer_create_args_t){.callback = check_watch}, &w);
     esp_timer_start_periodic(w, 500000);
@@ -1006,7 +1295,7 @@ static void start(void)
         BUG("still on after the setup");
     }
     xTaskCreate(box_task, "main", 8192, NULL, 1, NULL);
-    WAIT(watches >= 3, 20000, "main loop");
+    WAIT(watches >= 3 && main_runs, 20000, "main loop");
     if (box->kept && (int)ctrl_get_volume() != box->volume && (int)ctrl_get_volume() != ctrl_volume_max())
     {
         BUG("volume %u after the start, %d before", ctrl_get_volume(), box->volume);
@@ -1068,6 +1357,10 @@ static int one_start(void)
     }
     int status;
     waitpid(pid, &status, 0);
+    if (WIFSIGNALED(status))
+    {
+        printf("ops: killed by signal %d at start %u\n", WTERMSIG(status), round_no);
+    }
     int how = WIFEXITED(status) ? WEXITSTATUS(status) : 0;
     return how < OFF || how > ORIGINAL ? 0 : how;
 }
@@ -1078,6 +1371,18 @@ static void fresh_card(void)
         sd_remove();
     }
     new_card();
+#ifdef SIM_MQTT
+    memset(web, 0, sizeof(*web));
+    /* without a certificate no RTNL */
+    sim_mkdir("/spiflash");
+    sim_mkdir("/spiflash/cert");
+    for (int i = 0; i < 3; i++)
+    {
+        FILE *f = sim_fopen((const char *[]){"/spiflash/cert/ca.der", "/spiflash/cert/client.der", "/spiflash/cert/private.der"}[i], "w");
+        sim_fprintf(f, "certificate");
+        sim_fclose(f);
+    }
+#endif
     for (int i = 0; i < FIGURES; i++)
     {
         new_content(i, 0x1000 + i);
@@ -1154,6 +1459,9 @@ int main(int argc, char **argv)
     seed = first * 1000;
     tmp_may_stay = true;
     box = mmap(NULL, 65536, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+#ifdef SIM_MQTT
+    web = mmap(NULL, sizeof(*web), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+#endif
     settings.volume_max = settings.volume_max_hdp = 100;
     settings.volume_default = 50;
     settings.volume_min_db = -20;

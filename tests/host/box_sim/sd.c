@@ -7,6 +7,7 @@
 #include "sim_io.h"
 #include "sim.h"
 #include <pthread.h>
+#include <stdarg.h>
 #include "freertos/FreeRTOS.h"
 
 static char sd_root[64];
@@ -113,12 +114,23 @@ static void forget(const char *path)
 
 atomic_int sim_open_ms;
 atomic_bool sd_unmounted; /* nothing may open a file any more */
+static FILE *open_it(const char *path, const char *mode);
 FILE *sim_fopen(const char *path, const char *mode)
 {
-    if (sim_open_ms && mode[0] == 'r')
+    int ms = mode[0] == 'r' ? sim_open_ms : 0;
+    if (ms)
     {
-        sim_sleep(sim_open_ms);
+        sim_sleep(ms / 2);
     }
+    FILE *f = open_it(path, mode);
+    if (ms)
+    {
+        sim_sleep(ms / 2);
+    }
+    return f;
+}
+static FILE *open_it(const char *path, const char *mode)
+{
     char b[200];
     LOCK();
     if (!path)
@@ -143,7 +155,9 @@ FILE *sim_fopen(const char *path, const char *mode)
         BUG("more than %d files open: %s", MAX_OPEN, path);
     }
     bool write = strchr(mode, 'w') || strchr(mode, '+');
-    if (strchr(mode, 'w') && is_open(path))
+    /* the name files are read while they are written again: a wrong name for
+       a moment, the reader looks again after the change */
+    if (strchr(mode, 'w') && is_open(path) && strncmp(path, "/sdcard/tb_names.", 17))
     {
         BUG("truncates '%s' while it is open", path);
     }
@@ -213,6 +227,16 @@ int sim_fgetc(FILE *f)
     uint8_t c;
     return sim_fread(&c, 1, 1, f) == 1 ? c : EOF;
 }
+char *sim_fgets(char *s, int size, FILE *f)
+{
+    int n = 0, c = 0;
+    while (n < size - 1 && c != '\n' && (c = sim_fgetc(f)) != EOF)
+    {
+        s[n++] = c;
+    }
+    s[n] = 0;
+    return n ? s : NULL;
+}
 size_t sim_fwrite(const void *p, size_t size, size_t n, FILE *f)
 {
     LOCK();
@@ -226,6 +250,15 @@ size_t sim_fwrite(const void *p, size_t size, size_t n, FILE *f)
         return 0;
     }
     return fwrite(p, size, n, f);
+}
+int sim_fprintf(FILE *f, const char *fmt, ...)
+{
+    char s[400];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(s, sizeof(s), fmt, ap);
+    va_end(ap);
+    return n < (int)sizeof(s) && sim_fwrite(s, 1, n, f) == (size_t)n ? n : -1;
 }
 int sim_fseek(FILE *f, long off, int whence)
 {

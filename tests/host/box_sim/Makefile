@@ -51,18 +51,20 @@ IDF := $(or $(IDF_PATH),$(wildcard ../../../esp-idf))
 MQTT := $(IDF)/components/mqtt/esp-mqtt
 ifneq ($(wildcard $(MQTT)/mqtt_client.c),)
 OPS_FW += $(addprefix $(MAIN)/,mqtt_ha.c mqtt_ha_payload.c box_state.c battery_pct.c discharge_model.c) $(MQTT)/mqtt_client.c $(addprefix $(MQTT)/lib/,mqtt_msg.c mqtt_outbox.c platform_esp32_idf.c)
-OPS_SIM += broker.o
-OPS_FLAGS := -DSIM_MQTT -DESP_PLATFORM -Istub_mqtt $(OPS_FLAGS) -idirafter $(MQTT)/include -idirafter $(MQTT)/lib/include -idirafter $(IDF)/components/tcp_transport/include
+OPS_FW += $(addprefix $(MAIN)/,tc_remote.c rtnl.c rtnl_encode.c tonie_names.c tonie_names_tc.c safe_file.c) $(IDF)/components/json/cJSON/cJSON.c
+OPS_SIM += broker.o web.o
+OPS_LINK := -Wl,--wrap=box_cmd_exec
+OPS_FLAGS := -DSIM_MQTT -DESP_PLATFORM -Istub_web -Istub_mqtt $(OPS_FLAGS) -I$(IDF)/components/json/cJSON -idirafter $(MQTT)/include -idirafter $(MQTT)/lib/include -idirafter $(IDF)/components/tcp_transport/include
 endif
 VPATH += $(sort $(dir $(OPS_FW)))
 ops: $(addprefix $(P)/,$(notdir $(OPS_FW:.c=.o)) $(OPS_SIM))
-	$(CC) $(XFLAGS) $^ -lpthread -lm -o $@
+	$(CC) $(XFLAGS) $(OPS_LINK) $^ -lpthread -lm -o $@
 $(P)/ops.o: sim.c
 $(P)/broker.o: broker_real.c
-$(addprefix $(P)/,$(OPS_SIM)): $(P)/%.o: %.c $(HDR) $(wildcard stub_ops/*.h stub_ops/*/*.h stub_mqtt/*.h stub_mqtt/*/*.h)
+$(addprefix $(P)/,$(OPS_SIM)): $(P)/%.o: %.c $(HDR) $(wildcard stub_ops/*.h stub_ops/*/*.h stub_mqtt/*.h stub_mqtt/*/*.h stub_web/*.h)
 	@mkdir -p $(P)
 	$(CC) $(OPS_FLAGS) $(FLAGS) -c $< -o $@
-$(P)/%.o: %.c $(HDR) $(wildcard stub_ops/*.h stub_ops/*/*.h stub_mqtt/*.h stub_mqtt/*/*.h)
+$(P)/%.o: %.c $(HDR) $(wildcard stub_ops/*.h stub_ops/*/*.h stub_mqtt/*.h stub_mqtt/*/*.h stub_web/*.h)
 	@mkdir -p $(P)
 	$(CC) $(OPS_FLAGS) $(FLAGS) -include sim_io.h -c $< -o $@
 
@@ -73,7 +75,7 @@ mosquitto:
 	MOSQUITTO=$(or $(MOSQUITTO),/usr/sbin/mosquitto) ./ops_mosquitto -mqtt
 	MOSQUITTO=$(or $(MOSQUITTO),/usr/sbin/mosquitto) ./ops_mosquitto $(or $(SEED),1) $(or $(STARTS),10) wq
 ops_mosquitto: $(addprefix $(P)/,$(notdir $(OPS_FW:.c=.o)) $(OPS_SIM))
-	$(CC) $(XFLAGS) -Wl,--wrap=box_cmd_exec $^ -lpthread -lm -o $@
+	$(CC) $(XFLAGS) $(OPS_LINK) $^ -lpthread -lm -o $@
 
 clean:
 	rm -rf sim days ops ops_mosquitto $(O) $(D) $(P) build_mosquitto

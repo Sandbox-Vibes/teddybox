@@ -642,7 +642,9 @@ The box and the page exchange files in teddyCloud's library
 as for the figure names):
 
 - The box writes `status.json` at start, every 30 s, on changes and before it
-  goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`.
+  goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`. When
+  teddyCloud refuses it (login, no space, folder deleted), the box creates its
+  folder again and tries every 30 s.
 - It polls `cmd.json` every 5 s while it is awake (10 s while a figure plays)
   and runs each command once (the last id is kept in NVS). Like the RTNL
   connection it waits during downloads, TLS handshakes, the check of a new
@@ -1441,13 +1443,16 @@ it is open. `./sim <seed> <rounds> [w|s|m|n]` runs more of it, a failure
 prints the last log lines and can be repeated with its seed (nearly: the
 threads are real).
 
-`./ops <seed> <starts> [w|s|m|q|-]` in the same folder adds the hands: the
+`./ops <seed> <starts> [w|s|m|q|h|-]` in the same folder adds the hands: the
 main loop, the figure reader, the accelerometer and the DAC driver run too.
 Ears, slaps, tilts, headphones, one or two figures, the sleep timer and Home
 Assistant act in random order and at the same time, also while the box
-switches off, which it does in all nine ways it knows. With ESP-IDF at hand
+switches off, which it does in all twelve ways it knows. With ESP-IDF at hand
 its MQTT client is connected to a server that disappears, hangs, sends
-rubbish or has stored commands (`q`). In between the box must obey at once,
+rubbish or has stored commands (`q`), and the remote control, the figure names
+and the RTNL events run against a copy of teddyCloud's web interface that is
+gone, wants a login, cuts its answers or loses them (`h`, `web.c`): no command
+may be carried out twice, no RTNL frame may be wrong. In between the box must obey at once,
 play the right figure, be silent without one, show the right state in Home
 Assistant, switch off in time with the card unmounted and nothing else, and
 go on where it stopped. `make -C tests/host test-oom` lets every single place
@@ -1458,8 +1463,8 @@ mosquitto that is restarted in between.
 
 Both `./sim -cases` and `./ops -cases` play single stories step by step, one
 for each bug fixed there: a long wait for a download, a tag lost for a second,
-changed content, an ear gesture during a download, or a warning
-at the wrong moment.
+changed content, an ear gesture during a download, a warning at the wrong
+moment, or a card unmounted while the crash log is being sent.
 
 `tests/host/lock_sim` puts an empty box on the station, takes it off, tries to
 start it and takes its battery out in random order: it must not start after

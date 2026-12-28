@@ -574,11 +574,17 @@ static void storage_stop(void)
         vTaskDelay(pdMS_TO_TICKS(50));
     }
     bool ra_idle = !readahead_busy();
-    bool unmount = cloud_idle && pb_idle && verify_idle && ra_idle;
+    bool names_idle = tonie_names_close();
+    for (int t = 0; t < 20 && !names_idle; t++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        names_idle = tonie_names_close();
+    }
+    bool unmount = cloud_idle && pb_idle && verify_idle && ra_idle && names_idle;
     if (!unmount)
     {
-        ESP_LOGW(TAG, "SD card not unmounted, still busy:%s%s%s%s", cloud_idle ? "" : " cloud task", pb_idle ? "" : " playback",
-                 verify_idle ? "" : " file check", ra_idle ? "" : " read-ahead");
+        ESP_LOGW(TAG, "SD card not unmounted, still busy:%s%s%s%s%s", cloud_idle ? "" : " cloud task", pb_idle ? "" : " playback",
+                 verify_idle ? "" : " file check", ra_idle ? "" : " read-ahead", names_idle ? "" : " names");
     }
     sdlog_stop();
     if (unmount)

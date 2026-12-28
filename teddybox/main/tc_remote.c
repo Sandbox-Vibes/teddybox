@@ -262,15 +262,14 @@ static int upload_crash(void)
     size_t len = sb.st_size > CRASH_TAIL ? CRASH_TAIL : sb.st_size;
     char *buf = malloc(len);
     FILE *f = buf ? fopen(CRASHLOG_PATH, "rb") : NULL;
-    int status = -1;
-    if (f && fseek(f, sb.st_size - len, SEEK_SET) == 0 && fread(buf, 1, len, f) == len)
-    {
-        status = upload("crash.txt", buf, len);
-    }
+    bool ok = f && fseek(f, sb.st_size - len, SEEK_SET) == 0 && fread(buf, 1, len, f) == len;
     if (f)
     {
+        /* before the upload: that can take longer than a power off waits,
+           and the card must not be unmounted under an open file */
         fclose(f);
     }
+    int status = ok ? upload("crash.txt", buf, len) : -1;
     free(buf);
     return status;
 }
@@ -446,12 +445,15 @@ static int poll_commands(void)
             if (old && cmd && strcmp(cmd, "set") && strcmp(cmd, "crash_clear"))
             {
                 ESP_LOGW(TAG, "Command '%s' is older than %d minutes, skipped", cmd, CMD_MAX_AGE_S / 60);
+                cmd_done_store(next_id);
             }
             else
             {
+                /* stored first: "setup" and "original" restart the box at
+                   once, and it would do the same again after the next start */
+                cmd_done_store(next_id);
                 run_command(next);
             }
-            cmd_done_store(next_id);
             ran++;
         }
     }
@@ -472,17 +474,24 @@ static bool busy(void)
 
 static void tc_remote_task(void *arg)
 {
-    tcr_mem_t *m = calloc(1, sizeof(*m));
-    if (!m)
+    tcr_mem_t *m;
+    while (!(m = calloc(1, sizeof(*m))))
     {
-        ESP_LOGE(TAG, "No memory, remote control through teddyCloud off");
-        down_done = true;
-        vTaskDelete(NULL);
-        return;
+        ESP_LOGW(TAG, "No memory, trying again later");
+        for (int i = 0; i < 10; i++)
+        {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            if (going_down)
+            {
+                down_done = true;
+                vTaskDelete(NULL);
+                return;
+            }
+        }
     }
     m->last.battery_state = "";
-    bool started = false, crash_sent = false;
-    int64_t next_poll = 0, next_status = 0, last_status = 0, retry_at = 0;
+    bool started = false, dirs = false, crash_sent = false;
+    int64_t next_poll = 0, next_status = 0, last_status = 0, retry_at = 0, status_retry_at = 0;
 
     while (true)
     {
@@ -510,9 +519,13 @@ static void tc_remote_task(void *arg)
         {
             continue;
         }
-        if (!started)
+        if (!dirs)
         {
             make_dirs();
+            dirs = true;
+        }
+        if (!started)
+        {
             started = true;
             status_now = true;
             ESP_LOGI(TAG, "Remote control through teddyCloud: library folder %s", dir);
@@ -541,7 +554,7 @@ static void tc_remote_task(void *arg)
 
         box_state_collect(&m->now, &m->names);
         bool changed = box_state_differs(&m->now, &m->last) && t - last_status >= STATUS_MIN_GAP_MS;
-        if ((status_now || changed || t >= next_status) && !busy())
+        if ((status_now || changed || t >= next_status) && t >= status_retry_at && !busy())
         {
             status_now = false;
             int len = status_json(m, true);
@@ -550,7 +563,14 @@ static void tc_remote_task(void *arg)
             {
                 m->last = m->now;
             }
-            else if (st > 0)
+            else
+            {
+                /* not every 2 s (a login, no space), and the folder may be
+                   missing: creating it failed, or somebody deleted it */
+                status_retry_at = t + RETRY_MS;
+                dirs = false;
+            }
+            if (st > 0 && st != 200)
             {
                 ESP_LOGW(TAG, "Status upload: HTTP %d%s", st, st == 401 || st == 403 ? " (teddyCloud's web interface needs a login)" : "");
             }
