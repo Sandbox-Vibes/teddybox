@@ -191,6 +191,21 @@ after the reset; the box had only the original firmware):
 - The buffer between player and I2S holds at most 18432 bytes, about 96 ms at
   48 kHz stereo. A decode step of more than 30 ms is logged.
 
+**Battery measurement** (read 2026-12-29):
+
+- ADC1 channel 8 (GPIO9), attenuation 2.5 dB, default width (12 bit). The
+  curve fitting calibration is created with the same attenuation and width.
+- Calibrated pin voltage x 4032 / 1000, as the mean of 16 readings; a second
+  function converts a single reading. This is the only ADC channel the app
+  sets up, so the charger is not measured through the ADC.
+- TeddyBox: same channel and practically the same factor (4.030), but 6 dB.
+  Setting and calibration also match each other, for the battery (6 dB) and
+  the charger (12 dB). The ESP32-S3 data sheet gives an error after
+  calibration of 6 mV up to 1100 mV at the pin for 2.5 dB and 10 mV up to
+  1600 mV for 6 dB, that is 24 and 40 mV at the battery. 1100 mV at the pin
+  are 4.43 V at the battery; on the station it reaches 4.7 V, which only the
+  6 dB range covers. The two ranges were not compared on a box.
+
 **Not looked at:** sleep times, NFC polling, WiFi retries, the charging
 logic, the charger sound of a box that is off, and the steps of a
 self-update.
