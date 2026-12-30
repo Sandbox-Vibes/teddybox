@@ -913,6 +913,8 @@ and a ring buffer.
 - Taking a figure off keeps its position (also through deep sleep, in RTC
   memory); put on again, it continues there. Played to the end, it starts
   from the beginning next time.
+- An update can move this memory (seen from beta.2 to beta.5 of v0.7.8):
+  then the position and the volume are reset once, the volume to its default.
 - The position belongs to the content (audio ID of the file): a new episode
   on the same figure starts from the beginning. A download that continues an
   unfinished `.tmp` of the same content keeps the position; any other
