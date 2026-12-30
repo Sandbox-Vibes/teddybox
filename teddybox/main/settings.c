@@ -10,6 +10,7 @@
 
 #include "speaker_eq.h"
 #include "settings.h"
+#include "safe_file.h"
 
 static const char *TAG = "Settings";
 
@@ -86,6 +87,29 @@ int settings_ini_exists(void)
     return f != NULL;
 }
 
+/* the login may begin or end with a blank, which the INI file loses: "..."
+   around it then, and only then */
+static bool blank_ends(const char *s, size_t n)
+{
+    return n && (s[0] == ' ' || s[n - 1] == ' ');
+}
+
+static const char *quote(const char *s)
+{
+    return blank_ends(s, strlen(s)) ? "\"" : "";
+}
+
+static char *unquote(char *s)
+{
+    size_t n = strlen(s);
+    if (n > 2 && s[0] == '"' && s[n - 1] == '"' && blank_ends(s + 1, n - 2))
+    {
+        s[n - 1] = 0;
+        return s + 1;
+    }
+    return s;
+}
+
 int settings_save_ini(const char *path)
 {
     char tmp[72];
@@ -121,8 +145,8 @@ int settings_save_ini(const char *path)
                      "# Home Assistant / MQTT, off while mqtt_host is empty\n"
                      "mqtt_host = %s\n"
                      "mqtt_port = %u\n"
-                     "mqtt_user = %s\n"
-                     "mqtt_pass = %s\n"
+                     "mqtt_user = %s%s%s\n"
+                     "mqtt_pass = %s%s%s\n"
                      "%s%s%s"
                      "ha_discovery_prefix = %s\n"
                      "\n"
@@ -163,11 +187,11 @@ int settings_save_ini(const char *path)
                      "# report placed figures to teddyCloud like the original box; off: teddyCloud forwards them to the manufacturer cloud\n"
                      "# if its cloud access is on (\"Forward claim\"), and Home Assistant shows the figure anyway\n"
                      "claim = %u\n"
-                     "# Opus decoder: celt (default, libopus CELT only, like the original firmware) or adf (ESP-ADF, also SILK/hybrid files)\n"
+                     "# Opus decoder: celt (default, libopus CELT only, like the original firmware) or adf (only in a build with ESP-ADF's pipeline, otherwise celt)\n"
                      "decoder = %s\n"
-                     "# CPU clock in MHz: 160 (default, about 34 %% of one core for decoding) or 240; decoder = adf always uses 240\n"
+                     "# CPU clock in MHz: 160 (default, about 34 %% of one core for decoding) or 240\n"
                      "cpu_mhz = %u\n"
-                     "# download speed while a figure plays in KiB/s (playback needs about 12), 0 = unlimited (default, about 300; decoder = adf: max 96);\n"
+                     "# download speed while a figure plays in KiB/s (playback needs about 12), 0 = unlimited (default, about 300);\n"
                      "# without playback (nightly update, idle box) always unlimited\n"
                      "download_playing = %u\n"
                      "# read the next 32 KB of a figure ahead (against SD card hangs), 0 only for diagnosis\n"
@@ -183,7 +207,8 @@ int settings_save_ini(const char *path)
                      s->boxine_host[0] ? s->boxine_host : "prod.de.tbs.toys",
                      s->boxine_ca[0] ? s->boxine_ca : "/spiflash/cert/ca.der",
                      s->user_agent_original ? 1 : 0,
-                     s->mqtt_host, s->mqtt_port, s->mqtt_user, s->mqtt_pass,
+                     s->mqtt_host, s->mqtt_port, quote(s->mqtt_user), s->mqtt_user, quote(s->mqtt_user),
+                     quote(s->mqtt_pass), s->mqtt_pass, quote(s->mqtt_pass),
                      s->mqtt_topic[0] ? "mqtt_topic = " : "", s->mqtt_topic, s->mqtt_topic[0] ? "\n" : "",
                      s->ha_discovery_prefix,
                      s->lang_id, s->volume_max, s->volume_max_hdp, s->volume_default, s->volume_min_db, (unsigned)s->idle_timeout_s,
@@ -218,10 +243,8 @@ int settings_save_ini(const char *path)
         unlink(tmp);
         return -1;
     }
-    unlink(path);
-    if (rename(tmp, path) != 0)
+    if (!safe_file_replace(tmp, path))
     {
-        unlink(tmp);
         return -1;
     }
     ESP_LOGI(TAG, "Saved %s", path);
@@ -300,6 +323,11 @@ static void copy_str(char *dst, size_t size, const char *src)
 {
     strncpy(dst, src, size - 1);
     dst[size - 1] = 0;
+}
+
+bool settings_recover_ini(void)
+{
+    return safe_file_recover(SETTINGS_INI_PATH ".tmp", SETTINGS_INI_PATH);
 }
 
 void settings_load_ini(void)
@@ -403,6 +431,15 @@ void settings_load_ini(void)
             if (!strcmp(val, "adf") || !strcmp(val, "celt"))
             {
                 settings.decoder_celt = !strcmp(val, "celt");
+#if CONFIG_TEDDYBOX_OWN_PIPELINE
+                if (!settings.decoder_celt)
+                {
+                    /* only ESP-ADF's pipeline has it; the 240 MHz and the
+                       download limit for it must not apply either */
+                    ESP_LOGW(TAG, "decoder = adf is not part of this build, using celt");
+                    settings.decoder_celt = true;
+                }
+#endif
             }
             else
             {
@@ -645,11 +682,11 @@ void settings_load_ini(void)
         }
         else if (!strcmp(key, "mqtt_user"))
         {
-            copy_str(settings.mqtt_user, sizeof(settings.mqtt_user), val);
+            copy_str(settings.mqtt_user, sizeof(settings.mqtt_user), unquote(val));
         }
         else if (!strcmp(key, "mqtt_pass"))
         {
-            copy_str(settings.mqtt_pass, sizeof(settings.mqtt_pass), val);
+            copy_str(settings.mqtt_pass, sizeof(settings.mqtt_pass), unquote(val));
         }
         else if (!strcmp(key, "mqtt_topic"))
         {

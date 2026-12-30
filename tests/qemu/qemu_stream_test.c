@@ -1,7 +1,8 @@
 /* QEMU test of teddyCloud streams: fake_stream_server.py (port 4444) answers
    like a teddyCloud stream (Content-Length no multiple of 4096) and closes
    after 50000 bytes. A stream must not be resumed with Range, not kept as
-   .tmp, and a left-over stream .tmp must not be continued. */
+   .tmp, and a left-over stream .tmp must not be continued. Then a server that
+   pauses and one that goes silent in the middle of a figure. */
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -70,6 +71,25 @@ static cloud_content_state_t run_uid(uint64_t uid, uint32_t abort_at, uint32_t *
     last_end_us = req->end_us;
     cloud_content_cleanup(req);
     return s;
+}
+
+/* the audio of fake_stream_server.py after the 4 KB header */
+static bool taf_ok(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+    {
+        return false;
+    }
+    fseek(f, 4096, SEEK_SET);
+    bool ok = true;
+    int c;
+    for (uint32_t i = 0; (c = fgetc(f)) != EOF; i++)
+    {
+        ok = ok && c == ((i * 13) & 0xff);
+    }
+    fclose(f);
+    return ok;
 }
 
 static cloud_content_state_t run(uint32_t abort_at, uint32_t *received, bool *stream)
@@ -203,6 +223,30 @@ void app_main(void)
     check("3b complete odd-length file is no stream", !pb_file_is_stream(FINAL3));
     check("3c and a good file", pb_check_file(FINAL3) == PB_ERR_GOOD_FILE);
     unlink(FINAL3);
+
+    /* 4: the server pauses for 5 s: the read times out several times, the
+       connection goes on and nothing is lost (hash of the whole file) */
+#define FINAL4 "/sdcard/CONTENT/45332211/500304E0"
+    mkdir("/sdcard/CONTENT/45332211", 0777);
+    unlink(FINAL4);
+    t0 = esp_timer_get_time();
+    st = run_uid(0xE004035011223345ULL, 0, &rx, &stream);
+    ms = (int)((esp_timer_get_time() - t0) / 1000);
+    ESP_LOGI(TAG, "state %d, received %u, %d ms, final %ld", st, (unsigned)rx, ms, fsize(FINAL4));
+    check("4a pause of the server: finished, complete", st == CC_STATE_FINISHED && ms >= 4500 &&
+                                                            fsize(FINAL4) == 4096 + 3 * 4096 + 1234);
+    check("4b the content is right", taf_ok(FINAL4));
+    unlink(FINAL4);
+
+    /* 5: the server goes silent, the figure is taken off: ends at once, not
+       after the minute without data (8192 of the 8809 bytes sent are on the
+       card, the server sends nothing more) */
+    mkdir("/sdcard/CONTENT/46332211", 0777);
+    t0 = esp_timer_get_time();
+    st = run_uid(0xE004035011223346ULL, 8192, &rx, &stream);
+    ms = (int)((esp_timer_get_time() - t0) / 1000);
+    ESP_LOGI(TAG, "state %d, received %u, %d ms", st, (unsigned)rx, ms);
+    check("5 silent server: ended within 3 s", st != CC_STATE_FINISHED && ms < 3000);
 
     ESP_LOGI(TAG, "%s", fails ? "FAILED" : "ALL OK");
     while (1)

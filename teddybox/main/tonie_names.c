@@ -3,10 +3,21 @@
 #include <string.h>
 #include <unistd.h>
 #include "tonie_names.h"
+#include "safe_file.h"
 
 static volatile uint32_t version;
 
 uint32_t tonie_names_version(void) { return version; }
+
+/* lookups that have a file open; none starts after tonie_names_close() */
+static int reading;
+static bool closed;
+
+bool tonie_names_close(void)
+{
+    __atomic_store_n(&closed, true, __ATOMIC_SEQ_CST);
+    return __atomic_load_n(&reading, __ATOMIC_SEQ_CST) == 0;
+}
 
 int tonie_names_load(const char *path, tonie_name_t *a, int max)
 {
@@ -146,8 +157,7 @@ bool tonie_names_set(const char *path, uint64_t uid, const char *name)
     free(a);
     if (ok)
     {
-        unlink(path);
-        ok = rename(tmp, path) == 0;
+        ok = safe_file_replace(tmp, path);
     }
     if (ok)
     {
@@ -156,11 +166,18 @@ bool tonie_names_set(const char *path, uint64_t uid, const char *name)
     return ok;
 }
 
+bool tonie_names_recover(void)
+{
+    bool own = safe_file_recover(TONIE_NAMES_DIR "/tb_alias.new", TONIE_ALIAS_FILE);
+    return safe_file_recover(TONIE_NAMES_DIR "/tb_names.new", TONIE_TCNAME_FILE) || own;
+}
+
 bool tonie_name_lookup(uint64_t uid, char *out, size_t len)
 {
     static const char *files[] = {TONIE_ALIAS_FILE, TONIE_TCNAME_FILE};
     out[0] = 0;
-    for (int i = 0; i < 2 && !out[0]; i++)
+    __atomic_add_fetch(&reading, 1, __ATOMIC_SEQ_CST);
+    for (int i = 0; i < 2 && !out[0] && !__atomic_load_n(&closed, __ATOMIC_SEQ_CST); i++)
     {
         FILE *f = fopen(files[i], "r");
         if (!f)
@@ -183,5 +200,6 @@ bool tonie_name_lookup(uint64_t uid, char *out, size_t len)
         }
         fclose(f);
     }
+    __atomic_sub_fetch(&reading, 1, __ATOMIC_SEQ_CST);
     return out[0] != 0;
 }

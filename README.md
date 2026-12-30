@@ -72,7 +72,7 @@ issues (templates "Idea", "Test report").
 | Freshness check (new episodes, changed content) | yes | yes, same protocol |
 | Downloads | to `.tmp`, renamed when complete | the same; plus SHA-1 check of every file against its header, damaged files are downloaded again |
 | Nightly content update | — | optional, at a set hour, on the charger or from 30 % battery (adjustable) |
-| Opus decoder | libopus, CELT only | the same (libopus 1.5.2, CELT only, fixed point), ESP-ADF as fallback |
+| Opus decoder | libopus, CELT only | the same (libopus 1.5.2, CELT only, fixed point), in our own audio pipeline |
 | SD card hangs during playback | own SD task with double buffers | own read-ahead task, 32 KB (about 2.7 s) |
 | Setup | manufacturer's app, hotspot `Toniebox-XXXX` | own setup page, hotspot `TeddyBox-XXXX` (big ear while switching on); WiFi of the original is used as is |
 | Settings | manufacturer's app / cloud | setup page, `teddybox.ini` on the SD card, Home Assistant; max volume (speaker/headphones), LED and slap also from teddyCloud |
@@ -80,6 +80,7 @@ issues (templates "Idea", "Test report").
 | Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
 | Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent); one volume for speaker and headphones, the original keeps one for each (#197) |
+| Sound when put on the charger | two rising tones | the same tones, while the box is on |
 | System sounds | yes | the same sounds, read from the box's assets |
 | Firmware updates | from the manufacturer, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
 | Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant; back to TeddyBox: boot slot switch in the plugin's installer |
@@ -122,10 +123,15 @@ issues (templates "Idea", "Test report").
   (GPIO8, 100k/100k), on the measured (loaded) voltage, read every 2 s and
   smoothed:
   - **low** below `BAT_LOW_LEVEL_D` (3.67 V) for 60 s: warning sound, once
-    per discharge, as soon as no story plays; ok again above
+    per discharge, as soon as no story plays or waits for its download; ok again above
     `BAT_LOW_LEVEL_U` (3.70 V)
   - **critical** below `BAT_CRITICAL` (3.60 V) for 30 s: announcement, then
-    the box switches off
+    the box switches off and **stays locked until it was on the station for
+    about 5 minutes** (also after the power was away): switched on earlier,
+    the LED blinks red 3 times and the box sleeps again, without a sound,
+    WiFi, setup page or nightly update. A battery at least 0.3 V above
+    `BAT_CRITICAL` (another pack, charged elsewhere) ends the lock at once.
+    Not shown in Home Assistant, the box is offline then
   - never while on the charger. The confirmation times keep the short dip
     when a figure starts (amplifier, WiFi, download; ~100 mV for half a
     minute) from counting as low
@@ -271,8 +277,8 @@ plain HTTP, port 80 by default, field "Web port" on the setup page) for
 series and episode of each figure from teddyCloud's `tonies.json` (or
 `tonies.custom.json`): the figure on the box first, then the others on the
 card one every 2 s, each once per start (while a figure downloads and
-plays, memory is too short for the request: the box then asks again 30 s
-later). They are kept in `tb_names.txt`
+plays, or while a TLS connection is open, memory is too short for the
+request: the box then asks again 30 s later). They are kept in `tb_names.txt`
 and also go to Home Assistant as "Figure name". If teddyCloud's web
 interface needs a login, no names are fetched (log line once). Only the
 default content folder of teddyCloud is asked (no per-box overlay). QEMU
@@ -396,8 +402,8 @@ Written by the setup page; all keys are optional.
 | `freshness_interval` | 60 | minutes between freshness checks (15-720), see below |
 | `timezone` | `CET-1CEST,M3.5.0,M10.5.0/3` | POSIX TZ |
 | `claim` | 0 | report placed figures to teddyCloud |
-| `decoder` | `celt` | `celt` or `adf` |
-| `cpu_mhz` | 160 | 160 or 240 (`decoder = adf` always uses 240) |
+| `decoder` | `celt` | `adf` only in a build with ESP-ADF's pipeline, otherwise `celt` is used |
+| `cpu_mhz` | 160 | 160 or 240 |
 | `download_playing` | 0 | KiB/s while a figure plays, 0 = unlimited |
 | `readahead` | 1 | 0 only for diagnosis |
 | `ears_poweroff` | 1 | both ears pressed briefly switch the box off |
@@ -418,6 +424,8 @@ Both are off by default and can be switched on in the setup page
   teddyCloud is back. Without `cloud_host` the manufacturer cloud is the only
   backend. Connections to the manufacturer cloud send SNI and verify the server name, like the
   original firmware.
+  An answer without the time (an error page of a proxy, another server on
+  that port) counts as no answer.
 - The CA for these connections is `boxine_ca`, by default
   `/spiflash/cert/ca.der` in the assets partition. That file is the manufacturer's
   original CA only on a box that was not patched for teddyCloud; the patch
@@ -531,7 +539,10 @@ started / stopped, volume (level and dB as the original), ears, slap
 (`TeddyBox <version>`) after connecting. Only while teddyCloud is the
 backend in use, never to the manufacturer-cloud fallback; events while it is not
 reachable are dropped. The connection is closed after a minute without
-events (it costs RAM). `rtnl = 0` switches it off.
+events, and at once when a download or another request needs its memory
+(see "one TLS connection at a time" below). It opens at the earliest 8 s
+after a figure was placed; the events of that time are kept (up to the
+length of the queue) and sent then. `rtnl = 0` switches it off.
 
 teddyCloud reads the figure UID with a sign-extension bug: a UID whose lower
 half is `0x80000000` or more shows up with `FFFFFFFF` in front in its event
@@ -548,7 +559,7 @@ QEMU test `tests/qemu/mkqrtnl.sh run` (checks teddyCloud's `/api/sse`).
   (`tests/qemu/qemu_dl_test.c`).
 - Full speed also while a figure plays (about 300 KiB/s; the decoder then
   needs about 40 % of one core at 160 MHz). `download_playing = <KiB/s>`
-  limits it. With `decoder = adf` at most 96 KiB/s.
+  limits it.
 - **Hash check** (`main/taf_verify.c`): after each download and once per start
   for every figure played, a background task compares the SHA-1 of the audio
   data with the one in the TAF header (`Verify: Audio hash OK` / `MISMATCH`,
@@ -556,7 +567,8 @@ QEMU test `tests/qemu/mkqrtnl.sh run` (checks teddyCloud's `/api/sse`).
   a check asked for while a figure plays (the latest one) starts when the
   playback ends, and a figure placed during a check pauses it the same way
   (every burst of SD timeouts in #89 began with a check next to the
-  playback); power off stops it. A damaged file is renamed to `<file>.bad`
+  playback); power off stops it. It also waits (at most 15 s) for an open
+  connection to teddyCloud to end. A damaged file is renamed to `<file>.bad`
   and downloaded again next time (`tests/qemu/qemu_verify_test.c`).
 - A failed download (teddyCloud unreachable or without the content) plays
   the original's network error sound. A figure that needs a download first
@@ -630,11 +642,14 @@ The box and the page exchange files in teddyCloud's library
 as for the figure names):
 
 - The box writes `status.json` at start, every 30 s, on changes and before it
-  goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`.
+  goes to sleep, and uploads the end of `tb_crash.txt` as `crash.txt`. When
+  teddyCloud refuses it (login, no space, folder deleted), the box creates its
+  folder again and tries every 30 s.
 - It polls `cmd.json` every 5 s while it is awake (10 s while a figure plays)
   and runs each command once (the last id is kept in NVS). Like the RTNL
-  connection it waits during downloads, TLS handshakes and the check of a
-  new file, the tight spots for the RAM. Its buffers (about 9 KB with the
+  connection it waits during downloads, TLS handshakes, the check of a new
+  file and the first 8 s after a figure was placed, the tight spots for the
+  RAM. Its buffers (about 9 KB with the
   task) only exist while it is on. Commands older than 10 minutes are skipped
   when the box wakes up, settings are always applied.
 - On by default once teddyCloud and its web port are set; `tc_remote = 0`
@@ -697,7 +712,9 @@ the long gestures also work upright. The original firmware's "both ears
 5 s" (WiFi setup / offline mode) does nothing in TeddyBox. The gestures with both
 ears run outside the main loop (in the I/O task with the accelerometer and
 the battery), so restart and the switch to the original firmware also work
-when the main loop hangs.
+when the main loop hangs: the main loop is asked first, to end a download and
+unmount the SD card, and has 3 s to begin with it and 30 s to finish. An ear
+during the nightly update unmounts the card before the restart as well.
 
 ## LED
 
@@ -712,6 +729,7 @@ battery low or an error, red = WiFi problem); brightness: `led_brightness`.
 | blue/green, slow | plays while the rest still downloads | – |
 | orange | battery low: right from the start if the battery is below `BAT_LOW_LEVEL_D` at rest when the box is switched on, otherwise after 60 s below it (see "Power") | orange: battery low |
 | red | battery empty: during the announcement, until the box switches off | red: battery empty |
+| red, 3 blinks, then off | switched on with an empty battery: charge it for 5 minutes first | – |
 | blue/orange | as the two above, battery low | – |
 | orange blinking | the figure cannot be played (no content, download failed, not enough memory) | orange blinking: error |
 | red pulsing slowly (idle) | no WiFi for more than 30 s; figures on the SD card still play (green) | red blinking: WiFi problem |
@@ -763,6 +781,12 @@ read from the flash dump):
   high tones came out as strong spurs below them, nothing above 10 kHz
   reached the speaker. The original firmware uses the same former values.
   See `docs/original-firmware.md`.
+- **Charger sound**: put on the charger while it is on, the box plays the
+  original firmware's two tones (587 Hz for 95 ms, then 880 Hz for 1.5 s,
+  fading out) from the DAC's beep generator, at the current volume, also over
+  a running story. The charger must be there for 1 s, so a box wobbling on
+  the station does not repeat it. An ear beep ends it. No sound when it is
+  taken off, when it is switched on while on the charger, or while it is off.
 - **Speaker EQ** in the DAC's own biquads (no CPU load), headphones stay
   flat. `speaker_eq` in the INI, on the setup page and in Home Assistant:
   - `full` (default, "Optimized"): 4th order Butterworth high-pass at 150 Hz,
@@ -784,33 +808,70 @@ read from the flash dump):
 
 ### Opus decoder and CPU clock
 
-`decoder = celt` (default): libopus 1.5.2, fixed point, only the CELT part,
-like the original firmware's decoder (`components/opus_celt`, symbols
-prefixed with `tb_` because ESP-ADF links its own libopus), with an own Ogg
-demuxer (`main/ogg_demux.c`). The figures' audio files are CELT only (also teddyCloud's
-encodes); a SILK/hybrid packet is skipped with a log hint to use
-`decoder = adf` (ESP-ADF's esp_audio_codec, full Opus, kept as fallback).
+libopus 1.5.2, fixed point, only the CELT part, like the original firmware's
+decoder (`components/opus_celt`, symbols prefixed with `tb_` because ESP-ADF
+links its own libopus), with an own Ogg demuxer (`main/ogg_demux.c`). The
+figures' audio files are CELT only (also teddyCloud's encodes); a SILK/hybrid
+packet (low bitrate speech) is skipped with a log line. ESP-ADF's decoder for
+them (`decoder = adf`) is only in a build with ESP-ADF's pipeline, see below.
 
-- The decoder task runs on core 1. ESP-ADF's default, core 0, shares the
+- The decoder runs on core 1. ESP-ADF's default, core 0, shares the
   core with WiFi, lwIP, esp_timer and the I2S output, and the decoder at the
   highest priority delayed the output there: small clicks, mostly at 160 MHz.
 - `cpu_mhz = 160` (default) or `240`: fixed clock via power management (no
   light sleep). CELT at 160 MHz: about 32 % of one core, about 40 % while
-  downloading. `decoder = adf` always runs at 240 MHz.
+  downloading.
 - RAM while decoding music: about 60 KB instead of 126 KB with ESP-ADF. On
   the box (v0.7.0) while playing and downloading at the same time: about
   50-60 KB free, largest block 17-28 KB (before v0.7.0: 8-15 KB free,
   largest block 7.5-11 KB).
-- The decoder task (18 KB stack, 11 KB used) is created for every
-  playback and needs one free block of that size. While nothing plays, a
-  block of that size is kept and given back right before the start, so a
-  heap cut up by downloads and TLS handshakes cannot stop it. If the start
-  fails anyway, the box tries up to 3 more times, a second apart, and then
-  gives up cleanly (LED
-  "failed", `Pipeline did not start`) instead of looking as if it played.
+- A packet of 60 ms is decoded and passed on in its three frames of 20 ms
+  (`main/celt_stream.c`, both pipelines): the PCM buffer takes 3.8 instead of
+  11.5 KB. Checked on the PC against libopus, bit exact; first test
+  on a box passed (25 Dec 2026, own pipeline).
+- The task that decodes (18 KB stack, 11 KB used) is created once at power on
+  and stays: a heap cut up by downloads and TLS handshakes cannot stop a
+  start. With ESP-ADF's pipeline it is created for every playback.
+  If the start fails anyway, the box tries again and then gives up cleanly
+  (LED "failed", `Pipeline did not start`) instead of looking as if it
+  played.
 - Output is bit exact with the libopus reference (32 bit multiply path, as
   on every 32 bit CPU): `tests/qemu/qemu_codec_test.c` and
   `celt_host_reference.c`.
+
+### Audio pipeline
+
+One task of our own reads the figure, decodes it and writes to the I2S DMA
+(#115). Up to v0.7.8-beta.1 ESP-ADF's audio pipeline did this with two tasks
+and a ring buffer.
+
+- `main/pb_pipe.h` is what `playback.c` uses, `pb_pipe_own.c` implements it.
+  The sequence (start, end, stop, errors) is in `audio_pipe.c` without
+  ESP-IDF, tested by `tests/host/test_audio_pipe.c`.
+- About 14 KB less RAM while playing (calculated: no I2S task and copy buffer
+  7 KB, PCM in frames of 20 ms 7.5 KB, no `esp_periph` task 4 KB, DMA 4 KB
+  larger), firmware 129 KB smaller. PCM buffer 107 ms, as much as with
+  ESP-ADF.
+- The SD card is mounted once at the start by a short-lived task. A card that
+  is not ready then gets one more try, not one every second.
+- On a box (25 Dec 2026, debug builds, 12 and 9 min): chapters, seeking,
+  figure changes, playing while downloading, 12 headphone changes and 5
+  starts with the figure on the box, no crash and no allocation failure, heap
+  minimum 21-27 KB. Still seen: a gap of 15-25 ms while the SD card writes a
+  download slowly (up to 80 ms with ESP-ADF).
+- In QEMU (`tests/qemu/mkqplay.sh`, `mkqpipe.sh`): PCM bit exact, figure
+  played to its end and started again, played while it downloads, live stream
+  that stalls, ends and is requested again.
+- On a box with v0.7.8-beta.2 (25 Dec 2026, debug build, 66 min, 240 MHz): a
+  figure to its end, 36 min in one go, resume after power off, no crash and
+  no gap, heap minimum 15-23 KB. At 160 MHz: live stream (3 min) and figure
+  changes without a gap. Not on a box yet: release build.
+- The DAC and the board files still use ESP-ADF.
+- ESP-ADF's pipeline is still there to compare: `idf.py -D
+  SDKCONFIG=build-adf/sdkconfig -D
+  SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.adf-pipeline" -B build-adf
+  build` (`pb_pipe_adf.c`, with `decoder = adf` at 240 MHz and at most 96
+  KiB/s for downloads while playing).
 
 ### Resume position
 
@@ -830,7 +891,9 @@ often right after a long download.
 
 - **Read-ahead** (`main/readahead.c`, like the original's separate SD task):
   an own task reads the next 8 blocks (32 KiB, about 2.7 s of audio, kept
-  in a pool between figures) of a figure, so a hanging card does not interrupt the sound. At the end of a
+  in a pool between figures) of a figure, so a hanging card does not interrupt
+  the sound. During a TLS handshake (about 1 s) it gives 4 of them back, the
+  handshake needs the memory. At the end of a
   figure the log shows `Read-ahead: <n> blocks from the buffer, <m> read
   directly`. QEMU test `tests/qemu/qemu_ra_test.c` (simulated hangs, seek, a
   file that grows while it is read, ending while the task hangs).
@@ -840,12 +903,26 @@ often right after a long download.
 - Downloads are written in 4 KiB blocks aligned to the file offset. A failed
   write reopens the file and retries up to 4 times. `received` only counts
   data that reached the card, so a resume continues at the right place.
+  If the card gives up during a write, it may have kept only what was synced
+  last: the next attempt looks at the file and continues at its end.
 - The 3 s are per attempt: as long as the download runs, the playback asks
   again and goes on once the data is there.
+- **While a figure waits for its download** (the saved position can be far
+  into the file) the box does not count as idle: it does not switch off, and
+  the low battery warning waits. Slaps change the chapter while waiting, a
+  chapter that is already there starts at once. A figure taken off ends the
+  wait at once; its download goes on for 3 s, so if the reader only lost the
+  tag for a moment, nothing is aborted.
+- An unfinished `.tmp` whose length no longer fits what teddyCloud offers
+  (new content on the figure) is downloaded from the start instead of being
+  continued. New content of exactly the same length is only noticed by the
+  hash check.
 - A download that loses its connection midway is resumed automatically
   with `Range` while the figure stays on the box and keeps playing what is
   there: up to 6 attempts after 2, 4, 8, 15, 30 and 30 s, counted again
-  after every attempt that brought data. the manufacturer's CDN sometimes drops
+  after every attempt that brought data. Without WiFi (router restart) no
+  attempt is counted: the download waits up to 10 minutes for the WiFi and
+  then goes on. The manufacturer's CDN sometimes drops
   connections that teddyCloud passes through slowly (teddycloud#585). If a
   server ignores the `Range`, the part already on the card is skipped
   instead of overwritten. Log: `[CDL] Connection lost at <x> of <y> bytes,
@@ -1318,6 +1395,16 @@ Notes on the IDF 5 port:
   buffers (about 25 KB, from the first figure on). Ears, accelerometer and
   battery share one task (`[TB] io`, 50 ms tick, 3.5 KB stack) instead of
   three (8.5 KB).
+- One TLS connection at a time (`main/tls_slot.c`), from the handshake to the
+  close: cloud requests, downloads, RTNL, the connection check of the setup
+  page and the online update take turns. The connection check (after 10 s)
+  and the online update (after 30 s) go ahead anyway. RTNL gives way within
+  100 ms. A connection on which nothing can be sent for 5 s is given up
+  (`main/tls_write.c`). In the first 8 s after a figure was placed or its
+  playback began, only downloads and the time request may connect. The
+  figure names (plain HTTP) take their turn in the same way, and the
+  discovery messages for Home Assistant wait up to 15 s for the start to
+  settle.
 - Task stacks are sized from the box's own measurements (`MEM: stack
   unused` in the log, every 30 s while playing), each with at least 1 KB
   left: decoder 18 KB, NFC 4.5 KB, mqtt_ha 5 KB, RTNL 4 KB, read-ahead
@@ -1328,6 +1415,7 @@ Notes on the IDF 5 port:
 ```sh
 make -C tests/host             # host unit tests, no ESP-IDF needed
 make -C tests/host test-asan   # the same with AddressSanitizer and UBSan
+make -C tests/host test-tsan   # audio pipeline: random starts, stops, errors (ThreadSanitizer)
 make -C tests/host/fuzz run    # libFuzzer, 60 s per parser (needs clang)
 ```
 
@@ -1336,11 +1424,79 @@ compiler): `env -i HOME=$HOME PATH=/usr/local/bin:/usr/bin:/bin make -C tests/ho
 
 The fuzzers (`tests/host/fuzz/`) cover the parsers that read data from
 outside: mDNS, HTTP responses, Home Assistant commands, the freshness check,
-Ogg pages, the figure names file and `teddybox.ini`. Each runs
+Ogg pages, the figure names file and `teddybox.ini`, as well as the decoder
+(`celt`) and the reading of a figure's file while it plays, with chapters,
+a running download and SD card errors (`taf_read`). With ESP-IDF at hand
+also the whole API of the setup page (`portal`) and what teddyCloud's web
+interface answers (`tc_json`). Each runs
 `FUZZ_SECONDS` (default 60) from a small seed corpus (`corpus/<name>`, made
 up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 `crash-<hash>` there (reproduce with `./fuzz_<name> crash-<hash>`) and fails
 the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
+
+`tests/host/box_sim` runs the playback and the whole cloud code together,
+50 times faster than on the box: figures are placed, swapped and taken off
+while the WiFi drops, teddyCloud answers strangely, the SD card fails and
+the memory runs out. After every such storm a figure has to play completely
+with the right data, without a lost block of memory or a file renamed while
+it is open. `./sim <seed> <rounds> [w|s|m|n]` runs more of it, a failure
+prints the last log lines and can be repeated with its seed (nearly: the
+threads are real).
+
+`./ops <seed> <starts> [w|s|m|q|h|-]` in the same folder adds the hands: the
+main loop, the figure reader, the accelerometer and the DAC driver run too.
+Ears, slaps, tilts, headphones, one or two figures, the sleep timer and Home
+Assistant act in random order and at the same time, also while the box
+switches off, which it does in all twelve ways it knows. With ESP-IDF at hand
+its MQTT client is connected to a server that disappears, hangs, sends
+rubbish or has stored commands (`q`), and the remote control, the figure names
+and the RTNL events run against a copy of teddyCloud's web interface that is
+gone, wants a login, cuts its answers or loses them (`h`, `web.c`): no command
+may be carried out twice, no RTNL frame may be wrong. In between the box must obey at once,
+play the right figure, be silent without one, show the right state in Home
+Assistant, switch off in time with the card unmounted and nothing else, and
+go on where it stopped. `make -C tests/host test-oom` lets every single place
+that asks for memory get none, once or for 20 s: afterwards everything has to
+work by itself. `make -C tests/host/box_sim mosquitto MOSQUITTO=<path>` runs
+all Home Assistant commands, once, twice and stored (`retain`), against a real
+mosquitto that is restarted in between.
+
+Both `./sim -cases` and `./ops -cases` play single stories step by step, one
+for each bug fixed there: a long wait for a download, a tag lost for a second,
+changed content, an ear gesture during a download, a warning at the wrong
+moment, or a card unmounted while the crash log is being sent.
+
+`tests/host/lock_sim` puts an empty box on the station, takes it off, tries to
+start it and takes its battery out in random order: it must not start after
+less than about 5 minutes of charging, and always after that.
+
+`tests/host/setup_sim` does the same as `ops` for the setup mode (needs ESP-IDF's
+cJSON): a browser asks for everything in any order, next to an online update,
+and leaves by saving, both ears, an empty battery or by going away. Only one
+update may write, none may be cut off by a restart, and what the page reports
+as saved or installed has to be there afterwards.
+
+`make test-days` (`SEED=`, `DAYS=`; not part of `make test`, a day takes 10 to
+60 seconds) lets that box live for weeks: used by day, asleep or awake on the
+charger, the nightly update, new episodes at teddyCloud, hours without WiFi.
+It checks that new versions are noticed in time, that the update runs once a
+night at its hour (also when the clocks change) and that nothing gets lost.
+`./days <seed> <days> <uptime>` starts after that many days of uptime, for the
+counters that turn over after 25 to 248 days.
+
+`tests/host/power_sim` takes the power away after any sector written, on
+ESP-IDF's own FatFs (needs `IDF_PATH` or `./setup_libs.sh`, else skipped):
+at every point of saving the settings and the figure names, and at random
+points of downloads and playback (`./box <seed> <cuts>`). Afterwards the
+card must be sound, and the old or the new state there completely.
+
+`tests/host/ota_sim` does the same to firmware updates, with ESP-IDF's own
+update code and the bootloader's choice of the slot: the power goes away at
+every single flash access of an update and of the start after it
+(`./sim -all`), and in random stories with good, damaged and crashing
+versions and the way to the original firmware and back (`./sim <seed>
+<starts>`). The box always has to start a complete version that worked or was
+just installed, and the original firmware must not change by a byte.
 
 QEMU tests (decoder, downloads, read-ahead, hash check, setup and figures
 pages, nightly update, a playback start after a failed pipeline start, ...):

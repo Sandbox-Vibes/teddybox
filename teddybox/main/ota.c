@@ -1,3 +1,4 @@
+#include <stdatomic.h>
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
@@ -15,6 +16,10 @@
 static const char *TAG = "OTA";
 
 #define PROJECT_NAME "teddybox"
+
+/* the browser and the online update would write into the same slot; after a
+   finished update it stays set until the restart */
+static atomic_flag busy = ATOMIC_FLAG_INIT;
 
 const char *ota_check_header(const uint8_t *data, size_t len, size_t total_len, esp_app_desc_t *desc)
 {
@@ -53,10 +58,8 @@ const char *ota_check_header(const uint8_t *data, size_t len, size_t total_len, 
     return NULL;
 }
 
-const char *ota_session_begin(ota_session_t *s, size_t image_len, bool allow_pd, bool *needs_pd)
+static const char *session_begin(ota_session_t *s, size_t image_len, bool allow_pd, bool *needs_pd)
 {
-    memset(s, 0, sizeof(*s));
-    *needs_pd = false;
 
     s->target = bootsel_get_update_target(false);
     if (!s->target)
@@ -88,6 +91,22 @@ const char *ota_session_begin(ota_session_t *s, size_t image_len, bool allow_pd,
     return NULL;
 }
 
+const char *ota_session_begin(ota_session_t *s, size_t image_len, bool allow_pd, bool *needs_pd)
+{
+    memset(s, 0, sizeof(*s));
+    *needs_pd = false;
+    if (atomic_flag_test_and_set(&busy))
+    {
+        return L("An update is already running", "Ein Update läuft schon");
+    }
+    const char *err = session_begin(s, image_len, allow_pd, needs_pd);
+    if (err)
+    {
+        atomic_flag_clear(&busy);
+    }
+    return err;
+}
+
 const char *ota_session_write(ota_session_t *s, const uint8_t *data, size_t len)
 {
     esp_err_t err = esp_ota_write(s->handle, data, len);
@@ -100,7 +119,7 @@ const char *ota_session_write(ota_session_t *s, const uint8_t *data, size_t len)
     return NULL;
 }
 
-const char *ota_session_finish(ota_session_t *s)
+static const char *session_finish(ota_session_t *s)
 {
     s->started = false;
     esp_err_t err = esp_ota_end(s->handle);
@@ -119,12 +138,23 @@ const char *ota_session_finish(ota_session_t *s)
     return NULL;
 }
 
+const char *ota_session_finish(ota_session_t *s)
+{
+    const char *err = session_finish(s);
+    if (err)
+    {
+        atomic_flag_clear(&busy);
+    }
+    return err;
+}
+
 void ota_session_abort(ota_session_t *s)
 {
     if (s->started)
     {
         esp_ota_abort(s->handle);
         s->started = false;
+        atomic_flag_clear(&busy);
     }
 }
 

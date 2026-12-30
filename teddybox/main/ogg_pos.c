@@ -16,7 +16,8 @@ uint64_t pb_ogg_granule(const uint8_t *buf, int len)
     {
         g = (g << 8) | buf[6 + i];
     }
-    return g; /* -1 (no packet ends on this page) is PB_NO_GRANULE as well */
+    /* -1: no packet ends on this page; more than 1000 h: a damaged page */
+    return g > 1000ULL * 3600 * PB_OPUS_RATE ? PB_NO_GRANULE : g;
 }
 
 /* duration: granule of the last complete Ogg page in the file */

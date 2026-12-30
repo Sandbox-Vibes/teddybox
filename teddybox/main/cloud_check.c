@@ -25,6 +25,7 @@
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_tls.h"
+#include "tls_slot.h"
 #include "lwip/netdb.h"
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/pk.h"
@@ -381,6 +382,9 @@ static void check_task(void *arg)
                                      .timeout_ms = 10000,
                                      /* as the box connects to teddyCloud */
                                      .skip_common_name = true};
+                /* one TLS connection at a time (tls_slot.h); RTNL steps
+                   aside, a download may take longer: then check anyway */
+                bool slot = tls_slot_take("connection check", 10000);
                 esp_tls_t *tls = esp_tls_init();
                 int r = tls ? esp_tls_conn_new_sync(check_host, strlen(check_host), check_port, &cfg, tls) : -1;
                 if (r == 1)
@@ -393,6 +397,7 @@ static void check_task(void *arg)
                     tls_error(tls);
                 }
                 esp_tls_conn_destroy(tls);
+                tls_slot_give(slot);
             }
         }
     }

@@ -2,15 +2,43 @@
  * values the original firmware writes (read from the flash dump) */
 #include <string.h>
 #include <assert.h>
+#include <pthread.h>
+#include <time.h>
+#include <math.h>
 #include "i2c_bus.h"
 #include "dac3100.h"
 
 static uint8_t regs[256][128], page;
 static int headset;
 static int writes_to_coef_pages, coef_writes_while_dac_on;
+
+/* another task asks for the overflow flags right before the n-th access to
+   the DAC; it gets 1 ms, with the lock it is done only after the sequence */
+static int access_no, disturb_at;
+static bool disturb_running;
+static volatile bool disturb_done;
+static pthread_t disturber;
+static void *disturb_task(void *arg)
+{
+    dac3100_overflow_flags();
+    disturb_done = true;
+    return NULL;
+}
+static void access_hook(void)
+{
+    if (disturb_running || !disturb_at || ++access_no != disturb_at) return;
+    disturb_running = true;
+    disturb_done = false;
+    pthread_create(&disturber, NULL, disturb_task, NULL);
+    for (int i = 0; i < 20 && !disturb_done; i++) nanosleep(&(struct timespec){.tv_nsec = 50000}, NULL);
+}
+/* the n-th transfer is disturbed (once) */
+static int transfer_no, disturbed_transfer;
 i2c_bus_handle_t i2c_bus_create(int port, i2c_config_t *c) { return (void *)1; }
 esp_err_t i2c_bus_write_bytes(i2c_bus_handle_t h, int addr, uint8_t *reg, int rl, uint8_t *d, int dl)
 {
+    access_hook();
+    if (++transfer_no == disturbed_transfer) return ESP_FAIL;
     assert(addr == 0x18 || addr == (0x18 << 1) || addr == 0x30);
     if (*reg == 0) page = *d; else regs[page][*reg & 0x7f] = *d;
     if (page >= 8 && page <= 9 && *reg) { writes_to_coef_pages++; if (regs[0][63] & 0xC0) coef_writes_while_dac_on++; }
@@ -18,6 +46,8 @@ esp_err_t i2c_bus_write_bytes(i2c_bus_handle_t h, int addr, uint8_t *reg, int rl
 }
 esp_err_t i2c_bus_read_bytes(i2c_bus_handle_t h, int addr, uint8_t *reg, int rl, uint8_t *d, int dl)
 {
+    access_hook();
+    if (++transfer_no == disturbed_transfer) return ESP_FAIL;
     *d = (page == 0 && *reg == 67) ? (headset ? 0x20 : 0) : regs[page][*reg & 0x7f];
     return ESP_OK;
 }
@@ -123,6 +153,76 @@ int main(void)
     CHECK(dac3100_volume_half_db(0) == -127 && dac3100_volume_half_db(7) == orig7, "silent: step 0 off, step 1 as the original (%d)",
           dac3100_volume_half_db(7));
     dac3100_set_volume_min(DAC3100_VOL_MIN_DEFAULT);
+
+    /* output switched while another task uses the DAC, at every point: the
+       same registers as without it */
+    static uint8_t want[2][256][128];
+    int wrong = 0, points = 0;
+    dac3100_set_volume(50);
+    for (int hp = 0; hp < 2; hp++)
+    {
+        dac3100_set_output(hp ? DAC3100_OUT_SPEAKER : DAC3100_OUT_HEADPHONE);
+        dac3100_set_output(hp ? DAC3100_OUT_HEADPHONE : DAC3100_OUT_SPEAKER);
+        memcpy(want[hp], regs, sizeof(regs));
+    }
+    for (int hp = 0; hp < 2; hp++)
+    {
+        for (int at = 1;; at++)
+        {
+            disturb_at = 0;
+            dac3100_set_output(hp ? DAC3100_OUT_SPEAKER : DAC3100_OUT_HEADPHONE);
+            memcpy(regs, want[!hp], sizeof(regs));
+            access_no = 0;
+            disturb_at = at;
+            dac3100_set_output(hp ? DAC3100_OUT_HEADPHONE : DAC3100_OUT_SPEAKER);
+            bool hit = disturb_running;
+            if (!hit) break;
+            pthread_join(disturber, NULL);
+            disturb_running = false;
+            points++;
+            wrong += memcmp(regs, want[hp], sizeof(regs)) != 0;
+        }
+    }
+    CHECK(points > 300 && wrong == 0, "output switched with another task in between: %d of %d points wrong", wrong, points);
+    /* every single transfer disturbed once while the output is switched: the
+       registers have to be the same as without */
+    static uint8_t whole[256][128];
+    int transfers = 0;
+    for (int n = 0; n == 0 || n <= transfers; n++)
+    {
+        headset = 0;
+        dac3100_set_output(DAC3100_OUT_SPEAKER);
+        transfer_no = 0, disturbed_transfer = n;
+        dac3100_set_output(DAC3100_OUT_HEADPHONE);
+        dac3100_set_output(DAC3100_OUT_SPEAKER);
+        disturbed_transfer = 0;
+        if (n == 0) { memcpy(whole, regs, sizeof(whole)); transfers = transfer_no; }
+        CHECK(!memcmp(whole, regs, sizeof(whole)), "transfer %d of %d disturbed", n, transfers);
+    }
+    CHECK(transfers > 50, "%d transfers", transfers);
+    /* tones of the charger sound (#112): sin/cos, length, fade as the original */
+    dac3100_set_volume(50);
+    uint32_t t1 = dac3100_tone(587, 95);
+    int len = regs[0][73] << 16 | regs[0][74] << 8 | regs[0][75], lvl = regs[0][71] & 0x3F;
+    CHECK(len == 95 * 48 && lvl > 0 && lvl < 0x3F, "tone length %d, level %d", len, lvl);
+    double f = atan2((int16_t)(regs[0][76] << 8 | regs[0][77]), (int16_t)(regs[0][78] << 8 | regs[0][79])) * 48000 / 2 / M_PI;
+    CHECK(fabs(f - 587) < 0.5, "tone 1: %.2f Hz", f);
+    uint32_t t2 = dac3100_tone(880, 1470);
+    f = atan2((int16_t)(regs[0][76] << 8 | regs[0][77]), (int16_t)(regs[0][78] << 8 | regs[0][79])) * 48000 / 2 / M_PI;
+    CHECK(fabs(f - 880) < 0.5, "tone 2: %.2f Hz", f);
+    CHECK((regs[0][73] << 16 | regs[0][74] << 8 | regs[0][75]) == 1470 * 48, "tone 2 length");
+    CHECK(!dac3100_tone_fade(t1, 10, 1470), "tone 1 is over");
+    CHECK(dac3100_tone_fade(t2, 0, 1470) && regs[0][71] == (0x80 | lvl), "fade starts at the beep level");
+    int prev = lvl;
+    for (int ms = 20; ms < 1470; ms += 20)
+    {
+        CHECK(dac3100_tone_fade(t2, ms, 1470) && (regs[0][71] & 0x3F) >= prev && (regs[0][71] & 0x3F) - prev <= 1, "fade at %d ms", ms);
+        prev = regs[0][71] & 0x3F;
+    }
+    CHECK(prev >= 0x3E, "fade ends at the lowest level, got %d", prev);
+    dac3100_beep(0, 0x140);
+    int beep = regs[0][71];
+    CHECK(!dac3100_tone_fade(t2, 500, 1470) && regs[0][71] == beep, "an ear beep ends the fade");
     printf("dac3100: %s\n", fails ? "FAILED" : "all tests ok");
     return fails != 0;
 }

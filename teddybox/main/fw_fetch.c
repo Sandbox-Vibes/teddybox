@@ -9,6 +9,7 @@
 #include "mbedtls/sha256.h"
 #include "cJSON.h"
 #include "fw_fetch.h"
+#include "tls_slot.h"
 #include "ota.h"
 #include "i18n.h"
 
@@ -30,6 +31,11 @@ static char tag[24];
 static bool allow_pd;
 static void (*touch_cb)(void);
 static void (*finished_cb)(void);
+
+bool fw_fetch_running(void)
+{
+    return state == FF_RUNNING;
+}
 
 static bool tag_ok(const char *t)
 {
@@ -174,6 +180,10 @@ static void fetch_task(void *arg)
     mbedtls_sha256_init(&sha);
     mbedtls_sha256_starts(&sha, 0);
 
+    /* one TLS connection at a time (tls_slot.h): RTNL steps aside; a
+       running cloud request is waited for at most 30 s, then the update
+       goes on anyway (it was asked for on the setup page) */
+    bool slot = tls_slot_take("firmware download", 30000);
     if (!fetch_sum(base, want))
     {
         err = L("GitHub not reachable or the release has no SHA256SUMS", "GitHub nicht erreichbar oder die Version hat keine SHA256SUMS");
@@ -261,6 +271,7 @@ out:
         esp_http_client_close(c);
         esp_http_client_cleanup(c);
     }
+    tls_slot_give(slot);
     if (err)
     {
         ESP_LOGE(TAG, "Online update failed: %s", err);

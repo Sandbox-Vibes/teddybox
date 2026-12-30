@@ -17,3 +17,5 @@
 /* POST /api/firmware/fetch?tag=v1.2.3[&pd=1], GET /api/firmware/fetch/status;
    finished(): called after a successful install (the portal restarts) */
 esp_err_t fw_fetch_register(httpd_handle_t server, void (*touch)(void), void (*finished)(void));
+/* an online update is being downloaded and written */
+bool fw_fetch_running(void);

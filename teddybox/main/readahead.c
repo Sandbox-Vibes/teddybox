@@ -22,6 +22,8 @@ static const char *TAG = "ReadAhead";
 #endif
 /* a block that was not there (yet): try again after */
 #define RA_RETRY_US 500000
+/* buffers kept during a TLS handshake (readahead_squeeze), 16 KB or 1.3 s */
+#define RA_SQUEEZE_BLOCKS 4
 
 struct readahead
 {
@@ -31,7 +33,9 @@ struct readahead
     int bs;
     uint32_t limit;
     int32_t *slot_block; /* -1: empty (or being filled) */
-    uint8_t **slot_buf;
+    uint8_t **slot_buf;  /* NULL: given back for a TLS handshake */
+    int have;            /* slots with a buffer */
+    int filling;         /* slot the task reads into right now, -1: none */
     uint32_t next; /* first block after the one the reader is at (UINT32_MAX: no block asked for yet) */
     bool quit;
     uint32_t missing_block;
@@ -57,6 +61,40 @@ static bool pool_off;
 static portMUX_TYPE pool_mux = portMUX_INITIALIZER_UNLOCKED;
 /* read-ahead tasks still running (one may be in an SD read after destroy) */
 static int ra_live;
+
+/* > 0: a TLS handshake runs, at most RA_SQUEEZE_BLOCKS buffers */
+static int squeezed;
+
+static bool is_squeezed(void)
+{
+    return __atomic_load_n(&squeezed, __ATOMIC_SEQ_CST) > 0;
+}
+
+/* the read-ahead in use, for readahead_squeeze(); cur_lock keeps it from
+   being destroyed meanwhile. Order: cur_lock, then ra->lock */
+static readahead_t *cur;
+static SemaphoreHandle_t cur_lock;
+static StaticSemaphore_t cur_lock_buf;
+static int cur_state; /* 0 none, 1 being created, 2 ready */
+
+/* created once, by whichever task comes first (as in mempeak.c) */
+static void cur_take(void)
+{
+    if (__atomic_load_n(&cur_state, __ATOMIC_ACQUIRE) != 2)
+    {
+        int expected = 0;
+        if (__atomic_compare_exchange_n(&cur_state, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        {
+            cur_lock = xSemaphoreCreateMutexStatic(&cur_lock_buf);
+            __atomic_store_n(&cur_state, 2, __ATOMIC_RELEASE);
+        }
+        while (__atomic_load_n(&cur_state, __ATOMIC_ACQUIRE) != 2)
+        {
+            vTaskDelay(1);
+        }
+    }
+    xSemaphoreTake(cur_lock, portMAX_DELAY);
+}
 
 bool readahead_busy(void)
 {
@@ -127,6 +165,23 @@ static void block_put(uint8_t *p)
     free(p);
 }
 
+/* back to the heap, not kept in the pool */
+static void block_drop(uint8_t *p)
+{
+    taskENTER_CRITICAL(&pool_mux);
+    for (int i = 0; i < RA_POOL_MAX; i++)
+    {
+        if (pool[i] == p)
+        {
+            pool[i] = NULL;
+            pool_used[i] = false;
+            break;
+        }
+    }
+    taskEXIT_CRITICAL(&pool_mux);
+    free(p);
+}
+
 static void ra_free(readahead_t *ra)
 {
     if (ra->slot_buf)
@@ -161,6 +216,58 @@ static bool ra_has(readahead_t *ra, uint32_t block)
     return false;
 }
 
+/* with ra->lock: gives buffers back until RA_SQUEEZE_BLOCKS are left, empty
+   ones and those of blocks already read first, then the furthest ahead. The
+   one the task reads into stays */
+static void ra_shrink(readahead_t *ra)
+{
+    while (ra->have > RA_SQUEEZE_BLOCKS)
+    {
+        int victim = -1;
+        uint32_t far = 0;
+        for (int i = 0; i < ra->n; i++)
+        {
+            if (!ra->slot_buf[i] || i == ra->filling)
+            {
+                continue;
+            }
+            int32_t b = ra->slot_block[i];
+            /* blocks before "next" wrap around: the furthest of all */
+            uint32_t d = b < 0 ? UINT32_MAX : (uint32_t)b - ra->next;
+            if (victim < 0 || d > far)
+            {
+                victim = i;
+                far = d;
+            }
+        }
+        if (victim < 0)
+        {
+            return;
+        }
+        block_drop(ra->slot_buf[victim]);
+        ra->slot_buf[victim] = NULL;
+        ra->slot_block[victim] = -1;
+        ra->have--;
+    }
+}
+
+/* with ra->lock: one buffer more, once the handshake is over */
+static void ra_grow(readahead_t *ra)
+{
+    for (int i = 0; i < ra->n; i++)
+    {
+        if (!ra->slot_buf[i])
+        {
+            ra->slot_buf[i] = block_get(ra->bs);
+            if (ra->slot_buf[i])
+            {
+                ra->have++;
+            }
+            return;
+        }
+    }
+}
+
 static void ra_task(void *arg)
 {
     readahead_t *ra = arg;
@@ -177,8 +284,12 @@ static void ra_task(void *arg)
             xSemaphoreGive(ra->lock);
             break;
         }
+        if (ra->have < ra->n && !is_squeezed())
+        {
+            ra_grow(ra);
+        }
         uint32_t next = ra->next;
-        for (uint32_t b = next; next != UINT32_MAX && b < next + ra->n && b < ra->limit; b++)
+        for (uint32_t b = next; next != UINT32_MAX && b < next + ra->have && b < ra->limit; b++)
         {
             if (!ra_has(ra, b))
             {
@@ -194,13 +305,13 @@ static void ra_task(void *arg)
         }
         if (slot == 0)
         {
-            /* an empty slot or one outside the window [next, next + n):
+            /* an empty slot or one outside the window [next, next + have):
                there is one, since a block of the window is missing */
             slot = -1;
             for (int i = 0; i < ra->n && slot < 0; i++)
             {
                 int32_t b = ra->slot_block[i];
-                if (b < 0 || (uint32_t)b < next || (uint32_t)b >= next + ra->n)
+                if (ra->slot_buf[i] && (b < 0 || (uint32_t)b < next || (uint32_t)b >= next + ra->have))
                 {
                     slot = i;
                 }
@@ -208,6 +319,7 @@ static void ra_task(void *arg)
             if (slot >= 0)
             {
                 ra->slot_block[slot] = -1;
+                ra->filling = slot;
             }
         }
         xSemaphoreGive(ra->lock);
@@ -222,6 +334,7 @@ static void ra_task(void *arg)
         int got = ra->fn(ra->ctx, want, ra->slot_buf[slot]);
 
         xSemaphoreTake(ra->lock, portMAX_DELAY);
+        ra->filling = -1;
         if (got == ra->bs)
         {
             ra->slot_block[slot] = want;
@@ -260,6 +373,7 @@ readahead_t *readahead_create(int blocks, int block_size, uint32_t limit, readah
     ra->ctx_free = ctx_free;
     ra->missing_block = UINT32_MAX;
     ra->next = UINT32_MAX;
+    ra->filling = -1;
     ra->lock = xSemaphoreCreateMutex();
     ra->slot_block = malloc(blocks * sizeof(*ra->slot_block));
     ra->slot_buf = calloc(blocks, sizeof(*ra->slot_buf));
@@ -267,8 +381,13 @@ readahead_t *readahead_create(int blocks, int block_size, uint32_t limit, readah
     for (int i = 0; ok && i < blocks; i++)
     {
         ra->slot_block[i] = -1;
+        if (i >= RA_SQUEEZE_BLOCKS && is_squeezed())
+        {
+            continue; /* the task gets them after the handshake */
+        }
         /* single blocks instead of one large buffer: fits into a fragmented heap */
         ra->slot_buf[i] = block_get(block_size);
+        ra->have += ra->slot_buf[i] != NULL;
         ok = ra->slot_buf[i] != NULL;
     }
     if (ok)
@@ -287,7 +406,56 @@ readahead_t *readahead_create(int blocks, int block_size, uint32_t limit, readah
         ra_free(ra);
         return NULL;
     }
+    cur_take();
+    cur = ra;
+    if (is_squeezed())
+    {
+        /* began while the buffers were allocated */
+        xSemaphoreTake(ra->lock, portMAX_DELAY);
+        ra_shrink(ra);
+        xSemaphoreGive(ra->lock);
+    }
+    xSemaphoreGive(cur_lock);
     return ra;
+}
+
+void readahead_squeeze(bool on)
+{
+    if (!on)
+    {
+        /* the task takes the buffers back with its next blocks */
+        __atomic_sub_fetch(&squeezed, 1, __ATOMIC_SEQ_CST);
+        return;
+    }
+    __atomic_add_fetch(&squeezed, 1, __ATOMIC_SEQ_CST);
+    cur_take();
+    if (cur)
+    {
+        xSemaphoreTake(cur->lock, portMAX_DELAY);
+        ra_shrink(cur);
+        xSemaphoreGive(cur->lock);
+    }
+    else
+    {
+        /* nothing plays: from the blocks kept for the next figure */
+        uint8_t *f[RA_POOL_MAX];
+        int nf = 0, kept = 0;
+        taskENTER_CRITICAL(&pool_mux);
+        for (int i = 0; i < RA_POOL_MAX; i++)
+        {
+            if (pool[i] && !pool_used[i] && ++kept > RA_SQUEEZE_BLOCKS)
+            {
+                f[nf++] = pool[i];
+                pool[i] = NULL;
+            }
+        }
+        taskEXIT_CRITICAL(&pool_mux);
+        for (int i = 0; i < nf; i++)
+        {
+            free(f[i]);
+        }
+    }
+    xSemaphoreGive(cur_lock);
 }
 
 bool readahead_get(readahead_t *ra, uint32_t block, uint8_t *buf)
@@ -357,6 +525,12 @@ void readahead_destroy(readahead_t *ra)
     {
         return;
     }
+    cur_take();
+    if (cur == ra)
+    {
+        cur = NULL;
+    }
+    xSemaphoreGive(cur_lock);
     xSemaphoreTake(ra->lock, portMAX_DELAY);
     ra->quit = true;
     /* still holding the lock: the task cannot have ended yet */

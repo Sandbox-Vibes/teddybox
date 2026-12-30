@@ -82,6 +82,9 @@ typedef struct
 typedef struct 
 {
     pb_req_t hdr;
+    /* the figure is gone from the reader, maybe only for a moment: its
+       download goes on for PB_DL_LINGER_MS */
+    bool figure_gone;
 } pb_req_stop_t;
 
 
@@ -96,6 +99,7 @@ typedef struct
     int32_t current_pos;
     int32_t target_pos;
     int32_t current_chapter;
+    int32_t chapter_count; /* for other tasks, taf is only safe in the reader's */
     int32_t target_chapter;
     int32_t seek_blocks;
     bool initialized;
@@ -124,9 +128,23 @@ esp_err_t pb_play_default(uint32_t id);
 esp_err_t pb_play_content(uint64_t nfc_uid);
 esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token);
 esp_err_t pb_stop();
+/* the reader does not see the figure any more */
+esp_err_t pb_figure_gone(void);
+/* before the box goes off: stops and starts nothing any more; true once that
+   is done and the card is no longer used, within wait_ms */
+bool pb_shutdown(int wait_ms);
 bool pb_is_playing();
+/* a figure is on the box and waits for WiFi or for its download: no sound
+   yet, but not idle either (#178, #193). Chapter jumps count already. */
+bool pb_is_waiting(void);
 /* playing, or a stop still closing the file / renaming a finished download */
 bool pb_is_busy(void);
+/* a tonie start was asked for less than PB_SETTLE_MS ago, or the decoder
+   is still starting: RTNL and the tonie names wait, so their TLS and HTTP
+   buffers do not land between the decoder, the read-ahead and the
+   pipeline in the heap (#148) */
+#define PB_SETTLE_MS 8000
+bool pb_settling(void);
 char *pb_build_filename(uint64_t id);
 /* PB_ERR_GOOD_FILE if the TAF file is complete */
 esp_err_t pb_check_file(const char *filename);
@@ -139,6 +157,8 @@ bool pb_finish_tmp(const char *filename);
 bool pb_file_is_stream(const char *filename);
 /* audio ID from a TAF header on the card, 0 if there is none (yet) */
 uint32_t pb_file_audio_id(const char *path);
+/* bytes of the complete file, also if only its start is there; 0: no header */
+uint32_t pb_file_whole_length(const char *path);
 /* uploaded on the setup page ("<filename>.own" exists): teddyCloud's
    freshness check and the nightly update leave it alone */
 bool pb_file_is_own(const char *filename);

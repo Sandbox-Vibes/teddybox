@@ -40,3 +40,9 @@ bool readahead_busy(void);
    download during playback: it gets no read-ahead, and the 32 KB the pool
    keeps are what the decoder task and the TLS record buffer need. */
 void readahead_pool_release(void);
+
+/* true before a TLS handshake, false after it: half of the block buffers
+   (16 KB) go back to the heap meanwhile, those furthest ahead. A handshake
+   takes about 24 KB, next to a playback from the card with all buffers
+   15 KB were left in the release build, 4 KB in the debug build (#148) */
+void readahead_squeeze(bool on);

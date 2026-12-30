@@ -73,6 +73,11 @@ extern QueueHandle_t cloud_request_queue;
 /* task watchdog entry of the cloud task (a download checks in per block) */
 extern int cloud_taskwatch;
 
+/* one request of a content download (cloud_download.c), and the automatic
+   resume after a lost connection (cloud_resume.c, host-tested) */
+esp_err_t cloud_process_request(cloud_content_req_t *content_req);
+void cloud_resume_lost(cloud_content_req_t *req);
+
 /* cloud_download.c: answers one queued download request (always, also when
    the cloud is not reachable); true if the connection failed */
 bool cloud_download_serve(cloud_content_req_t *req, bool cloud_available);

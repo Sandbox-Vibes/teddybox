@@ -7,7 +7,16 @@ XFLAGS ?=
 export XFLAGS
 SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 
-test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct
+test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_charger_sound
+	./test_charger_sound
+	./test_audio_pipe
+	./test_pb_pipe
+	./test_tls_slot
+	./test_names_slot
+	./test_readahead
+	./test_tls_write
+	./test_taf_verify
+	./test_cloud_resume
 	./test_battery_pct
 	./test_charge_model
 	./test_discharge_model
@@ -33,6 +42,11 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	$(MAKE) -C accel_sim
 	$(MAKE) -C battery_sim
 	$(MAKE) -C dac_sim
+	$(MAKE) -C lock_sim
+	$(MAKE) -C box_sim ROUNDS=8
+	$(MAKE) -C power_sim CUTS=10
+	$(MAKE) -C ota_sim
+	$(MAKE) -C setup_sim ROUNDS=10
 	./test_settings
 	./test_freshness
 	./test_mqtt_ha_payload
@@ -44,7 +58,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 test_mdns_min: test_mdns_min.c $(MAIN)/mdns_min.c
 	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
-test_tonie_names: test_tonie_names.c $(MAIN)/tonie_names.c
+test_tonie_names: test_tonie_names.c $(MAIN)/tonie_names.c $(MAIN)/safe_file.c
 	$(CC) $(XFLAGS) $(CFLAGS) -DTONIE_NAMES_DIR=\"/tmp/tb_names_test\" $^ -o $@
 
 test_ear_gestures: test_ear_gestures.c $(MAIN)/ear_gestures.c
@@ -52,6 +66,9 @@ test_ear_gestures: test_ear_gestures.c $(MAIN)/ear_gestures.c
 
 test_discharge_model: test_discharge_model.c $(MAIN)/discharge_model.c $(MAIN)/discharge_model.h
 	$(CC) $(XFLAGS) $(CFLAGS) test_discharge_model.c $(MAIN)/discharge_model.c -o $@
+
+test_charger_sound: test_charger_sound.c $(MAIN)/charger_sound.c
+	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
 test_battery_pct: test_battery_pct.c $(MAIN)/battery_pct.c $(MAIN)/battery_pct.h
 	$(CC) $(XFLAGS) $(CFLAGS) test_battery_pct.c $(MAIN)/battery_pct.c -o $@
@@ -61,6 +78,41 @@ test_charge_model: test_charge_model.c $(MAIN)/charge_model.c $(MAIN)/charge_mod
 
 test_sleep_timer: test_sleep_timer.c $(MAIN)/sleep_timer.c
 	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
+
+# one TLS connection at a time, FreeRTOS semaphores on pthreads
+test_names_slot: test_names_slot.c $(MAIN)/tonie_names_tc.c $(MAIN)/tls_slot.c
+	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Istub_names -Istub_rtos -Istub -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto $^ -lpthread -o $@
+
+# the task around it on pthreads: random starts, stops and errors
+PB_PIPE := $(MAIN)/pb_pipe_own.c $(MAIN)/audio_pipe.c
+PB_PIPE_FLAGS := -Wall -Wextra -Wno-unused-parameter -O1 -g -Istub_board -Istub_pipe -Istub_rtos -Ihw_sim/stub -I../../teddybox/components/toniebox/toniebox_esp32_v1.6.C -I$(MAIN)
+test_pb_pipe: test_pb_pipe.c $(PB_PIPE) $(MAIN)/audio_pipe.h $(MAIN)/pb_pipe.h
+	$(CC) $(XFLAGS) $(PB_PIPE_FLAGS) test_pb_pipe.c $(PB_PIPE) -lpthread -o $@
+# the same with ThreadSanitizer
+test-tsan: test_pb_pipe.c $(PB_PIPE)
+	$(CC) -fsanitize=thread $(PB_PIPE_FLAGS) $^ -lpthread -o test_pb_pipe_tsan
+	TSAN_OPTIONS=halt_on_error=1 ./test_pb_pipe_tsan 4000 2
+
+test_audio_pipe: test_audio_pipe.c $(MAIN)/audio_pipe.c $(MAIN)/audio_pipe.h
+	$(CC) $(XFLAGS) $(CFLAGS) -Wno-unused-parameter test_audio_pipe.c $(MAIN)/audio_pipe.c -o $@
+
+test_readahead: test_readahead.c $(MAIN)/readahead.c
+	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Istub_names -Istub_rtos -Istub -I$(MAIN) -Wl,--wrap=free $^ -lpthread -o $@
+
+test_tls_slot: test_tls_slot.c $(MAIN)/tls_slot.c $(MAIN)/tls_slot.h
+	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Istub_rtos -I$(MAIN) test_tls_slot.c $(MAIN)/tls_slot.c -lpthread -o $@
+
+# the file check with FreeRTOS tasks as pthreads, ten times faster
+test_taf_verify: test_taf_verify.c $(MAIN)/taf_verify.c $(MAIN)/taf_verify.h
+	$(CC) $(XFLAGS) -Wall -Wextra -O1 -D_GNU_SOURCE -DSTUB_TICK_US=100 -Istub_rtos -I$(MAIN) test_taf_verify.c $(MAIN)/taf_verify.c -lpthread -o $@
+
+# the automatic resume of a download, with the box's clock simulated
+test_cloud_resume: test_cloud_resume.c $(MAIN)/cloud_resume.c $(MAIN)/cloud_internal.h
+	$(CC) $(XFLAGS) -Wall -Wextra -O1 -D_GNU_SOURCE -DSTUB_TICK_US=0 -Istub_rtos -I$(MAIN) test_cloud_resume.c $(MAIN)/cloud_resume.c -lpthread -o $@
+
+# a stalled connection is given up instead of keeping the TLS slot
+test_tls_write: test_tls_write.c $(MAIN)/tls_write.c $(MAIN)/tls_write.h
+	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Istub_rtos -I$(MAIN) test_tls_write.c $(MAIN)/tls_write.c -o $@
 
 test_rtnl: test_rtnl.c $(MAIN)/rtnl_encode.c
 	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
@@ -72,7 +124,7 @@ test_mqtt_ha_payload: test_mqtt_ha_payload.c $(MAIN)/mqtt_ha_payload.c $(MAIN)/d
 test_freshness: test_freshness.c $(MAIN)/freshness.c
 	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto $^ stub/freshness_stubs.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c $(MAIN)/proto/proto/toniebox.pb.freshness-check.fc-request.pb-c.c -o $@
 
-test_settings: test_settings.c $(MAIN)/settings.c $(DAC)/speaker_eq.c
+test_settings: test_settings.c $(MAIN)/settings.c $(MAIN)/safe_file.c $(DAC)/speaker_eq.c
 	$(CC) $(XFLAGS) -Wall -Wextra -O1 -Wno-unused-parameter -Istub -I$(MAIN) -I$(DAC) -DSETTINGS_INI_PATH='"/tmp/teddybox_test.ini"' $^ -lm -o $@
 
 # certificate backup ZIP, checked with python's zipfile
@@ -88,6 +140,13 @@ test_maint_time: test_maint_time.c maint_time_only.c
 test_backup_zip: test_backup_zip.c $(MAIN)/backup_zip.c
 	$(CC) $(XFLAGS) $(CFLAGS) -Istub $^ -lz -o $@
 
+# answer of /v1/time through the real HTTP parser
+test_cloud_time: test_cloud_time.c $(MAIN)/cloud_time.c $(MAIN)/cloud_http.c
+	$(CC) $(XFLAGS) $(CFLAGS) -Istub $^ -o $@
+test: run_test_cloud_time
+run_test_cloud_time: test_cloud_time
+	./test_cloud_time
+
 test_ogg_pos: test_ogg_pos.c $(MAIN)/ogg_pos.c
 	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
 
@@ -98,6 +157,16 @@ test_speaker_eq: test_speaker_eq.c $(DAC)/speaker_eq.c
 # all host tests again with AddressSanitizer and UndefinedBehaviorSanitizer:
 # any out of bounds access, use after free, leak, overflow or misaligned access
 # stops the test with a report
+# weeks of the box in minutes, see box_sim/days.c
+test-days:
+	$(MAKE) -C box_sim days
+	cd box_sim && ./days $(or $(SEED),1) $(or $(DAYS),7)
+
+# no memory at any single place, see box_sim/ops.c, in 4 parts next to each other
+test-oom:
+	$(MAKE) -C box_sim ops
+	cd box_sim && for i in 1 2 3 4; do ./ops -oom $$i/4 & p="$$p $$!"; done; for i in $$p; do wait $$i || e=1; done; exit $$e
+
 test-asan:
 	$(MAKE) clean
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 $(MAKE) test XFLAGS="$(SANFLAGS)"
@@ -108,4 +177,9 @@ clean:
 	$(MAKE) -C accel_sim clean
 	$(MAKE) -C battery_sim clean
 	$(MAKE) -C dac_sim clean
-	rm -f test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux
+	$(MAKE) -C lock_sim clean
+	$(MAKE) -C box_sim clean
+	$(MAKE) -C power_sim clean
+	$(MAKE) -C ota_sim clean
+	$(MAKE) -C setup_sim clean
+	rm -f test_cloud_time test_charger_sound test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan

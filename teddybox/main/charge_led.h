@@ -17,6 +17,19 @@ void charge_set_battery_test(bool on);
 /* from a wake out of deep sleep (the box checks the station every 5 minutes
    there): notes the start and end of charging without the charging light */
 void charge_station(bool on_station);
+/* Lock after a critical shutdown (#173): an empty NiMH battery recovers a
+   little at rest, and the box played on until it was critical again. The box
+   starts again after 5 minutes on the station. In NVS, so it survives a
+   power loss; a battery that is clearly charged (changed, or charged
+   elsewhere) ends it, too. */
+void charge_lock(void);
+/* at a start, after charge_station() */
+bool charge_locked(void);
+/* locked and on the station: time until it can be unlocked, for the timer
+   wake (each look at the ears starts the usual 5 minutes anew); else 0 */
+uint64_t charge_lock_wake_us(void);
+/* instead of the start: the LED blinks red three times */
+void charge_lock_blink(void);
 /* forget the learned duration of a full charge (new battery) */
 void charge_reset_learned(void);
 /* from the main loop: notes the battery level, start and end of charging,

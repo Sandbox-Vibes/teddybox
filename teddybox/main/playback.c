@@ -1,5 +1,6 @@
 
 
+#include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -10,16 +11,9 @@
 #include "esp_log.h"
 
 #include "sdkconfig.h"
-#include "audio_element.h"
-#include "ringbuf.h"
-#include "pipeline_reset.h"
+#include "pb_pipe.h"
 #include "readahead.h"
 #include "taf_verify.h"
-#include "audio_pipeline.h"
-#include "audio_event_iface.h"
-#include "audio_common.h"
-#include "opus_decoder.h"
-#include "i2s_stream.h"
 
 #include "playback.h"
 #include "rtnl.h"
@@ -28,6 +22,11 @@
 #include "settings.h"
 
 #define PB_DL_CONNECT_TIMEOUT_MS 20000
+/* the reader sometimes loses a figure for about a second (#149): so long its
+   download goes on, and the figure continues with it when it is back */
+#define PB_DL_LINGER_MS 3000
+/* it is back, now its token is read (several blocks, with retries) */
+#define PB_DL_TOKEN_MS 10000
 /* a tonie that needs a download waits this long for WiFi and teddyCloud
    (after power on they need a few seconds) before the network error sound */
 #define PB_CLOUD_WAIT_MS 30000
@@ -41,16 +40,11 @@
 #include "cloud.h"
 #include "esp_timer.h"
 #include "mempeak.h"
-#include "tb_opus_dec.h"
 #include "esp_clk_tree.h"
 #include "ogg_pos.h"
 #include "sd_retry.h"
 #include "maint.h"
 #include "memdiag.h"
-
-audio_pipeline_handle_t pipeline;
-audio_element_handle_t i2s_stream_writer, music_decoder;
-audio_event_iface_handle_t evt;
 
 static QueueHandle_t playback_queue;
 static bool pb_default_content = false;
@@ -65,6 +59,14 @@ static portMUX_TYPE pb_dur_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool pb_dur_tried; /* duration looked up after the download (once per playback) */
 static volatile bool pb_headset = false;
 static cloud_content_req_t *current_dl_req = NULL;
+/* tick at which a download without its figure is ended, 0: none waits */
+static TickType_t pb_dl_end_at = 0;
+/* see pb_is_waiting(); chapter jumps meanwhile, for the playback task */
+static volatile bool pb_waiting = false;
+static portMUX_TYPE pb_wait_lock = portMUX_INITIALIZER_UNLOCKED;
+static int pb_wait_chapter = -1; /* wanted chapter, -1: the one of the position */
+static int pb_wait_jump = 0;     /* and so many from there */
+static unsigned pb_wait_count;   /* chapters chosen, to notice a new one */
 static int pb_taskwatch = -1;
 
 /* a teddyCloud stream that ended by itself (connection closed: live channel
@@ -227,7 +229,7 @@ static void pb_mon_cb(void *arg)
 {
     static int empty_run, stall_run;
     static int64_t last_pos, since;
-    if (!pb_playing || pb_i2s_paused || !i2s_stream_writer)
+    if (!pb_playing || pb_i2s_paused || !pb_pipe_ready())
     {
         empty_run = stall_run = 0;
         since = 0;
@@ -244,14 +246,12 @@ static void pb_mon_cb(void *arg)
         empty_run = stall_run = 0;
         return;
     }
-    ringbuf_handle_t rb = audio_element_get_input_ringbuf(i2s_stream_writer);
-    if (!rb)
+    pb_pipe_level_t info;
+    if (!pb_pipe_level(&info))
     {
         return;
     }
-    int fill = rb_bytes_filled(rb);
-    audio_element_info_t info = {0};
-    audio_element_getinfo(i2s_stream_writer, &info);
+    int fill = info.fill;
 
     if (fill < 512)
     {
@@ -304,7 +304,13 @@ static void pb_mon_start(void)
     {
         return;
     }
-    const esp_timer_create_args_t a = {.callback = pb_mon_cb, .name = "pb_mon"};
+    const esp_timer_create_args_t a = {
+        .callback = pb_mon_cb,
+        .name = "pb_mon",
+        /* held up, the timer would call many times at once to catch up: the
+           position stands still then, which looked like a gap of 200 ms */
+        .skip_unhandled_events = true,
+    };
     if (esp_timer_create(&a, &pb_mon_timer) == ESP_OK)
     {
         esp_timer_start_periodic(pb_mon_timer, PB_MON_US);
@@ -316,7 +322,7 @@ static void pb_audio_rate_check(void)
     static int64_t t0 = 0, started = 0;
     static int64_t pos0 = 0;
     static int empty = 0, samples = 0;
-    if (!pb_playing || !i2s_stream_writer)
+    if (!pb_playing || !pb_pipe_ready())
     {
         t0 = started = 0;
         return;
@@ -329,14 +335,13 @@ static void pb_audio_rate_check(void)
     {
         return;
     }
-    ringbuf_handle_t rb = audio_element_get_input_ringbuf(i2s_stream_writer);
-    if (rb)
+    pb_pipe_level_t info;
+    if (!pb_pipe_level(&info))
     {
-        samples++;
-        empty += rb_bytes_filled(rb) < 512;
+        return;
     }
-    audio_element_info_t info = {0};
-    audio_element_getinfo(i2s_stream_writer, &info);
+    samples++;
+    empty += info.fill < 512;
     int64_t now = esp_timer_get_time();
     if (!t0 || info.byte_pos < pos0)
     {
@@ -350,7 +355,7 @@ static void pb_audio_rate_check(void)
         return;
     }
     int rate = (int)((info.byte_pos - pos0) * 1000000LL / (now - t0));
-    int expected = info.sample_rates * info.channels * info.bits / 8;
+    int expected = info.sample_rate * info.channels * info.bits / 8;
     int pct = expected ? rate * 100 / expected : 0;
     uint32_t me = pb_mon_empty, mem = pb_mon_empty_max, ms = pb_mon_stall, msm = pb_mon_stall_max;
     pb_mon_empty = pb_mon_empty_max = pb_mon_stall = pb_mon_stall_max = 0;
@@ -369,7 +374,7 @@ static void pb_audio_rate_check(void)
     if (pct < 97 || pct > 103 || empty * 10 > samples)
     {
         ESP_LOGW(TAG, "Audio: %d B/s to I2S (%d %% of %d Hz/%d ch), PCM buffer empty %d of %d times", rate, pct,
-                 info.sample_rates, info.channels, empty, samples);
+                 info.sample_rate, info.channels, empty, samples);
     }
     else
     {
@@ -509,6 +514,12 @@ static long hdr_compact(FILE *fd, uint32_t size, uint8_t *out, size_t out_size)
 
 TonieboxAudioFileHeader *pb_toniefile_get_header(FILE *fd)
 {
+    /* a download that could not open its file again after SD card errors */
+    if (!fd)
+    {
+        ESP_LOGE(TAG, "No file to read the header from");
+        return NULL;
+    }
     fseek(fd, 0, SEEK_SET);
 
     uint8_t proto_be[4];
@@ -517,7 +528,7 @@ TonieboxAudioFileHeader *pb_toniefile_get_header(FILE *fd)
         ESP_LOGE(TAG, "Failed to read header size");
         return NULL;
     }
-    uint32_t proto_size = (proto_be[0] << 24) | (proto_be[1] << 16) | (proto_be[2] << 8) | proto_be[3];
+    uint32_t proto_size = ((uint32_t)proto_be[0] << 24) | (proto_be[1] << 16) | (proto_be[2] << 8) | proto_be[3];
     if (proto_size > TONIEFILE_FRAME_SIZE)
     {
         ESP_LOGE(TAG, "Invalid header size: 0x%04X", proto_size);
@@ -555,26 +566,66 @@ TonieboxAudioFileHeader *pb_toniefile_get_header(FILE *fd)
     return taf;
 }
 
-uint32_t pb_file_audio_id(const char *path)
+/* the header of a file that is not open, NULL: none (yet) */
+static TonieboxAudioFileHeader *pb_file_header(const char *path)
 {
-    if (!path)
-    {
-        return 0;
-    }
-    FILE *fd = fopen(path, "rb");
+    FILE *fd = path ? fopen(path, "rb") : NULL;
     if (!fd)
     {
-        return 0;
+        return NULL;
     }
-    uint32_t id = 0;
     TonieboxAudioFileHeader *taf = pb_toniefile_get_header(fd);
+    fclose(fd);
+    return taf;
+}
+
+uint32_t pb_file_whole_length(const char *path)
+{
+    TonieboxAudioFileHeader *taf = pb_file_header(path);
+    uint32_t len = 0;
+    if (taf)
+    {
+        len = taf->num_bytes + TONIEFILE_FRAME_SIZE;
+        toniebox_audio_file_header__free_unpacked(taf, NULL);
+    }
+    return len;
+}
+
+uint32_t pb_file_audio_id(const char *path)
+{
+    uint32_t id = 0;
+    TonieboxAudioFileHeader *taf = pb_file_header(path);
     if (taf)
     {
         id = taf->audio_id;
         toniebox_audio_file_header__free_unpacked(taf, NULL);
     }
-    fclose(fd);
     return id;
+}
+
+/* One failed access to the SD card at the start must not keep the figure
+   silent: later reads are tried again as well (pb_read_block). With an own
+   handle, also for a running download, and not for long: the header may just
+   be damaged. */
+#define PB_OPEN_TRIES 3
+static void pb_open_again(pb_toniefile_t *info)
+{
+    for (int attempt = 1; attempt < PB_OPEN_TRIES && !info->taf; attempt++)
+    {
+        ESP_LOGW(TAG, "Opening '%s' again (attempt %d)", info->filename, attempt + 1);
+        if (info->fd)
+        {
+            fclose(info->fd);
+        }
+        vTaskDelay(pdMS_TO_TICKS(sd_retry_delay_ms(attempt)));
+        info->fd = fopen(info->filename, "rb");
+        info->taf = info->fd ? pb_toniefile_get_header(info->fd) : NULL;
+    }
+    if (!info->taf && info->fd)
+    {
+        fclose(info->fd);
+        info->fd = NULL;
+    }
 }
 
 esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
@@ -605,7 +656,12 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
         xSemaphoreGive(current_dl_req->file_sem);
         if (!info->taf)
         {
+            pb_open_again(info);
+        }
+        if (!info->taf)
+        {
             free(info->filename);
+            info->filename = NULL;
             return ESP_FAIL;
         }
     }
@@ -613,17 +669,16 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
     {
         ESP_LOGI(TAG, "Open TAF file: %s", info->filename);
         info->fd = fopen(info->filename, "rb");
-        if (!info->fd)
+        info->taf = info->fd ? pb_toniefile_get_header(info->fd) : NULL;
+        if (!info->taf)
+        {
+            pb_open_again(info);
+        }
+        if (!info->taf)
         {
             ESP_LOGE(TAG, "Failed to read file: %s", info->filename);
             free(info->filename);
-            return ESP_FAIL;
-        }
-        info->taf = pb_toniefile_get_header(info->fd);
-        if (!info->taf)
-        {
-            fclose(info->fd);
-            free(info->filename);
+            info->filename = NULL;
             return ESP_FAIL;
         }
         /* the block buffer is free until playback starts */
@@ -642,6 +697,7 @@ esp_err_t pb_toniefile_open(pb_toniefile_t *info, const char *filepath)
     info->current_block = 0;
     pb_dur_tried = false;
     info->current_chapter = 0;
+    info->chapter_count = info->taf->n_track_page_nums;
     info->target_chapter = -1;
     info->target_pos = -1;
     info->seek_blocks = 0;
@@ -936,15 +992,20 @@ static int pb_try_buffered(pb_toniefile_t *info)
     return TONIEFILE_FRAME_SIZE - offset;
 }
 
-int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickType_t ticks_to_wait, void *context)
+static int pb_toniefile_read(void *context, char *buffer, int len)
 {
     pb_toniefile_t *info = (pb_toniefile_t *)context;
 
     if (!info || !info->valid)
     {
         ESP_LOGE(TAG, "Playback already finished, but was called again");
-        return AEL_IO_DONE;
+        return PB_PIPE_READ_DONE;
     }
+
+    /* the stream's header is read first, then it goes on at current_block: a
+       jump that comes before that has to move current_block, else the saved
+       position wins and the jump is lost */
+    const bool at_header = !info->initialized && info->current_block > 0;
 
     /* doing seeking here, saves us some semaphores*/
     if (info->target_chapter >= 0)
@@ -957,6 +1018,7 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
 
             ESP_LOGI(TAG, " -> block %d, offset %d", block, offset);
             info->target_pos = offset;
+            info->current_chapter = info->target_chapter;
         }
         info->target_chapter = -1;
     }
@@ -964,16 +1026,17 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
     if (info->seek_blocks)
     {
         int32_t skip_bytes = info->seek_blocks * TONIEFILE_FRAME_SIZE;
+        int32_t from = at_header ? info->current_block * TONIEFILE_FRAME_SIZE : info->current_pos;
 
-        if (info->current_pos + skip_bytes < 0)
+        if (from + skip_bytes < 0)
         {
             info->target_pos = 0;
         }
         else
         {
-            info->target_pos = info->current_pos + skip_bytes;
+            info->target_pos = from + skip_bytes;
         }
-        ESP_LOGI(TAG, "Seek %d blocks, current offset 0x%08X, target 0x%08X", info->seek_blocks, info->current_pos, info->target_pos);
+        ESP_LOGI(TAG, "Seek %d blocks, current offset 0x%08X, target 0x%08X", info->seek_blocks, from, info->target_pos);
         info->seek_blocks = 0;
     }
 
@@ -986,8 +1049,13 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
             info->target_pos = 2 * TONIEFILE_FRAME_SIZE;
         }
 
+        if (at_header)
+        {
+            info->current_block = info->target_pos / TONIEFILE_FRAME_SIZE;
+            info->target_pos = -1;
+        }
         /* before seeking, wait until we are block-aligned again */
-        if ((info->current_pos % TONIEFILE_FRAME_SIZE) == 0)
+        else if ((info->current_pos % TONIEFILE_FRAME_SIZE) == 0)
         {
             ESP_LOGI(TAG, "Seeking possible");
             info->current_pos = info->target_pos;
@@ -1008,7 +1076,9 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
 
     /* update chapter info */
     {
-        int32_t current_block = (info->current_pos / TONIEFILE_FRAME_SIZE) - 1;
+        /* a jump that has to wait for the end of the block counts already */
+        int32_t pos = info->target_pos >= 0 ? info->target_pos : info->current_pos;
+        int32_t current_block = (at_header ? info->current_block : pos / TONIEFILE_FRAME_SIZE) - 1;
 
         /* the chapter is the last one that starts at or before this block
            (the old loop never reached the last chapter) */
@@ -1050,7 +1120,7 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
         {
             int32_t start = info->taf->track_page_nums[chap];
             int32_t end = chap + 1 < n ? (int32_t)info->taf->track_page_nums[chap + 1] : audio_blocks;
-            chap_prog = pb_percent(block - start, end - start);
+            chap_prog = pb_percent((int64_t)block - start, (int64_t)end - start);
         }
         taskENTER_CRITICAL(&pb_prog_lock);
         pb_prog.position_ds = pos_ds;
@@ -1099,7 +1169,7 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
             {
                 /* not the end: the download is still coming (e.g. resuming);
                    the decoder calls again, a stop request is not held up */
-                return AEL_IO_TIMEOUT;
+                return PB_PIPE_READ_AGAIN;
             }
             if (avail > 0 || !more_coming)
             {
@@ -1142,13 +1212,13 @@ int pb_toniefile_cbr(audio_element_handle_t self, char *buffer, int len, TickTyp
             PB_LAST_SET(pb_last_play_position = 0);
         }
         pb_toniefile_close(info);
-        return AEL_IO_DONE;
+        return PB_PIPE_READ_DONE;
     }
     else
     {
         ESP_LOGI(TAG, "Reading failed, cleaning up");
         pb_toniefile_close(info);
-        return AEL_IO_DONE;
+        return PB_PIPE_READ_DONE;
     }
 
     return bytes_read;
@@ -1164,8 +1234,31 @@ esp_err_t pb_seek(int32_t blocks)
     return ESP_OK;
 }
 
+/* while a figure waits for its download: remembered for the playback task */
+static bool pb_wait_seek(int chapter, int jump)
+{
+    taskENTER_CRITICAL(&pb_wait_lock);
+    bool waiting = pb_waiting;
+    if (waiting)
+    {
+        if (chapter >= 0)
+        {
+            pb_wait_chapter = chapter;
+            pb_wait_jump = 0;
+            pb_wait_count++;
+        }
+        pb_wait_jump += jump;
+    }
+    taskEXIT_CRITICAL(&pb_wait_lock);
+    return waiting;
+}
+
 esp_err_t pb_set_chapter(int32_t chapter)
 {
+    if (pb_wait_seek(chapter, 0))
+    {
+        return ESP_OK;
+    }
     if (!pb_toniefile_info.valid)
     {
         return ESP_FAIL;
@@ -1181,12 +1274,11 @@ bool pb_headphones_connected()
 
 int32_t pb_get_chapter_count()
 {
-    TonieboxAudioFileHeader *taf = pb_toniefile_info.taf;
-    if (!pb_toniefile_info.valid || !taf || pb_default_content)
+    if (!pb_toniefile_info.valid || pb_default_content)
     {
         return 0;
     }
-    return taf->n_track_page_nums;
+    return pb_toniefile_info.chapter_count;
 }
 
 int32_t pb_get_chapter()
@@ -1200,19 +1292,27 @@ int32_t pb_get_chapter()
 
 esp_err_t pb_seek_chapter(int32_t chapters)
 {
+    if (pb_wait_seek(-1, chapters))
+    {
+        return ESP_OK;
+    }
     if (!pb_toniefile_info.valid)
     {
         return ESP_FAIL;
     }
-    int32_t target = pb_get_chapter() + chapters;
+    /* two jumps in a row: the second one counts from the first one's target */
+    int32_t asked = pb_toniefile_info.target_chapter;
+    int32_t target = (asked >= 0 ? asked : pb_get_chapter()) + chapters;
 
     if (target < 0)
     {
         target = 0;
     }
-    if (target >= pb_toniefile_info.taf->n_track_page_nums)
+    /* not from taf: the pipeline's task may just be closing the file */
+    int32_t count = pb_toniefile_info.chapter_count;
+    if (target >= count)
     {
-        target = pb_toniefile_info.taf->n_track_page_nums - 1;
+        target = count - 1;
     }
     return pb_set_chapter(target);
 }
@@ -1326,14 +1426,16 @@ static bool pb_finish_tmp_ex(const char *filename, bool verify_now)
     return true;
 }
 
-esp_err_t pb_check_file(const char *filename)
+/* sd_error: the card failed, the answer says nothing about the file */
+static esp_err_t pb_check_file_once(const char *filename, bool *sd_error)
 {
-    ESP_LOGI(TAG, "Check file '%s'", filename);
+    *sd_error = false;
 
     /* no file at all, we have to download it */
     struct stat st;
     if (stat(filename, &st) != 0)
     {
+        *sd_error = errno != ENOENT;
         ESP_LOGE(TAG, "does not exist: '%s'", filename);
         return PB_ERR_NO_FILE;
     }
@@ -1349,10 +1451,12 @@ esp_err_t pb_check_file(const char *filename)
     if (!fd)
     {
         ESP_LOGE(TAG, "Failed to open file: '%s'", filename);
+        *sd_error = true;
         return PB_ERR_NO_FILE;
     }
 
     TonieboxAudioFileHeader *taf = pb_toniefile_get_header(fd);
+    *sd_error = !taf && ferror(fd);
     fclose(fd);
 
     if (!taf)
@@ -1373,14 +1477,35 @@ esp_err_t pb_check_file(const char *filename)
     return ret;
 }
 
+esp_err_t pb_check_file(const char *filename)
+{
+    ESP_LOGI(TAG, "Check file '%s'", filename);
+    bool sd_error;
+    esp_err_t ret = pb_check_file_once(filename, &sd_error);
+    /* a complete figure must not be downloaded again (or fail offline) for
+       one failed access to the card */
+    for (int attempt = 1; sd_error && attempt < PB_OPEN_TRIES; attempt++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(sd_retry_delay_ms(attempt)));
+        ret = pb_check_file_once(filename, &sd_error);
+    }
+    return ret;
+}
+
 /* The requests are small heap blocks freed by the playback thread. With the
    heap nearly used up (#148: minimum 72 bytes seen) malloc can fail, and the
    writes below crashed the box. A failed request is dropped with a log line;
    a stop has a static one, it must never get lost (tonie removed, power off). */
 static pb_req_stop_t pb_stop_static = {.hdr.type = PB_REQ_TYPE_STOP};
+/* pb_shutdown(): nothing starts any more; the last stop is done */
+static volatile bool pb_closing, pb_closed;
 
 esp_err_t pb_play_default(uint32_t id)
 {
+    if (pb_closing)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     pb_req_default_t *req = malloc(sizeof(pb_req_default_t));
     if (!req)
     {
@@ -1395,9 +1520,21 @@ esp_err_t pb_play_default(uint32_t id)
     return ESP_OK;
 }
 
+/* tick of the last tonie start asked for (0: none yet) */
+static volatile TickType_t pb_start_asked = 0;
+
+static void pb_mark_start(void)
+{
+    pb_start_asked = xTaskGetTickCount() | 1;
+}
+
 /* when being called with the token, it depends on the play state what to do */
 esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 {
+    if (pb_closing)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
     /* all zeros: the tag memory could not be read (NFC, seen twice in the
        logs). Still asked for (teddyCloud may have the file), but not stored:
        it replaced the good token the nightly update downloads with, and not
@@ -1420,6 +1557,7 @@ esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
         ESP_LOGI(TAG, "Tag without token: not stored, no claim");
     }
 
+    pb_mark_start();
     pb_req_play_token_t *req = malloc(sizeof(pb_req_play_token_t));
     if (!req)
     {
@@ -1435,6 +1573,11 @@ esp_err_t pb_play_content_token(uint64_t nfc_uid, const uint8_t *token)
 
 esp_err_t pb_play_content(uint64_t nfc_uid)
 {
+    if (pb_closing)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
+    pb_mark_start();
     pb_req_play_t *req = malloc(sizeof(pb_req_play_t));
     if (!req)
     {
@@ -1449,24 +1592,57 @@ esp_err_t pb_play_content(uint64_t nfc_uid)
     return ESP_OK;
 }
 
-esp_err_t pb_stop()
+static esp_err_t pb_ask_stop(bool figure_gone)
 {
     pb_req_stop_t *req = malloc(sizeof(pb_req_stop_t));
     if (!req)
     {
-        /* never freed by the playback thread (see pb_stop_static) */
+        /* never freed by the playback thread (see pb_stop_static), and not
+           written: it may be in the queue already. Its download ends. */
         req = &pb_stop_static;
     }
-
-    req->hdr.type = PB_REQ_TYPE_STOP;
+    else
+    {
+        req->hdr.type = PB_REQ_TYPE_STOP;
+        req->figure_gone = figure_gone;
+    }
 
     xQueueSend(playback_queue, &req, portMAX_DELAY);
     return ESP_OK;
 }
 
+esp_err_t pb_stop()
+{
+    return pb_ask_stop(false);
+}
+
+esp_err_t pb_figure_gone(void)
+{
+    return pb_ask_stop(true);
+}
+
+bool pb_shutdown(int wait_ms)
+{
+    if (!pb_closing)
+    {
+        pb_closing = true;
+        pb_stop();
+    }
+    for (int t = 0; t < wait_ms && !pb_closed; t += 50)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    return pb_closed;
+}
+
 bool pb_is_playing()
 {
     return pb_playing;
+}
+
+bool pb_is_waiting(void)
+{
+    return pb_waiting;
 }
 
 uint32_t pb_get_current_audio_id(void)
@@ -1516,14 +1692,15 @@ static TickType_t pb_idle_since;
 
 static void pb_dec_reserve_take(void)
 {
-    if (pb_dec_reserve || !settings_get()->decoder_celt)
+    size_t need = pb_pipe_task_reserve();
+    if (pb_dec_reserve || !need)
     {
         return;
     }
     /* only when such a block is there: a failed malloc would log */
-    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= TB_OPUS_TASK_STACK + 64)
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= need + 64)
     {
-        pb_dec_reserve = heap_caps_malloc(TB_OPUS_TASK_STACK, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        pb_dec_reserve = heap_caps_malloc(need, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     }
 }
 
@@ -1574,6 +1751,7 @@ static esp_err_t pb_int_abort_dl()
     /* do a semi-atomic swap, so other threads do not interfere */
     cloud_content_req_t *curr = current_dl_req;
     current_dl_req = NULL;
+    pb_dl_end_at = 0;
 
     if (curr)
     {
@@ -1595,7 +1773,7 @@ static esp_err_t pb_int_abort_dl()
     return ESP_OK;
 }
 
-/* set while pb_int_stop() runs: pb_playing is already false then, but the
+/* set while pb_int_stop() or the end of a figure runs: pb_playing is already false then, but the
    stop still closes the file and, for a finished download, renames the .tmp
    to the tonie file (pb_finish_tmp). The shutdown waits for both. */
 static volatile bool pb_stopping;
@@ -1605,20 +1783,36 @@ bool pb_is_busy(void)
     return pb_playing || pb_stopping;
 }
 
-static void pb_int_stop()
+bool pb_settling(void)
 {
-    if (!pb_playing)
+    TickType_t t = pb_start_asked;
+    return pb_mempeak_taken || (t && xTaskGetTickCount() - t < pdMS_TO_TICKS(PB_SETTLE_MS));
+}
+
+/* the download of this figure goes on (or could, when the figure is back) */
+static bool pb_dl_is_for(uint64_t uid)
+{
+    return pb_dl_running(current_dl_req) && !current_dl_req->abort && !current_dl_req->is_stream &&
+           current_dl_req->nfc_uid == uid;
+}
+
+static void pb_dl_linger(int ms)
+{
+    pb_dl_end_at = (xTaskGetTickCount() + pdMS_TO_TICKS(ms)) | 1;
+}
+
+static void pb_int_stop_ex(bool keep_dl)
+{
+    /* also with only a download: its playback could not start */
+    if (!pb_playing && !pb_pipe_busy() && !current_dl_req)
     {
         return;
     }
     pb_stopping = true;
-    audio_pipeline_pause(pipeline);
-    audio_pipeline_stop(pipeline);
-    audio_pipeline_wait_for_stop(pipeline);
-    audio_pipeline_terminate(pipeline);
-    /* the stop/finish events of this run must not hit the next playback:
-       their handler resets the pipeline and closes the (new) file */
-    audio_event_iface_discard(evt);
+    /* also drops the stop/finish events of this run, they must not hit the
+       next playback: their handler resets the pipeline and closes the (new)
+       file */
+    pb_pipe_stop();
     pb_mempeak_release();
     pb_progress_reset();
 
@@ -1629,15 +1823,16 @@ static void pb_int_stop()
     /* close local file handles and free stuff */
     pb_toniefile_close(&pb_toniefile_info);
     /* in case there is a download, also stop that one */
-    pb_int_abort_dl();
+    if (!keep_dl)
+    {
+        pb_int_abort_dl();
+    }
     pb_stopping = false;
 }
 
-/* after a failed start (see pipeline_reset.h) */
-static void pb_pipeline_reset(void)
+static void pb_int_stop()
 {
-    pipeline_reset_after_fail(pipeline);
-    audio_event_iface_discard(evt);
+    pb_int_stop_ex(false);
 }
 
 static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
@@ -1647,6 +1842,11 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
     if (pb_toniefile_open(&pb_toniefile_info, file) != ESP_OK)
     {
         ESP_LOGE(TAG, "Failed to play file: '%s'", file);
+        /* nobody would end the download: it kept the .tmp file open, which
+           the next start of the figure renamed */
+        pb_int_abort_dl();
+        pb_default_content = false;
+        ledman_change("failed");
         return ESP_FAIL;
     }
 
@@ -1656,8 +1856,10 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
         rtnl_audio_id(taf->audio_id);
         rtnl_event(RTNL3_PLAYBACK_STARTING);
         taf_verify_set_playing(pb_toniefile_info.filename);
-        /* a complete file: check its hash once per start in the background */
-        if (!pb_dl_running(current_dl_req))
+        /* a complete file: check its hash once per start in the background.
+           Not one whose download just ended: it is still the .tmp, which is
+           renamed (and checked) when the playback ends */
+        if (!current_dl_req)
         {
             taf_verify_start(pb_toniefile_info.filename, taf->sha1_hash.data, taf->sha1_hash.len, taf->num_bytes,
                              taf->audio_id);
@@ -1692,14 +1894,30 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
             PB_LAST_SET(pb_last_play_position = 0; pb_last_nfc_uid = nfc_uid);
         }
         PB_LAST_SET(pb_last_audio_id = audio_id);
+        /* known before the first block is read: a slap right at the start
+           counted from chapter 0 */
+        TonieboxAudioFileHeader *taf = pb_toniefile_info.taf;
+        for (int i = 0; taf && i < taf->n_track_page_nums && pb_toniefile_info.current_block; i++)
+        {
+            if (pb_toniefile_info.current_block > taf->track_page_nums[i])
+            {
+                pb_toniefile_info.current_chapter = i;
+            }
+        }
     }
 
     /* events of a run that ended on its own (jingle just finished) are stale now */
-    audio_event_iface_discard(evt);
+    pb_pipe_discard_events();
+    /* counted from the real start as well: after the start jingle the tonie
+       begins seconds after it was asked for, and what waits for
+       pb_settling() came too early (log 17, #148) */
+    pb_mark_start();
+    /* still held by a start whose events never came: it would wait for itself */
+    pb_mempeak_release();
     pb_mempeak_taken = mempeak_enter("playback start", 5000);
     pb_mempeak_since = xTaskGetTickCount();
     pb_dec_reserve_give();
-    esp_err_t run = audio_pipeline_run(pipeline);
+    esp_err_t run = pb_pipe_run();
     if (run != ESP_OK)
     {
         /* a task could not be created (no block large enough): tidy up and
@@ -1710,26 +1928,32 @@ static esp_err_t pb_int_play_file(const char *file, uint64_t nfc_uid)
         /* the peak at a start (TLS, MQTT discovery) is over within seconds */
         for (int i = 0; i < 3 && run != ESP_OK; i++)
         {
-            pb_pipeline_reset();
+            pb_pipe_reset_failed();
             vTaskDelay(pdMS_TO_TICKS(1000));
-            run = audio_pipeline_run(pipeline);
+            run = pb_pipe_run();
         }
     }
     if (run != ESP_OK)
     {
         ESP_LOGE(TAG, "Pipeline did not start: not enough memory (largest free block %u)",
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-        pb_pipeline_reset();
+        pb_pipe_reset_failed();
         pb_mempeak_release();
         pb_progress_reset();
         pb_toniefile_close(&pb_toniefile_info);
+        pb_int_abort_dl();
         pb_playing = false;
         pb_default_content = false;
         ledman_change("failed");
         return ESP_FAIL;
     }
-    audio_pipeline_resume(pipeline);
-
+    /* playing from now on, not only with the "Run" event: the second request
+       of a figure (with the token) can be the very next one and started it
+       again, the file was closed under the reader (log 21) */
+    if (pb_pipe_busy())
+    {
+        pb_playing = true;
+    }
     return ESP_OK;
 }
 
@@ -1766,6 +1990,16 @@ static esp_err_t pb_int_play_default(uint32_t lang, uint32_t id)
 
 static esp_err_t pb_req_handle_play(pb_req_play_t *req)
 {
+    if (pb_dl_is_for(req->uid))
+    {
+        /* it was gone for a moment only: its download still runs, the
+           request with the token goes on with it */
+        ESP_LOGI(TAG, "Figure is back, its download goes on");
+        pb_int_stop_ex(true);
+        pb_dl_linger(PB_DL_TOKEN_MS);
+        ledman_change("checking");
+        return ESP_FAIL;
+    }
     pb_int_stop();
 
     char *filename = pb_build_filename(req->uid);
@@ -1791,7 +2025,123 @@ static esp_err_t pb_req_handle_play(pb_req_play_t *req)
     return ESP_OK;
 }
 
-static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
+/* the figure waits: does the queue hold something that ends that? A stop has
+   to be handled now, not when the download got far enough */
+static bool pb_wait_is_over(uint64_t uid)
+{
+    pb_req_t *next = NULL;
+    return nfc_get_current_uid() != uid ||
+           (xQueuePeek(playback_queue, &next, 0) == pdTRUE && next->type == PB_REQ_TYPE_STOP);
+}
+
+static void pb_wait_set(bool waiting)
+{
+    taskENTER_CRITICAL(&pb_wait_lock);
+    pb_waiting = waiting;
+    pb_wait_chapter = -1;
+    pb_wait_jump = 0;
+    taskEXIT_CRITICAL(&pb_wait_lock);
+}
+
+/* what was asked for while the figure waits; true if there is something */
+static bool pb_wait_asked(int *chapter, int *jump, unsigned *chosen)
+{
+    taskENTER_CRITICAL(&pb_wait_lock);
+    *chapter = pb_wait_chapter;
+    *jump = pb_wait_jump;
+    *chosen = pb_wait_count;
+    taskEXIT_CRITICAL(&pb_wait_lock);
+    return *chapter >= 0 || *jump;
+}
+
+/* this much is done. Jumps that came meanwhile count from the new position;
+   a chapter chosen while the card was read stays, it is next */
+static void pb_wait_done(int jump, unsigned chosen)
+{
+    taskENTER_CRITICAL(&pb_wait_lock);
+    if (pb_wait_count == chosen)
+    {
+        pb_wait_chapter = -1;
+        pb_wait_jump -= jump;
+    }
+    taskEXIT_CRITICAL(&pb_wait_lock);
+}
+
+/* the chapter meant (-1: the one of the position) and so many further, its
+   first block in *block; -1: the file has no header yet */
+static int pb_wait_target(const char *path, int chapter, int jump, uint32_t *block)
+{
+    TonieboxAudioFileHeader *taf = pb_file_header(path);
+    if (!taf)
+    {
+        return -1;
+    }
+    int count = taf->n_track_page_nums;
+    for (int i = 0; chapter < 0 && i < count; i++)
+    {
+        /* the last one that starts at or before the position */
+        if (i + 1 == count || pb_last_play_position < taf->track_page_nums[i + 1])
+        {
+            chapter = i;
+        }
+    }
+    chapter += jump;
+    chapter = chapter >= count ? count - 1 : chapter;
+    chapter = chapter < 0 ? 0 : chapter;
+    *block = count ? taf->track_page_nums[chapter] : 0;
+    toniebox_audio_file_header__free_unpacked(taf, NULL);
+    return chapter;
+}
+
+/* chapter jumps while the figure waits: the position moves, a chapter that is
+   already there starts at once (#149); true if it moved */
+static bool pb_wait_apply_chapters(const cloud_content_req_t *dl)
+{
+    int chapter, jump;
+    unsigned chosen;
+    uint32_t block;
+    if (!pb_wait_asked(&chapter, &jump, &chosen) || dl->is_stream)
+    {
+        return false;
+    }
+    chapter = pb_wait_target(dl->tmpname, chapter, jump, &block);
+    if (chapter < 0)
+    {
+        return false; /* not there yet, kept until it is */
+    }
+    ESP_LOGI(TAG, "Chapter %d while waiting for the download, block %u", chapter, (unsigned)block);
+    PB_LAST_SET(pb_last_play_position = block);
+    pb_wait_done(jump, chosen);
+    return true;
+}
+
+/* the wait is over: a jump that came in the moment of the start goes to the
+   playback, from then on they go there directly */
+static void pb_wait_end(uint64_t uid)
+{
+    int chapter, jump;
+    unsigned chosen;
+    uint32_t block;
+    while (pb_playing && !pb_default_content && pb_wait_asked(&chapter, &jump, &chosen))
+    {
+        /* not the name in pb_toniefile_info: the pipeline's task may just be
+           closing that file */
+        char *own = current_dl_req ? NULL : pb_build_filename(uid);
+        chapter = pb_wait_target(current_dl_req ? current_dl_req->tmpname : own, chapter, jump, &block);
+        free(own);
+        if (chapter < 0)
+        {
+            break;
+        }
+        ESP_LOGI(TAG, "Chapter %d asked for at the start", chapter);
+        pb_toniefile_info.target_chapter = chapter;
+        PB_LAST_SET(pb_last_play_position = block);
+        pb_wait_done(jump, chosen);
+    }
+    pb_wait_set(false);
+}
+
+static esp_err_t pb_wait_and_play(pb_req_play_token_t *req)
 {
     /* already playing? no need to download using token */
     if (pb_playing)
@@ -1804,25 +2154,44 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
     {
         return ESP_ERR_NO_MEM;
     }
+    /* if there is already a download running, cancel it first; except for
+       this figure's own one after the reader lost it for a moment. One that
+       finished meanwhile becomes the figure's file here. */
+    const bool goes_on = pb_dl_is_for(req->uid);
+    pb_dl_end_at = 0;
+    if (!goes_on)
+    {
+        pb_int_abort_dl();
+    }
     esp_err_t file_state = pb_check_file(filename);
 
     /* quite unexpected. should not happen, but play anyway */
     if (file_state == PB_ERR_GOOD_FILE)
     {
+        pb_int_abort_dl();
         pb_int_play_file(filename, req->uid);
+        free(filename);
+        return ESP_OK;
+    }
+
+    if (nfc_get_current_uid() != req->uid)
+    {
+        /* several figures in quick succession: only the one that is there */
+        ESP_LOGI(TAG, "Figure taken off before its download");
+        if (goes_on)
+        {
+            pb_dl_linger(PB_DL_LINGER_MS);
+        }
         free(filename);
         return ESP_OK;
     }
 
     ESP_LOGI(TAG, "requested file shall be downloaded first: '%s'", filename);
 
-    /* if there is already a download running, cancel it first */
-    pb_int_abort_dl();
-
     /* right after power on (tonie already on the box) or a WiFi drop: wait
        for WiFi and teddyCloud instead of failing at once with the network
        error sound */
-    if (cloud_is_enabled() && !cloud_is_ready())
+    if (!goes_on && cloud_is_enabled() && !cloud_is_ready())
     {
         ESP_LOGI(TAG, "Waiting for WiFi and teddyCloud before the download...");
         ledman_change("checking");
@@ -1831,7 +2200,7 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         {
             vTaskDelay(pdMS_TO_TICKS(200));
             taskwatch_feed(pb_taskwatch);
-            if (nfc_get_current_uid() != req->uid)
+            if (pb_wait_is_over(req->uid))
             {
                 ESP_LOGI(TAG, "Figure taken off while waiting for the network");
                 free(filename);
@@ -1842,12 +2211,15 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         ESP_LOGI(TAG, "Network %s", cloud_is_ready() ? "ready" : "still not ready, trying anyway");
     }
 
-    ESP_LOGI(TAG, "initiate download");
+    ESP_LOGI(TAG, "%s", goes_on ? "download goes on" : "initiate download");
     /* the read-ahead's kept blocks from an earlier tonie: this playback
        reads without them, and the pipeline and TLS need the memory (log 28:
        decoder task not created, then every TLS read failed, 32 KB short) */
     readahead_pool_release();
-    current_dl_req = cloud_content_download(req->uid, req->token);
+    if (!goes_on)
+    {
+        current_dl_req = cloud_content_download(req->uid, req->token);
+    }
 
     if (!pb_default_content && pb_last_nfc_uid != req->uid)
     {
@@ -1871,6 +2243,7 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
     bool proceed = false;
     bool waiting = true;
     bool aborted = false;
+    bool moved = false; /* the position was looked at again, or a chapter jump */
     uint32_t start_pos = (pb_default_content ? 0 : pb_last_play_position) + PB_MIN_DL_BLOCKS;
     /* cloud unreachable or no time sync yet: do not block the playback thread forever */
     int connect_wait = PB_DL_CONNECT_TIMEOUT_MS / 100;
@@ -1880,6 +2253,16 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
         vTaskDelay(100 / portTICK_PERIOD_MS);
         /* a slow download that is still coming is no hang */
         taskwatch_feed(pb_taskwatch);
+        if (pb_wait_is_over(req->uid))
+        {
+            /* else the next figure would wait for this one's download. That
+               one goes on for a moment, the request in the queue decides */
+            ESP_LOGI(TAG, "Figure taken off while waiting for its download");
+            pb_dl_linger(PB_DL_LINGER_MS);
+            free(filename);
+            ledman_change("idle");
+            return ESP_OK;
+        }
         switch (cloud_content_get_state(current_dl_req))
         {
         case CC_STATE_INIT:
@@ -1932,6 +2315,24 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
                 PB_LAST_SET(pb_last_play_position = 0);
                 start_pos = PB_MIN_DL_BLOCKS;
             }
+            if (current_dl_req->started_over && start_pos != PB_MIN_DL_BLOCKS && !moved &&
+                current_dl_req->received >= TONIEFILE_FRAME_SIZE)
+            {
+                /* the position counts only for the same content */
+                moved = true;
+                uint32_t id = pb_file_audio_id(current_dl_req->tmpname);
+                if (!id || id != pb_last_audio_id)
+                {
+                    ESP_LOGI(TAG, "Other content now: playing from its start");
+                    PB_LAST_SET(pb_last_play_position = 0);
+                    start_pos = PB_MIN_DL_BLOCKS;
+                }
+            }
+            if (!pb_default_content && pb_wait_apply_chapters(current_dl_req))
+            {
+                moved = true;
+                start_pos = pb_last_play_position + PB_MIN_DL_BLOCKS;
+            }
             if (current_dl_req->received / 4096 > start_pos)
             {
                 ESP_LOGI(TAG, "Download in progress, enough blocks received");
@@ -1982,9 +2383,36 @@ static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
     return ret;
 }
 
+static esp_err_t pb_req_handle_play_token(pb_req_play_token_t *req)
+{
+    pb_wait_set(!pb_playing);
+    esp_err_t ret = pb_wait_and_play(req);
+    pb_wait_end(req->uid);
+    return ret;
+}
+
 static esp_err_t pb_req_handle_stop(pb_req_stop_t *req)
 {
-    pb_int_stop();
+    if (req->figure_gone && !pb_closing && pb_dl_running(current_dl_req) && !current_dl_req->is_stream)
+    {
+        /* the reader may only have lost it for a moment (#149) */
+        pb_int_stop_ex(true);
+        pb_dl_linger(PB_DL_LINGER_MS);
+    }
+    else
+    {
+        pb_int_stop();
+    }
+    if (pb_closing)
+    {
+        /* the last request: the LED already fades out */
+        pb_closed = true;
+        return ESP_OK;
+    }
+    /* the event of the end, which does this otherwise, was dropped with the
+       others: the LED went on blinking for a download or a failed figure
+       that was taken off */
+    ledman_change("idle");
     return ESP_OK;
 }
 
@@ -2069,6 +2497,12 @@ void pb_mainthread(void *arg)
             }
         }
 
+        if (pb_dl_end_at && (int32_t)(xTaskGetTickCount() - pb_dl_end_at) >= 0)
+        {
+            ESP_LOGI(TAG, "Figure stays away, its download ends");
+            pb_int_abort_dl();
+        }
+
         pb_audio_rate_check();
         pb_decoder_load_log();
 
@@ -2121,7 +2555,7 @@ void pb_mainthread(void *arg)
         {
             TickType_t age = xTaskGetTickCount() - pb_startup_since;
             /* pb_playing comes with the "Run" event a moment after the start */
-            if ((!pb_playing && age >= pdMS_TO_TICKS(1000)) || !pb_default_content ||
+            if (pb_closing || (!pb_playing && age >= pdMS_TO_TICKS(1000)) || !pb_default_content ||
                 age >= pdMS_TO_TICKS(PB_STARTUP_JINGLE_MAX_MS))
             {
                 pb_startup_jingle = false;
@@ -2133,7 +2567,10 @@ void pb_mainthread(void *arg)
         }
         if (!hold && xQueueReceive(playback_queue, &req, 0) == pdTRUE)
         {
-            switch (req->type)
+            /* a figure placed in the moment of the power off: its token was
+               still being stored, the request came after the last stop and
+               played from the card that is unmounted */
+            switch (pb_closing && req->type != PB_REQ_TYPE_STOP ? 0 : req->type)
             {
             case PB_REQ_TYPE_PLAY:
                 pb_req_handle_play((pb_req_play_t *)req);
@@ -2156,151 +2593,94 @@ void pb_mainthread(void *arg)
             }
         }
 
-        audio_event_iface_msg_t msg;
-        if (audio_event_iface_listen(evt, &msg, 0) == ESP_OK)
+        pb_pipe_event_t ev;
+        if (pb_pipe_get_event(&ev))
         {
-            switch (msg.source_type)
+            const char *source = ev.output ? "I²S" : "OPUS";
+            switch (ev.type)
             {
+            case PB_PIPE_EV_FORMAT:
+                /* decoder buffers are allocated now */
+                pb_mempeak_release();
+                memdiag_log("playback running");
+                pb_pipe_apply_format();
+                break;
+            case PB_PIPE_EV_PAUSED:
+                ESP_LOGW(TAG, "[Event] [%s] Pause", source);
+                if (ev.output)
+                {
+                    pb_i2s_paused = true;
+                }
+                pb_playing = true;
+                dac3100_set_mute(true);
+                pb_led_download = false;
+                if (!pb_default_content)
+                {
+                    ledman_change("idle");
+                }
+                break;
+            case PB_PIPE_EV_RUNNING:
+                ESP_LOGW(TAG, "[Event] [%s] Run", source);
+                if (ev.output)
+                {
+                    pb_i2s_paused = false;
+                    if (!pb_default_content)
+                    {
+                        rtnl_event(RTNL3_PLAYBACK_STARTED);
+                    }
+                }
+                pb_playing = true;
+                dac3100_set_mute(false);
+                if (!pb_default_content)
+                {
+                    pb_led_download = pb_dl_running(current_dl_req);
+                    ledman_change(pb_led_download ? "playing download" : "playing");
+                }
+                break;
+            case PB_PIPE_EV_STOPPED:
+            case PB_PIPE_EV_FINISHED:
+                ESP_LOGW(TAG, "[Event] [%s] Stop", source);
+                pb_mempeak_release();
+                if (ev.output)
+                {
+                    if (!pb_default_content)
+                    {
+                        rtnl_event(RTNL3_PLAYBACK_STOPPED);
+                    }
+                    dac3100_set_mute(true);
+                    pb_led_download = false;
+                    if (!pb_default_content)
+                    {
+                        ledman_change("idle");
+                    }
+                    cloud_content_req_t *dl = current_dl_req;
+                    if (!pb_default_content && dl && dl->is_stream && !dl->abort && !pb_dl_running(dl) &&
+                        ev.type == PB_PIPE_EV_FINISHED)
+                    {
+                        pb_stream_ended(dl->received, dl->end_us);
+                    }
+                    pb_default_content = false;
+                    /* as in pb_int_stop(): still busy until the file is closed
+                       and a finished download has its name */
+                    pb_stopping = true;
+                    pb_playing = false;
+                    pb_progress_reset();
+                    pb_pipe_reset_finished();
+
+                    /* close handle and free stuff, if not done before */
+                    pb_toniefile_close(&pb_toniefile_info);
+                    /* stop any pending download and close file handles */
+                    pb_int_abort_dl();
+                    pb_stopping = false;
+                }
+                break;
+            case PB_PIPE_EV_ERROR:
+                ESP_LOGW(TAG, "[Event] [%s] %d", source, ev.code);
+                pb_mempeak_release();
+                break;
             default:
-                ESP_LOGI(TAG, "[ * ] Receive info from %d", msg.source_type);
+                ESP_LOGW(TAG, "[Event] [%s] %d", source, ev.code);
                 break;
-            case PERIPH_ID_SDCARD:
-            {
-                switch (msg.cmd)
-                {
-                case SDCARD_STATUS_UNKNOWN:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_UNKNOWN");
-                    break;
-                case SDCARD_STATUS_CARD_DETECT_CHANGE:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_CARD_DETECT_CHANGE");
-                    break;
-                case SDCARD_STATUS_MOUNTED:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_MOUNTED");
-                    break;
-                case SDCARD_STATUS_UNMOUNTED:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_UNMOUNTED");
-                    break;
-                case SDCARD_STATUS_MOUNT_ERROR:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_MOUNT_ERROR");
-                    break;
-                case SDCARD_STATUS_UNMOUNT_ERROR:
-                    ESP_LOGI(TAG, "SDCARD_STATUS_UNMOUNT_ERROR");
-                    break;
-                }
-                break;
-            }
-            case AUDIO_ELEMENT_TYPE_ELEMENT:
-            {
-                if (msg.cmd == AEL_MSG_CMD_REPORT_MUSIC_INFO)
-                {
-                    // msg.source == (void *)music_decoder &&
-                    audio_element_info_t music_info = {0};
-                    if (audio_element_getinfo(music_decoder, &music_info) == ESP_OK)
-                    {
-                        ESP_LOGI(TAG, "[ * ] Receive music info from decoder, sample_rates=%d, bits=%d, ch=%d",
-                                 music_info.sample_rates, music_info.bits, music_info.channels);
-                        /* decoder buffers are allocated now */
-                        pb_mempeak_release();
-                        memdiag_log("playback running");
-                        audio_element_setinfo(i2s_stream_writer, &music_info);
-                        if (i2s_stream_set_clk(i2s_stream_writer, music_info.sample_rates, music_info.bits, music_info.channels) != ESP_OK)
-                        {
-                            ESP_LOGE(TAG, "Failed to set I²S rate");
-                        }
-                    }
-                }
-                else if (msg.cmd == AEL_MSG_CMD_REPORT_STATUS)
-                {
-                    const char *source = "???";
-                    if (msg.source == (void *)i2s_stream_writer)
-                    {
-                        source = "I²S";
-                    }
-                    if (msg.source == (void *)music_decoder)
-                    {
-                        source = "OPUS";
-                    }
-
-                    switch ((int)msg.data)
-                    {
-                    case AEL_STATUS_STATE_PAUSED:
-                        ESP_LOGW(TAG, "[Event] [%s] Pause", source);
-                        if (msg.source == (void *)i2s_stream_writer)
-                        {
-                            pb_i2s_paused = true;
-                        }
-                        pb_playing = true;
-                        dac3100_set_mute(true);
-                        pb_led_download = false;
-                        if (!pb_default_content)
-                        {
-                            ledman_change("idle");
-                        }
-                        break;
-                    case AEL_STATUS_STATE_RUNNING:
-                        ESP_LOGW(TAG, "[Event] [%s] Run", source);
-                        if (msg.source == (void *)i2s_stream_writer)
-                        {
-                            pb_i2s_paused = false;
-                            if (!pb_default_content)
-                            {
-                                rtnl_event(RTNL3_PLAYBACK_STARTED);
-                            }
-                        }
-                        pb_playing = true;
-                        dac3100_set_mute(false);
-                        if (!pb_default_content)
-                        {
-                            pb_led_download = pb_dl_running(current_dl_req);
-                            ledman_change(pb_led_download ? "playing download" : "playing");
-                        }
-                        break;
-                    case AEL_STATUS_STATE_STOPPED:
-                    case AEL_STATUS_STATE_FINISHED:
-                        ESP_LOGW(TAG, "[Event] [%s] Stop", source);
-                        pb_mempeak_release();
-                        if (msg.source == (void *)i2s_stream_writer)
-                        {
-                            if (!pb_default_content)
-                            {
-                                rtnl_event(RTNL3_PLAYBACK_STOPPED);
-                            }
-                            dac3100_set_mute(true);
-                            pb_led_download = false;
-                            if (!pb_default_content)
-                            {
-                                ledman_change("idle");
-                            }
-                            cloud_content_req_t *dl = current_dl_req;
-                            if (!pb_default_content && dl && dl->is_stream && !dl->abort && !pb_dl_running(dl) &&
-                                (int)msg.data == AEL_STATUS_STATE_FINISHED)
-                            {
-                                pb_stream_ended(dl->received, dl->end_us);
-                            }
-                            pb_default_content = false;
-                            pb_playing = false;
-                            pb_progress_reset();
-                            audio_pipeline_reset_ringbuffer(pipeline);
-                            audio_pipeline_reset_elements(pipeline);
-                            audio_pipeline_change_state(pipeline, AEL_STATE_INIT);
-
-                            /* close handle and free stuff, if not done before */
-                            pb_toniefile_close(&pb_toniefile_info);
-                            /* stop any pending download and close file handles */
-                            pb_int_abort_dl();
-                        }
-                        break;
-                    default:
-                        ESP_LOGW(TAG, "[Event] [%s] %d", source, (int)msg.data);
-                        if ((int)msg.data == AEL_STATUS_ERROR_PROCESS || (int)msg.data == AEL_STATUS_ERROR_OPEN)
-                        {
-                            pb_mempeak_release();
-                        }
-                        break;
-                    }
-                }
-                break;
-            }
             }
         }
     }
@@ -2312,51 +2692,8 @@ void pb_init(esp_periph_set_handle_t set)
 
     playback_queue = xQueueCreate(PB_QUEUE_SIZE, sizeof(char *));
     ESP_LOGI(TAG, "Create audio pipeline for playback");
-    audio_pipeline_cfg_t pipeline_cfg = DEFAULT_AUDIO_PIPELINE_CONFIG();
-    pipeline = audio_pipeline_init(&pipeline_cfg);
-    mem_assert(pipeline);
-
     pb_mon_start();
-    i2s_stream_cfg_t i2s_cfg = I2S_STREAM_CFG_DEFAULT();
-    i2s_cfg.type = AUDIO_STREAM_WRITER;
-    /* DMA buffering: 4 x 512 frames */
-    i2s_cfg.chan_cfg.dma_desc_num = 4;
-    i2s_cfg.chan_cfg.dma_frame_num = 512;
-
-    i2s_stream_writer = i2s_stream_init(&i2s_cfg);
-
-    opus_decoder_cfg_t opus_dec_cfg = DEFAULT_OPUS_DECODER_CONFIG();
-    opus_dec_cfg.stack_in_ext = false;
-    /* was 200, which FreeRTOS clamped to the highest priority; IDF 5 asserts instead */
-    opus_dec_cfg.task_prio = configMAX_PRIORITIES - 1;
-    /* PCM between decoder and I2S: 4096 bytes were only 21 ms at 48 kHz stereo,
-       an SD access that took longer while a download wrote was audible */
-    opus_dec_cfg.out_rb_size = 8 * 1024;
-    /* core 0 has WiFi, lwIP, esp_timer and the I2S output: the decoder on the
-       mostly idle core 1 does not delay the output */
-    opus_dec_cfg.task_core = 1;
-    if (settings_get()->decoder_celt)
-    {
-        music_decoder = tb_opus_dec_init(opus_dec_cfg.task_core, opus_dec_cfg.task_prio);
-    }
-    else
-    {
-        music_decoder = decoder_opus_init(&opus_dec_cfg);
-    }
-
-    audio_pipeline_register(pipeline, music_decoder, "dec");
-    audio_pipeline_register(pipeline, i2s_stream_writer, "i2s");
-
-    const char *link_tag[2] = {"dec", "i2s"};
-    audio_pipeline_link(pipeline, &link_tag[0], 2);
-    audio_element_set_read_cb(music_decoder, &pb_toniefile_cbr, &pb_toniefile_info);
-
-    ESP_LOGI(TAG, "Set up  event listener");
-    audio_event_iface_cfg_t evt_cfg = AUDIO_EVENT_IFACE_DEFAULT_CFG();
-    evt = audio_event_iface_init(&evt_cfg);
-
-    audio_pipeline_set_listener(pipeline, evt);
-    audio_event_iface_set_listener(esp_periph_set_get_event_iface(set), evt);
+    ESP_ERROR_CHECK(pb_pipe_init(set, pb_toniefile_read, &pb_toniefile_info));
 
     xTaskCreatePinnedToCore(pb_mainthread, "[TB] Playback", PB_TASK_STACK, NULL, PB_TASK_PRIO, NULL, tskNO_AFFINITY);
 }

@@ -381,7 +381,6 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(j, "update_hour", s->update_hour);
     cJSON_AddNumberToObject(j, "update_battery", s->update_battery);
     cJSON_AddNumberToObject(j, "freshness_interval", s->freshness_min);
-    cJSON_AddStringToObject(j, "decoder", s->decoder_celt ? "celt" : "adf");
     cJSON_AddNumberToObject(j, "cpu_mhz", s->cpu_mhz);
     cJSON_AddNumberToObject(j, "download_playing", s->dl_playing_kib_s);
     cJSON_AddBoolToObject(j, "readahead", s->readahead);
@@ -646,9 +645,26 @@ static bool get_int(cJSON *o, const char *key, int min, int max, int *out)
     return true;
 }
 
+/* saving and changing to the original firmware restart the box: that cut a
+   running online update off, without a word */
+static bool update_runs(httpd_req_t *req)
+{
+    if (!fw_fetch_running())
+    {
+        return false;
+    }
+    send_result(req, false, L("An update is being installed, please try again when it is done",
+                              "Gerade wird ein Update installiert, bitte danach noch einmal versuchen"));
+    return true;
+}
+
 static esp_err_t save_handler(httpd_req_t *req)
 {
     touch();
+    if (update_runs(req))
+    {
+        return ESP_OK;
+    }
     size_t len = 0;
     char *body = read_body(req, &len);
     cJSON *o = body ? cJSON_Parse(body) : NULL;
@@ -675,6 +691,23 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         cJSON_Delete(o);
         return send_result(req, false, L("No WiFi given", "Kein WLAN angegeben"));
+    }
+    /* cut to the size of its field, a password would just not work */
+    const struct { const char *key; size_t size; } fields[] = {
+        {"wifi_ssid", sizeof(ssid)}, {"wifi_pass", sizeof(wpass)}, {"cloud_host", sizeof(s->cloud_host)},
+        {"mqtt_host", sizeof(s->mqtt_host)}, {"mqtt_user", sizeof(s->mqtt_user)}, {"mqtt_pass", sizeof(s->mqtt_pass)},
+        {"mqtt_topic", sizeof(s->mqtt_topic)}, {"ha_discovery_prefix", sizeof(s->ha_discovery_prefix)}, {"timezone", sizeof(s->timezone)}};
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+    {
+        const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, fields[i].key));
+        if (t && strlen(t) >= fields[i].size)
+        {
+            cJSON_Delete(o);
+            char msg[80];
+            snprintf(msg, sizeof(msg), L("Too long (at most %u characters): %s", "Zu lang (höchstens %u Zeichen): %s"),
+                     (unsigned)fields[i].size - 1, fields[i].key);
+            return send_result(req, false, msg);
+        }
     }
     /* validate everything before anything is stored */
     char chost[sizeof(s->cloud_host)] = "", mhost[sizeof(s->mqtt_host)] = "";
@@ -749,7 +782,7 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         s->volume_max_hdp = v;
     }
-    if (get_int(o, "volume_min_db", -64, -20, &v))
+    if (get_int(o, "volume_min_db", -64, -20, &v) && (v == -64 || v >= -40))
     {
         s->volume_min_db = v;
     }
@@ -825,11 +858,6 @@ static esp_err_t save_handler(httpd_req_t *req)
     if (cJSON_IsBool(ep))
     {
         s->ears_poweroff = cJSON_IsTrue(ep);
-    }
-    cJSON *dec = cJSON_GetObjectItemCaseSensitive(o, "decoder");
-    if (cJSON_IsString(dec) && (!strcmp(dec->valuestring, "adf") || !strcmp(dec->valuestring, "celt")))
-    {
-        s->decoder_celt = !strcmp(dec->valuestring, "celt");
     }
     if (get_int(o, "cpu_mhz", 160, 240, &v) && (v == 160 || v == 240))
     {
@@ -1027,6 +1055,10 @@ static volatile bool original_requested = false;
 static esp_err_t original_handler(httpd_req_t *req)
 {
     touch();
+    if (update_runs(req))
+    {
+        return ESP_OK;
+    }
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"ok\":true}");
     original_requested = true;
@@ -1164,6 +1196,11 @@ static void dns_task(void *arg)
         struct sockaddr_in from;
         socklen_t from_len = sizeof(from);
         int len = recvfrom(sock, buf, sizeof(buf) - 16, 0, (struct sockaddr *)&from, &from_len);
+        if (len < 0)
+        {
+            vTaskDelay(pdMS_TO_TICKS(100)); /* an error comes back at once, again and again */
+            continue;
+        }
         if (len < 12 || (buf[2] & 0x80) || buf[4] != 0 || buf[5] != 1)
         {
             continue; /* not a query with exactly one question */
@@ -1253,6 +1290,11 @@ static void mdns_task(void *arg)
         struct sockaddr_in from;
         socklen_t from_len = sizeof(from);
         int len = recvfrom(sock, in, sizeof(in), 0, (struct sockaddr *)&from, &from_len);
+        if (len < 0)
+        {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
         bool legacy = ntohs(from.sin_port) != MDNS_PORT;
         int n = mdns_min_answer(in, len, mdns_host, ip, legacy, out, sizeof(out));
         mdns_send(sock, legacy ? &from : &group, out, n);
@@ -1410,6 +1452,7 @@ void setup_portal_run(void)
                 if (bat_low >= 3)
                 {
                     ESP_LOGW(TAG, "Battery critical in setup mode (%" PRIu32 " mV), switching off", vbat);
+                    charge_lock();
                     httpd_stop(server);
                     esp_wifi_stop();
                     return;

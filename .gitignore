@@ -5,6 +5,7 @@ idf-extra
 idf-extra-src
 teddybox/build
 teddybox/build-debug
+teddybox/build-adf
 teddybox/managed_components
 # written by the component manager when it fetches jsmn, nghttp and zlib
 teddybox/dependencies.lock
@@ -22,6 +23,22 @@ tests/host/test_*
 !tests/host/test_*.mjs
 __pycache__/
 tests/host/dac_sim/test_dac
+tests/host/box_sim/sim
+tests/host/box_sim/build/
+tests/host/box_sim/days
+tests/host/box_sim/build_days/
+tests/host/box_sim/ops
+tests/host/box_sim/ops_mosquitto
+tests/host/box_sim/build_mosquitto/
+tests/host/setup_sim/sim
+tests/host/setup_sim/build_setup/
+tests/host/setup_sim/portal_copy.c
+tests/host/box_sim/build_ops/
+tests/host/power_sim/box
+tests/host/power_sim/test_replace
+tests/host/power_sim/build/
+tests/host/ota_sim/sim
+tests/host/ota_sim/boot_copy.c
 tests/host/nfc_sim/sim
 tests/host/nfc_sim/sim2
 tests/host/accel_sim/sim
@@ -30,7 +47,11 @@ tests/host/accel_sim/stub/accel.h
 tests/host/test_battery_pct
 tests/host/fuzz/fuzz_*
 !tests/host/fuzz/fuzz_*.c
+tests/host/fuzz/taf_read_copy.c
+tests/host/fuzz/portal_copy.c
+tests/host/fuzz/build_portal/
 tests/host/fuzz/crash-*
 tests/host/fuzz/leak-*
 tests/host/fuzz/timeout-*
 tests/host/fuzz/oom-*
+tests/host/lock_sim/sim

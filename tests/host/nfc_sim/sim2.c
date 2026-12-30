@@ -89,7 +89,7 @@ trf7962a_t audio_board_get_trf(void) { return (trf7962a_t)1; }
 static int n_play, n_stop; static uint64_t played[8]; static double play_at[8], stop_at[8];
 void pb_play_content(uint64_t uid) { if (n_play < 8) { played[n_play] = uid; play_at[n_play] = now_ms; } n_play++; if (sim_verbose) printf("%8.3fs  >> play %016llX\n", sim_now(), (unsigned long long)uid); }
 void pb_play_content_token(uint64_t uid, const uint8_t *tok) {}
-void pb_stop(void) { if (n_stop < 8) stop_at[n_stop] = now_ms; n_stop++; if (sim_verbose) printf("%8.3fs  >> stop\n", sim_now()); }
+void pb_figure_gone(void) { if (n_stop < 8) stop_at[n_stop] = now_ms; n_stop++; if (sim_verbose) printf("%8.3fs  >> stop\n", sim_now()); }
 
 #define A 0xE004035000112233ULL
 #define B 0xE004035044556677ULL

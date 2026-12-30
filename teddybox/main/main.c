@@ -49,6 +49,7 @@
 #include "settings.h"
 #include "sfx.h"
 #include "battery.h"
+#include "charger_sound.h"
 #include "bootsel.h"
 #include "control.h"
 #include "rtnl.h"
@@ -57,6 +58,8 @@
 #include "sleep_timer.h"
 #include "mqtt_ha.h"
 #include "tc_remote.h"
+#include "ofw_patch.h"
+#include "tonie_names.h"
 #include "setup_portal.h"
 
 #include "config.h"
@@ -265,6 +268,16 @@ void ctrl_request_setup(void)
     ctrl_setup_request = true;
 }
 
+/* A restart by the ears is asked of the main loop first, which closes and
+   unmounts the card like a power off (#181). It takes over within
+   EARS_ASK_MS, else it hangs: then directly from the I/O task, as after
+   EARS_LEAVE_MS if closing the card does not end. */
+#define EARS_ASK_MS 3000
+#define EARS_LEAVE_MS 30000
+static volatile bool ctrl_restart_request = false;
+/* the main loop is on its way out: restart, setup, original firmware, off */
+static volatile bool leaving = false;
+
 /* feedback for the main loop (EG_RESTART_ARMED, EG_OFW_ARMED, EG_CANCELLED) */
 static volatile int ears_signal = EG_NONE;
 
@@ -276,8 +289,26 @@ static volatile int ears_signal = EG_NONE;
 static void ears_step(void)
 {
     static ear_gesture_t g;
+    static eg_action_t leave = EG_NONE;
+    static int64_t leave_asked;
     {
         int64_t now = esp_timer_get_time();
+        if (leave != EG_NONE && now - leave_asked >= (leaving ? EARS_LEAVE_MS : EARS_ASK_MS) * 1000LL)
+        {
+            ESP_LOGE(TAG, "The main loop does not react, restarting without unmounting the SD card");
+            rtc_checksum_update();
+            if (leave == EG_OFW)
+            {
+                bootsel_boot_original();
+                /* only returns on error */
+                ledman_change("failed");
+                leave = EG_NONE;
+            }
+            else
+            {
+                esp_restart();
+            }
+        }
         eg_action_t a = ear_gesture_step(&g, now, audio_board_ear_big(), audio_board_ear_small(),
                                          !accel_working() || accel_upside_down());
         switch (a)
@@ -296,17 +327,15 @@ static void ears_step(void)
             break;
         case EG_RESTART:
             ESP_LOGW(TAG, "Restart (both ears upside down)");
-            rtc_checksum_update();
-            vTaskDelay(pdMS_TO_TICKS(200));
-            esp_restart();
+            leave = a;
+            leave_asked = now;
+            ctrl_restart_request = true;
             break;
         case EG_OFW:
             ESP_LOGW(TAG, "Switching to the original firmware (both ears upside down)");
-            pb_stop();
-            rtc_checksum_update();
-            bootsel_boot_original();
-            /* only returns on error */
-            ledman_change("failed");
+            leave = a;
+            leave_asked = now;
+            ctrl_request_boot_original();
             break;
         case EG_POWEROFF:
             if (settings_get()->ears_poweroff)
@@ -518,20 +547,14 @@ static void apply_board_settings(void)
    writing (log 6, 17 Dec: check started right before the restart). */
 static void storage_stop(void)
 {
-    if (pb_is_busy())
+    /* until the stop is done, not only until playback ended: a finished
+       download is renamed from .tmp to the tonie file during the stop
+       (log 15 Dec: power off right after "Check file '...tmp'"). Nothing
+       starts after it: a figure placed while the box switched off played on
+       from the card that was to be unmounted. */
+    if (!pb_shutdown(3000))
     {
-        pb_stop();
-        /* until the stop is done, not only until playback ended: a finished
-           download is renamed from .tmp to the tonie file during the stop
-           (log 15 Dec: power off right after "Check file '...tmp'") */
-        for (int t = 0; t < 30 && pb_is_busy(); t++)
-        {
-            vTaskDelay(pdMS_TO_TICKS(100));
-        }
-        if (pb_is_busy())
-        {
-            ESP_LOGW(TAG, "Playback still running after 3 s, going on");
-        }
+        ESP_LOGW(TAG, "Playback still running after 3 s, going on");
     }
     bool verify_idle = taf_verify_stop(); /* a background check reading the card ends first */
     settings_save_now();
@@ -543,7 +566,7 @@ static void storage_stop(void)
        restarts the box instead of switching it off. The playback is asked
        again here, it had the cloud wait to finish its stop. Logged before
        the SD log stops, so the reason is in it. */
-    bool pb_idle = !pb_is_busy();
+    bool pb_idle = pb_shutdown(0);
     /* the read-ahead task of the stopped playback ends on its own once its
        SD read returns (readahead_destroy does not wait) */
     for (int t = 0; t < 20 && readahead_busy(); t++)
@@ -551,11 +574,17 @@ static void storage_stop(void)
         vTaskDelay(pdMS_TO_TICKS(50));
     }
     bool ra_idle = !readahead_busy();
-    bool unmount = cloud_idle && pb_idle && verify_idle && ra_idle;
+    bool names_idle = tonie_names_close();
+    for (int t = 0; t < 20 && !names_idle; t++)
+    {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        names_idle = tonie_names_close();
+    }
+    bool unmount = cloud_idle && pb_idle && verify_idle && ra_idle && names_idle;
     if (!unmount)
     {
-        ESP_LOGW(TAG, "SD card not unmounted, still busy:%s%s%s%s", cloud_idle ? "" : " cloud task", pb_idle ? "" : " playback",
-                 verify_idle ? "" : " file check", ra_idle ? "" : " read-ahead");
+        ESP_LOGW(TAG, "SD card not unmounted, still busy:%s%s%s%s%s", cloud_idle ? "" : " cloud task", pb_idle ? "" : " playback",
+                 verify_idle ? "" : " file check", ra_idle ? "" : " read-ahead", names_idle ? "" : " names");
     }
     sdlog_stop();
     if (unmount)
@@ -568,8 +597,40 @@ static void storage_stop(void)
     }
 }
 
+/* the main loop's 100 ms; while the charger sound plays in steps of 20 ms for
+   its second tone and the fade */
+static void loop_wait(charger_sound_t *c)
+{
+    static uint32_t tone;
+    for (int i = 0; i < 5; i++)
+    {
+        if (!charger_sound_active(c))
+        {
+            vTaskDelay(pdMS_TO_TICKS(100 - i * 20));
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+        /* the charger state itself is only looked at by the loop */
+        switch (charger_sound_step(c, esp_timer_get_time(), c->last))
+        {
+        case CHARGER_SOUND_TONE2:
+            tone = dac3100_tone(CHARGER_SOUND_F2_HZ, CHARGER_SOUND_T2_MS);
+            break;
+        case CHARGER_SOUND_FADE:
+            if (!dac3100_tone_fade(tone, c->fade_ms, CHARGER_SOUND_T2_MS))
+            {
+                charger_sound_stop(c); /* an ear beep took over */
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 void app_main(void)
 {
+    bool remotes_on = false; /* Home Assistant and teddyCloud's remote control run */
     sdlog_init(); /* debug build: the log also to the SD card */
     /* a timer wake is the charger check or the nightly update; everything
        else than a due update goes straight back to sleep */
@@ -586,8 +647,13 @@ void app_main(void)
     const bool battery_test = charge_battery_test_enabled();
     audio_board_set_battery_test(battery_test);
     bool battery_test_start = false;
-    const bool maint_mode = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
-    audio_board_set_timer_wakeup(maint_sleep_us());
+    /* switched off because the battery was empty, and not charged since: no
+       start and no nightly update (#173). A new firmware on probation has to
+       start, see below. */
+    bool locked = charge_locked() && !ota_on_probation();
+    const bool maint_mode = !locked && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
+    /* locked: no wake for an update that is overdue */
+    audio_board_set_timer_wakeup(locked ? charge_lock_wake_us() : maint_sleep_us());
     /* 28 Nov: a test firmware, installed and then put on the charger, went
        straight back to sleep before it had confirmed itself; the next start
        rolled it back to the previous one. On probation: always start. */
@@ -596,7 +662,8 @@ void app_main(void)
         /* switched off on the station: charging light until an ear is
            pressed (then start normally), the box is taken off or the nightly
            update is due (both: sleep) */
-        charge_display_result_t r = charge_display(maint_sleep_us());
+        charge_display_result_t r = charge_display(locked ? charge_lock_wake_us() + 1000000 : maint_sleep_us());
+        locked = locked && charge_locked();
         /* battery test: taken off (the station lost power), start and play */
         if (r == CHARGE_DISPLAY_REMOVED && battery_test)
         {
@@ -604,9 +671,16 @@ void app_main(void)
         }
         if (r != CHARGE_DISPLAY_START && !(r == CHARGE_DISPLAY_REMOVED && battery_test))
         {
-            audio_board_set_timer_wakeup(r == CHARGE_DISPLAY_TIMER ? 1000000ULL : maint_sleep_us());
+            audio_board_set_timer_wakeup(r == CHARGE_DISPLAY_TIMER ? 1000000ULL : locked ? charge_lock_wake_us() : maint_sleep_us());
             audio_board_sleep_again();
         }
+    }
+    if (locked)
+    {
+        ESP_LOGW(TAG, "Battery empty, not charged yet: not starting");
+        charge_lock_blink();
+        audio_board_set_timer_wakeup(charge_lock_wake_us());
+        audio_board_sleep_unstarted();
     }
     battery_test_start = battery_test_start || audio_board_battery_test_started();
 
@@ -646,8 +720,15 @@ void app_main(void)
     bootsel_init();
     discharge_init();
 
+#if CONFIG_TEDDYBOX_OWN_PIPELINE
+    /* no esp_periph task; its init also installs the GPIO interrupt service,
+       which the NFC reader needs */
+    esp_periph_set_handle_t set = NULL;
+    ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_install_isr_service(ESP_INTR_FLAG_LEVEL2));
+#else
     esp_periph_config_t periph_cfg = DEFAULT_ESP_PERIPH_SET_CONFIG();
     esp_periph_set_handle_t set = esp_periph_set_init(&periph_cfg);
+#endif
 
     ESP_LOGI(TAG, "Board init");
     audio_board_handle_t board_handle = audio_board_init();
@@ -701,6 +782,12 @@ void app_main(void)
     }
 
     /* first boot: no settings file yet */
+    bool ini = settings_recover_ini(), names = tonie_names_recover(), ca = ofw_patch_recover();
+    if (ini || names || ca)
+    {
+        ESP_LOGW(TAG, "Finished what was being saved when the power failed:%s%s%s", ini ? " settings" : "",
+                 names ? " names" : "", ca ? " CA in flash" : "");
+    }
     bool setup_mode = setup_requested || !settings_ini_exists();
     settings_load_ini();
     sdlog_start();
@@ -795,7 +882,7 @@ void app_main(void)
         mqtt_ha_init();
         tc_remote_init();
         maint_guard_start();
-        maint_run();
+        maint_run(storage_stop);
         /* Home Assistant shows the result (WiFi needs a few seconds, the run
            may have ended right away, e.g. battery too low) */
         maint_stage(L("result to Home Assistant", "Ergebnis an Home Assistant"));
@@ -844,10 +931,12 @@ void app_main(void)
     const int64_t poweroff_timeout = (int64_t)settings_get()->idle_timeout_s * 1000000LL;
     int64_t memdiag_next = esp_timer_get_time() + MEMDIAG_INTERVAL_US;
 
+    charger_sound_t charger_sound = {0};
+
     int tw_main = taskwatch_add("main loop", 30000);
     while (1)
     {
-        vTaskDelay(100 / portTICK_PERIOD_MS);
+        loop_wait(&charger_sound);
         taskwatch_feed(tw_main);
         charge_tick();
         discharge_tick();
@@ -863,6 +952,14 @@ void app_main(void)
 
         bool ear_big = audio_board_ear_big();
         bool ear_small = audio_board_ear_small();
+
+        if (charger_sound_step(&charger_sound, cur_time, battery_is_charging()) == CHARGER_SOUND_TONE1)
+        {
+            ESP_LOGI(TAG, "Charger connected, sound");
+            dac3100_set_mute(false);
+            dac3100_tone(CHARGER_SOUND_F1_HZ, CHARGER_SOUND_T1_MS);
+            remute_time = cur_time + (CHARGER_SOUND_TOTAL_MS + 100) * 1000LL;
+        }
 
         if (ear_big && !ear_big_prev)
         {
@@ -955,7 +1052,7 @@ void app_main(void)
             if (level < 0)
             {
                 ESP_LOGI(TAG, "Sleep timer: time is up, switching off");
-                pb_stop();
+                pb_shutdown(0);
                 break;
             }
             if (level < 1000)
@@ -1070,8 +1167,16 @@ void app_main(void)
             remute_time = 0;
             dac3100_set_mute(!pb_is_playing());
         }
+        /* a figure taken off: the end of its playback does not mute, the
+           amplifier stayed on until the next sound */
+        if (remute_time == 0 && !pb_is_playing() && !dac3100_is_muted())
+        {
+            dac3100_set_mute(true);
+        }
 
-        if (pb_is_playing() || ear_big || ear_small)
+        /* waiting for its download is not idle: the box switched off with a
+           figure on it (#178) */
+        if (pb_is_playing() || pb_is_waiting() || ear_big || ear_small)
         {
             last_activity_time = cur_time;
         }
@@ -1114,8 +1219,19 @@ void app_main(void)
                 ledman_change("idle");
             }
         }
+        if (ctrl_take_flag(&ctrl_restart_request))
+        {
+            ESP_LOGW(TAG, "Restarting");
+            leaving = true;
+            dac3100_set_mute(true);
+            storage_stop();
+            rtc_checksum_update();
+            vTaskDelay(pdMS_TO_TICKS(100));
+            esp_restart();
+        }
         if (ctrl_take_flag(&ctrl_setup_request))
         {
+            leaving = true;
             ESP_LOGW(TAG, "Restarting into setup mode (Home Assistant)");
             dac3100_set_mute(true);
             storage_stop();
@@ -1127,6 +1243,7 @@ void app_main(void)
         if (ctrl_take_flag(&ctrl_boot_original_request))
         {
             ESP_LOGW(TAG, "Switching to the original firmware");
+            leaving = true;
             dac3100_set_mute(true);
             storage_stop();
             rtc_checksum_update();
@@ -1143,6 +1260,7 @@ void app_main(void)
         {
             ESP_LOGW(TAG, "Battery critical (%lu mV), shutting down", (unsigned long)battery_get_mv());
             discharge_critical();
+            charge_lock();
             ledman_set_system(LED_SYSTEM_EMPTY); /* red until off */
             /* no new cloud step: with the tonie stopped the freshness check
                started next to the announcement (log 8, 18 Dec: TLS failed
@@ -1164,7 +1282,9 @@ void app_main(void)
         /* idle for 3 s: right after the startup sound the tonie on the box
            is about to start (~0.2 s later); a warning queued in that gap
            stopped it again (seen with "low at start") */
-        if (pb_is_playing())
+        /* a figure whose start was asked for, or that waits for its download:
+           the warning stopped it, and then the box stayed silent (#193) */
+        if (pb_is_playing() || pb_is_waiting() || pb_settling())
         {
             playing_until = cur_time;
         }
@@ -1194,9 +1314,9 @@ void app_main(void)
         rtc_checksum_update();
     }
 
-    tc_remote_shutdown();
-    mqtt_ha_shutdown();
+    remotes_on = true;
 shutdown:
+    leaving = true;
     /* plan the nightly update (needs the clock, set from teddyCloud) */
     maint_schedule_next();
     audio_board_set_timer_wakeup(maint_sleep_us());
@@ -1206,6 +1326,14 @@ shutdown:
        its download) before it is unmounted. Before, a tonie went on playing
        for the 10 s the cloud wait took, with the LED already off (log 27) */
     dac3100_set_mute(true);
+    if (remotes_on)
+    {
+        /* after the mute: with a broker that does not answer this takes
+           seconds, in which the box seemed to ignore the ears */
+        pb_shutdown(0);
+        tc_remote_shutdown();
+        mqtt_ha_shutdown();
+    }
     storage_stop();
     rtc_checksum_update();
 

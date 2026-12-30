@@ -200,7 +200,7 @@ static void nfc_play_token()
 
 static void nfc_stop()
 {
-    pb_stop();
+    pb_figure_gone();
 }
 
 /*
