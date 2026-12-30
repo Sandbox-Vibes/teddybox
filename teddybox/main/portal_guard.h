@@ -17,8 +17,9 @@
 esp_err_t portal_register(httpd_handle_t server, const httpd_uri_t *uri);
 
 /* remote: started from afar; name: the box in the home network
-   ("teddybox-xxxx", empty in the hotspot); ip: where the page is */
-void portal_guard_init(bool remote, const char *name, const char *ip);
+   ("teddybox-xxxx", empty in the hotspot); ip: where the page is;
+   restarting: once true, changes are refused, the restart would cut them off */
+void portal_guard_init(bool remote, const char *name, const char *ip, const volatile bool *restarting);
 bool portal_remote(void);
 
 /* the rules, without a web server */

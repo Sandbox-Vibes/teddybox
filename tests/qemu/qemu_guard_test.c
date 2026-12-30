@@ -18,7 +18,7 @@
 #include "setup_portal.h"
 
 static const char *TAG = "GDTEST";
-static volatile bool got_ip;
+static volatile bool got_ip, restarting;
 static void on_ip(void *a, esp_event_base_t b, int32_t c, void *d) { got_ip = true; }
 bool wifi_is_connected(void) { return got_ip; }
 
@@ -29,7 +29,7 @@ static esp_err_t ear(httpd_req_t *req)
 }
 static esp_err_t started_remote(httpd_req_t *req)
 {
-    portal_guard_init(true, "teddybox-ab12", "10.0.2.15");
+    portal_guard_init(true, "teddybox-ab12", "10.0.2.15", &restarting);
     return httpd_resp_sendstr(req, "ok");
 }
 static esp_err_t stack(httpd_req_t *req)
@@ -70,7 +70,7 @@ void app_main(void)
     hc.stack_size = 8192;
     hc.max_uri_handlers = 50;
     httpd_handle_t server;
-    portal_guard_init(false, "teddybox-ab12", "10.0.2.15");
+    portal_guard_init(false, "teddybox-ab12", "10.0.2.15", &restarting);
     ESP_ERROR_CHECK(httpd_start(&server, &hc));
     ESP_ERROR_CHECK(setup_portal_register(server));
     httpd_register_uri_handler(server, &(httpd_uri_t){.uri = "/test/ear", .method = HTTP_GET, .handler = ear});

@@ -1401,7 +1401,7 @@ void setup_portal_run(bool remote)
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
     hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
-    portal_guard_init(remote, mdns_host, in_home_net ? lan_ip : AP_IP);
+    portal_guard_init(remote, mdns_host, in_home_net ? lan_ip : AP_IP, &saved);
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {
@@ -1514,5 +1514,8 @@ void setup_portal_run(bool remote)
     ESP_LOGI(TAG, "Settings saved, restarting");
     /* let the response reach the phone */
     vTaskDelay(pdMS_TO_TICKS(1500));
+    /* an upload can still run next to an online update that is done: it ends
+       first, the restart must not cut off a write to the card */
+    httpd_stop(server);
     esp_restart();
 }

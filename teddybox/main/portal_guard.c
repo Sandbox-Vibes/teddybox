@@ -11,9 +11,11 @@ static const char *TAG = "Setup";
 static bool remote_start;
 static const char *box_name = "";
 static const char *box_ip = "";
+static const volatile bool *restart_soon;
 
-void portal_guard_init(bool remote, const char *name, const char *ip)
+void portal_guard_init(bool remote, const char *name, const char *ip, const volatile bool *restarting)
 {
+    restart_soon = restarting;
     remote_start = remote;
     box_name = name;
     box_ip = ip;
@@ -115,6 +117,10 @@ static bool __attribute__((noinline)) allowed(httpd_req_t *req)
     {
         ESP_LOGW(TAG, "Refused: %s from another web page", req->uri);
         return refuse(req, false, L("Not from the setup page", "Nicht von der Setup-Seite"));
+    }
+    if (req->method == HTTP_POST && restart_soon && *restart_soon)
+    {
+        return refuse(req, false, L("The box is restarting", "Die Box startet gerade neu"));
     }
     if (portal_needs_ear(req->uri, req->method == HTTP_POST, remote_start) && !backup_unlocked(req))
     {

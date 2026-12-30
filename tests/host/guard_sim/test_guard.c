@@ -59,6 +59,7 @@ const settings_t *settings_get(void) { return &st; }
 #undef refuse
 
 static int fails, checks;
+static bool restarting;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 static bool ran;
 static esp_err_t handler(httpd_req_t *r) { ran = true; return ESP_OK; }
@@ -92,7 +93,7 @@ int main(void)
     CHECK(!portal_origin_ok("http://192.168.1.9.evil.example", ip) && !portal_origin_ok("http://192.168.1.90", ip) && !portal_origin_ok("", ip));
 
     /* started with the ear at the box */
-    portal_guard_init(false, n, ip);
+    portal_guard_init(false, n, ip, &restarting);
     CHECK(call(5, HTTP_GET, "/", ip, NULL) && call(5, HTTP_GET, "/api/config", NULL, NULL));
     CHECK(call(5, HTTP_POST, "/api/save", ip, "http://192.168.1.9") && call(5, HTTP_POST, "/api/save", ip, NULL));
     CHECK(!call(5, HTTP_POST, "/api/save", ip, "http://evil.example") && !call(5, HTTP_POST, "/api/save", ip, "null"));
@@ -131,13 +132,15 @@ int main(void)
     CHECK(!call(6, HTTP_POST, "/api/firmware", ip, NULL));
 
     /* started from afar: reading is free, changing is not */
-    portal_guard_init(true, n, ip);
+    portal_guard_init(true, n, ip, &restarting);
     CHECK(call(5, HTTP_GET, "/api/config", ip, NULL) && call(5, HTTP_POST, "/api/backup/unlock", ip, NULL) && call(5, HTTP_POST, "/api/cloudcheck", ip, NULL));
     static const char *const change[] = {"/api/save", "/api/ca", "/api/ca/delete?for=boxine", "/api/original", "/api/tonie/upload?uid=1", "/api/tonie/delete?uid=1", "/api/log/delete", "/api/backup/unlockx"};
     for (size_t i = 0; i < sizeof(change) / sizeof(*change); i++) CHECK(!call(5, HTTP_POST, change[i], ip, NULL));
     ask(5);
     wait_ear(1000);
     for (size_t i = 0; i < sizeof(change) / sizeof(*change); i++) CHECK(call(5, HTTP_POST, change[i], ip, NULL) && !call(6, HTTP_POST, change[i], ip, NULL));
+    restarting = true; /* saved: nothing new is begun any more */
+    CHECK(!call(5, HTTP_POST, "/api/save", ip, NULL) && !strstr(body, "\"needs_ear\":true") && call(5, HTTP_GET, "/api/config", ip, NULL));
     printf("setup page guard: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
