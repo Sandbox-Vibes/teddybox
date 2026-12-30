@@ -71,7 +71,7 @@ static const ha_entity_t entities[] = {
     {"switch", "slap_reverse", "Slap reversed", "Klapsen umgekehrt",
      "\"value_template\":\"{{ 'ON' if value_json.slap_reverse else 'OFF' }}\",\"command_topic\":\"%s/cmd/slap_reverse\","
      "\"icon\":\"mdi:swap-horizontal\",\"entity_category\":\"config\""},
-    {"switch", "charge_led", "Charging light (switched off)", "Ladeanzeige (ausgeschaltet)",
+    {"switch", "charge_led", "Charging light", "Ladeanzeige",
      "\"value_template\":\"{{ 'ON' if value_json.charge_led else 'OFF' }}\",\"command_topic\":\"%s/cmd/charge_led\","
      "\"icon\":\"mdi:battery-charging-outline\",\"entity_category\":\"config\""},
     {"switch", "battery_test", "Battery test mode", "Akkutest-Modus",

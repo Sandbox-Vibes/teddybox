@@ -137,9 +137,9 @@ issues (templates "Idea", "Test report").
   - never while on the charger. The confirmation times keep the short dip
     when a figure starts (amplifier, WiFi, download; ~100 mV for half a
     minute) from counting as low
-- **Charging light while switched off** (`charge_led`, setup page Box →
-  "Ladeanzeige", **off by default, still being tested**): on the charging
-  station the LED lights dimmed orange (steady); dimmed green once the
+- **Charging light** (`charge_led`, setup page Box → "Charging light",
+  **off by default until it is validated**, #77): while the box is switched
+  off on the charging station, the LED lights dimmed orange (steady); dimmed green once the
   battery voltage shows the end of the charge (below) or, if that is not
   seen, the learned time for a full charge has passed (at least 30 min).
   The level itself cannot be read there: the reading is lifted by the charger
@@ -708,7 +708,7 @@ are the English ones; with `text_language = de` Home Assistant gets them in Germ
 | Headphones, WiFi signal | |
 | LED brightness, Slap (sensitivity), Slap reversed, Tilt (sensitivity), Speaker sound | settings, applied at once and saved to the INI |
 | Stop, Next/Previous chapter, Power off | buttons |
-| Charging light (switched off) | setting, see "Charging light while switched off" under "What works" |
+| Charging light | switch: on = the LED shows charging while the box is switched off on the station. Off by default, see "Charging light" under "What works" |
 | Battery test mode | setting, debug build only, see "Power" |
 | Start original firmware | button, disabled by default in Home Assistant |
 | Start setup | button: restarts into setup mode (in the home network, see "Setup page") |
@@ -770,7 +770,7 @@ battery low or an error, red = WiFi problem); brightness: `led_brightness`.
 | red pulsing slowly (idle) | no WiFi for more than 30 s; figures on the SD card still play (green) | red blinking: WiFi problem |
 | blue/green, slow (setup) | setup page / setup mode | blue pulsing: connection mode; green blinking: not set up |
 | blue blinking | ears held for power off / original firmware, backup | – |
-| dim orange (switched off, on the station) | charging, see "Charging light while switched off" under "What works" | – |
+| dim orange (switched off, on the station) | charging, see "Charging light" under "What works" | – |
 | dim green (switched off, on the station) | learned charging time passed | – |
 | fading out | power off | – |
 
