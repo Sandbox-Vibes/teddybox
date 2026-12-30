@@ -1474,6 +1474,8 @@ up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
 `fuzz_charge` is no parser: it plays random stories of charges, discharges,
 restarts and power losses with the real charging and battery code.
+`fuzz_nfc` runs the reader task and the driver of the reader chip against a
+simulated chip: noise, collisions, cut answers and no memory for a transfer.
 
 `tests/host/box_sim` runs the playback and the whole cloud code together,
 50 times faster than on the box: figures are placed, swapped and taken off

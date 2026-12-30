@@ -33,6 +33,8 @@ static bool endless;           /* the noise never stops */
 static bool selected, unlocked;
 static int read_reg = -1;
 static int spi_fails;          /* so many transfers find no memory */
+static bool only_data;         /* ... only those that read, not the command before */
+static int fifo_most;          /* the FIFO shows at most so many bytes */
 static bool disturbed;         /* something else than that went wrong */
 static uint64_t tag;           /* on the reader, 0: nothing */
 static bool plain;             /* ... without privacy mode */
@@ -157,6 +159,7 @@ static void packet(const uint8_t *tx, int n)
 {
     fifo_at = 0;
     endless = false;
+    fifo_most = 11;
     fifo_n = answer(tx, n, fifo);
     irq = IRQ_TX_COMPLETE;
     uint8_t b = next();
@@ -167,6 +170,7 @@ static void packet(const uint8_t *tx, int n)
     if (b < 220)
     {
         spi_fails = 1 + next() % 40;
+        only_data = b & 1;
         return;
     }
     disturbed = true;
@@ -181,6 +185,7 @@ static void packet(const uint8_t *tx, int n)
     else if (b < 238)
     {
         endless = true;
+        fifo_most = b & 1 ? 15 : 11;
         fifo_n = 1 + next();
     }
     else if (b < 246)
@@ -201,7 +206,7 @@ static void packet(const uint8_t *tx, int n)
 static uint8_t get(int reg)
 {
     uint8_t v = regs[reg & 31];
-    int left = endless ? 7 : fifo_n - fifo_at;
+    int left = endless ? fifo_most - 3 : fifo_n - fifo_at;
     switch (reg)
     {
     case REG_IRQ_STATUS:
@@ -215,6 +220,7 @@ static uint8_t get(int reg)
     case REG_FIFO_STATUS:
         /* one byte less than there is (see trf7962a_read_packet) */
         v = left - 1 > 11 ? 11 : left > 1 ? left - 1 : 0;
+        v = endless && fifo_most > 11 && now_us % 7 == 0 ? fifo_most : v;
         break;
     case REG_FIFO:
         v = left > 0 ? fifo[fifo_at++ % sizeof(fifo)] : 0;
@@ -244,7 +250,7 @@ esp_err_t spi_device_polling_transmit(spi_device_handle_t d, spi_transaction_t *
         BUG("transfer without the chip selected");
     }
     const uint8_t *tx = t->flags & SPI_TRANS_USE_TXDATA ? t->tx_data : t->tx_buffer;
-    if (!(t->flags & SPI_TRANS_USE_RXDATA) && spi_fails > 0)
+    if (!(t->flags & SPI_TRANS_USE_RXDATA) && spi_fails > 0 && (d->mode == 1 || !only_data))
     {
         /* the driver copies buffers that are not aligned, and finds no memory */
         spi_fails--;
