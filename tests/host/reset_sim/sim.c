@@ -136,7 +136,16 @@ esp_err_t cloud_load_cert(const char *path, uint8_t **ptr, size_t *length)
     return ESP_OK;
 }
 bool cloud_ca_is_teddycloud(const uint8_t *der, size_t len) { (void)len; return der[0]; }
-bool crashlog_delete(void) { sh->crash = false; return true; }
+static bool cut_in_reset;
+bool crashlog_delete(void)
+{
+    if (cut_in_reset)
+    {
+        power_off();
+    }
+    sh->crash = false;
+    return true;
+}
 
 /* --- NVS as it is in the flash */
 typedef struct { char id[40]; uint8_t ns, type, span; char key[17]; const uint8_t *e; } item_t;
@@ -746,7 +755,13 @@ static void too_deep(void)
         BUG("still shown");
     }
 }
-static void always_cut(void) { start(40); }
+/* in the reset itself: a power failure before, while NVS tidies up a page, is
+   not counted as a try */
+static void always_cut(void)
+{
+    cut_in_reset = true;
+    start(0);
+}
 static void given_up(void)
 {
     start(0);
