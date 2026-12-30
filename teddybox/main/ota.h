@@ -2,8 +2,9 @@
 
 /*
  * Firmware updates of TeddyBox itself, uploaded through the setup page.
- * There is no network port for updates: the setup page only runs after the
- * big ear was held while switching on, so physical access is required.
+ * There is no network port for updates in normal use. The setup page can also
+ * be started from afar (Home Assistant, teddyCloud), so installing needs the
+ * small ear on the box (portal_guard.h). The files are not signed.
  *
  * Updates go to a slot without an original Boxine app. With the stock layout
  * (PD app, TeddyBox, EU app) the first update needs the PD slot; after that

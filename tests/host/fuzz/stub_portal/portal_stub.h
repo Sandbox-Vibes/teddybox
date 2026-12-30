@@ -25,10 +25,12 @@ int64_t esp_timer_get_time(void);
 
 /* web server */
 typedef void *httpd_handle_t;
-typedef struct { size_t content_len; const char *query; } httpd_req_t;
+/* host, origin: NULL if not sent; peer: the last byte of the address */
+typedef struct { size_t content_len; const char *query, *uri; int method; void *user_ctx; const char *host, *origin; int peer; const char *status, *location; } httpd_req_t;
 typedef enum { HTTPD_404_NOT_FOUND } httpd_err_code_t;
 enum { HTTP_GET, HTTP_POST };
-typedef struct { const char *uri; int method; esp_err_t (*handler)(httpd_req_t *); } httpd_uri_t;
+typedef struct { const char *uri; int method; esp_err_t (*handler)(httpd_req_t *); void *user_ctx; } httpd_uri_t;
+esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *field, char *val, size_t size);
 #define HTTPD_SOCK_ERR_TIMEOUT -3
 #define HTTPD_RESP_USE_STRLEN -1
 int httpd_req_recv(httpd_req_t *r, char *buf, size_t len);
@@ -39,8 +41,8 @@ esp_err_t httpd_resp_send_chunk(httpd_req_t *r, const char *buf, ssize_t len);
 #define httpd_resp_sendstr(r, s) httpd_resp_send(r, s, HTTPD_RESP_USE_STRLEN)
 #define httpd_resp_send_500(r) httpd_resp_send(r, "", 0)
 #define httpd_resp_set_type(r, t) ((void)(r), (void)(t))
-#define httpd_resp_set_hdr(r, k, v) ((void)(r), (void)(k), (void)(v))
-#define httpd_resp_set_status(r, s) ((void)(r), (void)(s))
+#define httpd_resp_set_hdr(r, k, v) ((void)(strcmp(k, "Location") ? 0 : ((r)->location = (v), 0)))
+#define httpd_resp_set_status(r, s) ((void)((r)->status = (s)))
 esp_err_t httpd_register_uri_handler(httpd_handle_t h, const httpd_uri_t *u);
 #define httpd_register_err_handler(h, c, f) ((void)(f), ESP_OK)
 

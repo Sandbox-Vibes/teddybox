@@ -336,7 +336,7 @@ static cJSON *ask(int method, const char *uri, const char *query, const uint8_t 
     piece = 1 + sim_rnd(8000);
     timeouts = sim_rnd(4) == 0;
     out_len = 0;
-    httpd_req_t req = {.content_len = len, .query = query};
+    httpd_req_t req = {.content_len = len, .query = query, .uri = u->uri, .method = u->method, .user_ctx = u->user_ctx, .host = "192.168.1.9"};
     NOTE("%s?%s (%zu bytes%s)", uri, query, len, cut_off ? ", cut off" : "");
     serving = true;
     last_used = esp_timer_get_time();
@@ -550,7 +550,7 @@ static void one_round(void)
         way = H_AWAY; /* an update that fails does not end the setup mode */
         pthread_create(&t, NULL, hands, NULL);
     }
-    setup_portal_run();
+    setup_portal_run(sim_rnd(2));
     if (going)
     {
         pthread_exit(NULL);

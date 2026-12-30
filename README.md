@@ -112,7 +112,9 @@ issues (templates "Idea", "Test report").
   for chapters)
 - **WiFi from the original firmware**: networks stored by the manufacturer's app
   (NVS `TB_WIFI`, `SSID0..6`/`PW0..6`) are used directly, newest first.
-  WPS push button as fallback, credentials are stored in the same format.
+  WPS push button only on a box without any stored network, credentials are
+  stored in the same format. Known networks that are away are tried again
+  every 30 s; a new router is entered on the setup page.
 - **System sounds from the box itself**: `fw/sfx.bin` of the assets partition
   holds all 25 voice lines (startup jingle, low battery, ...). On boot they
   are copied once to `/CONTENT/<lang>/<id>` on the SD card. Files that
@@ -204,9 +206,26 @@ blue/green.
   setup page automatically, otherwise open `http://192.168.4.1/`.
 
 The page has no password: while setup runs, anyone in the home network (or
-in range of the hotspot) can change the settings. Setup mode needs the ear
-at the box or the Home Assistant button, and ends after 15 minutes without
-use. Downloading the backup always needs the small ear at the box. To leave
+in range of the hotspot) can open it. What needs a press of the **small ear**
+at the box (the page asks for it, 60 s to press, then 10 minutes valid, only
+for the phone or PC that asked):
+
+- always: installing a firmware, downloading the backup, patching the
+  original firmware
+- every change, if setup mode was started from Home Assistant or teddyCloud
+  and not with the ear at the box; looking and "Check connection" are free
+
+Other web pages open in the same browser cannot use the setup page: requests
+from another page are refused, and it answers only to the box's IP address
+and its own name (`teddybox-xxxx`, also with `.local`, `.lan`, `.home`,
+`.internal`, `.localdomain`, `.home.arpa`, `.fritz.box`, `.speedport.ip`);
+another name leads to the IP address. The stored MQTT password is only sent
+to the server it was entered for: a new MQTT server or port needs the
+password again. The hotspot is open: what is typed there, the WiFi password
+included, can be read by somebody in range at that moment. In the home
+network it is protected by its WiFi.
+
+Setup mode ends after 15 minutes without use. To leave
 setup mode without saving, press both ears briefly (let go within 2 s): the
 box switches off. Off the charger it also switches off when the battery
 reaches the critical level.
@@ -1137,7 +1156,7 @@ packages); the box has to be in setup mode in the home network:
 
 - `tools/logfetch.py <box>.local` downloads `tb_log.txt` into
   `./teddybox-logs/` and runs the check; `--delete` empties the log on the
-  box afterwards, `--watch` waits for setup mode and fetches every time the
+  box afterwards (setup mode started with the ear at the box), `--watch` waits for setup mode and fetches every time the
   box appears.
 - `tools/logcheck.py <log> [...]` prints a Markdown report for a test report
   issue: sessions and versions, crashes and resets, power offs without an
@@ -1351,6 +1370,8 @@ setup mode is started at the box (big ear while switching on) or with the
   box load anything else. In hotspot mode (no internet) only the upload is
   offered.
 - **Upload**: choose a `teddybox-*.bin` from a release (or your own build).
+- Both need the small ear at the box. The files are not signed: only install
+  what you got from the release page or built yourself.
 
 - The image is checked before anything is written: ESP32-S3 image with
   project name `teddybox` (original firmware apps are refused), fits the slot,
@@ -1496,6 +1517,9 @@ and leaves by saving, both ears, an empty battery or by going away. Only one
 update may write, none may be cut off by a restart, and what the page reports
 as saved or installed has to be there afterwards.
 
+`tests/host/guard_sim` checks who may do what on the setup page (other web
+pages and host names, the small ear, the MQTT password) and when WPS runs.
+
 `make test-days` (`SEED=`, `DAYS=`; not part of `make test`, a day takes 10 to
 60 seconds) lets that box live for weeks: used by day, asleep or awake on the
 charger, the nightly update, new episodes at teddyCloud, hours without WiFi.
@@ -1523,6 +1547,7 @@ pages, nightly update, a playback start after a failed pipeline start, ...):
 see `tests/qemu/README.md`. The TAF encoder of
 the setup page: `tests/web/run.sh` (Chrome via Playwright, decoded with the
 box's own decoder).
+The small ear on the setup page: `tests/web/ear_ui.py`.
 The plugin's installer page: `tests/web/flash_ui.py`; the Figures upload
 field (TAF or audio): `tests/web/tonie_upload.py`. The screenshots in
 `docs/images/` (made-up data, no box needed): `tests/web/screenshots.py`;

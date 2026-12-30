@@ -747,7 +747,7 @@ void app_main(void)
     ledman_init();
 
     /* big ear held while switching on: open the setup page */
-    bool setup_requested = false;
+    bool setup_requested = false, setup_remote = false;
     if (audio_board_ear_big())
     {
         int held = 0;
@@ -761,6 +761,7 @@ void app_main(void)
     /* or the Home Assistant button "Start setup" before the restart */
     if (setup_request_magic == SETUP_REQUEST_MAGIC && esp_reset_reason() == ESP_RST_SW)
     {
+        setup_remote = !setup_requested;
         setup_requested = true;
     }
     setup_request_magic = 0;
@@ -877,7 +878,7 @@ void app_main(void)
         dac3100_set_mute(false);
         pb_play_default(CONTENT_DEFAULT_INSTALLATION);
         /* returns only if nobody used it, restarts after saving */
-        setup_portal_run();
+        setup_portal_run(setup_remote);
         goto shutdown;
     }
 

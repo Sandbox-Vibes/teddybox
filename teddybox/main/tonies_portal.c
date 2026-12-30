@@ -11,6 +11,7 @@
 #include "esp_vfs_fat.h"
 #include "mbedtls/sha1.h"
 #include "tonies_portal.h"
+#include "portal_guard.h"
 #include "playback.h"
 #include "freshness.h"
 #include "tonie_seen.h"
@@ -593,7 +594,7 @@ esp_err_t tonies_portal_register(httpd_handle_t server, void (*touch_fn)(void))
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {
-        esp_err_t e = httpd_register_uri_handler(server, &uris[i]);
+        esp_err_t e = portal_register(server, &uris[i]);
         if (e != ESP_OK)
         {
             return e;

@@ -30,6 +30,11 @@ tests/host/box_sim/build_days/
 tests/host/box_sim/ops
 tests/host/box_sim/ops_mosquitto
 tests/host/box_sim/build_mosquitto/
+tests/host/guard_sim/test_guard
+tests/host/guard_sim/test_save
+tests/host/guard_sim/test_wifi
+tests/host/guard_sim/*_copy.c
+tests/host/guard_sim/build_guard/
 tests/host/setup_sim/sim
 tests/host/setup_sim/build_setup/
 tests/host/setup_sim/portal_copy.c

@@ -52,9 +52,10 @@ Notes:
 | T09 | Charging | Switched off on the station for a full charge; Home Assistant "Charging". Put on the station while it is on, idle and with a story | charges, LED as documented, state correct; charger sound once each time, the story goes on |
 | T09a | Full (-dV) | Charge from empty, switched off, each once: mains station, USB station on a strong adapter (1.5 A or more), USB station on a weak port; smart plug with power reading; debug build. Then switch on and fetch the log | `Full after N min` at most 20 min after the plug's power falls, never before; without that line `full by the time only`. The voltages of the charge are in the log (`Charge voltages`) |
 | T10 | Battery | Run until low battery and shutdown (or use a run from the battery test) | warning once, clean shutdown at critical; switched on without charging: 3 red blinks, off again; starts after 5 min on the station |
-| T11 | WiFi | Restart the router while the box is on; take the box out of range for 5 min | reconnects by itself; offline LED; SD figures keep playing |
+| T11 | WiFi | Restart the router while the box is on; take the box out of range for 5 min; press WPS on another router meanwhile | reconnects by itself, never to the other router; offline LED; SD figures keep playing |
 | T12 | Home Assistant | Restart Home Assistant / the MQTT broker | entities come back, commands work |
 | T13 | Setup page | Change and save settings in every tab; restart the box | values kept, `teddybox.ini` valid |
+| T13a | Setup page, small ear | Upload a firmware and cancel, then without pressing, then with the small ear; start setup from Home Assistant and save a setting; meanwhile ask for the release with a second phone; change the MQTT server without the password | nothing is installed or saved without the ear; the second phone is told that another device waits; the password is asked for again |
 | T14 | Crash log | After all tests | `tb_crash.txt` empty (or every entry explained in an issue) |
 | T15 | **72 h run, release build** | Box in normal use for 72 h: a few hours of playback per day, idle, sleep, charging. Record in Home Assistant: reset reason and boot time (restarts), minimum free heap, availability (WiFi drops) | no unexplained restart, minimum free heap does not keep falling, every WiFi drop recovered, no NFC failure noticed |
 

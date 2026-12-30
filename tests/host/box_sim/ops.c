@@ -371,7 +371,7 @@ bool tonie_names_recover(void) { return false; }
 bool tonie_names_close(void) { return true; }
 #endif
 void tonie_seen_add(uint64_t uid) { (void)uid; }
-void setup_portal_run(void) { setup_ran = true; sim_sleep(3000); expected = OFF; }
+void setup_portal_run(bool remote) { (void)remote; setup_ran = true; sim_sleep(3000); expected = OFF; }
 void battery_init(void) {}
 void battery_poll(void) {}
 uint32_t battery_get_mv(void) { return 3500; }

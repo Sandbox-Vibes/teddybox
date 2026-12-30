@@ -20,6 +20,7 @@
 #include "mbedtls/x509_crt.h"
 
 #include "setup_portal.h"
+#include "portal_guard.h"
 #include "bootsel.h"
 #include "tonies_portal.h"
 #include "backup.h"
@@ -153,6 +154,8 @@ static esp_err_t page_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     /* stored gzip compressed (CMakeLists.txt): every browser takes that */
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    /* not inside another page, which could guide the clicks */
+    httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
     return httpd_resp_send(req, (const char *)setup_html_start, setup_html_end - setup_html_start);
 }
 
@@ -407,6 +410,7 @@ static esp_err_t config_handler(httpd_req_t *req)
     snprintf(buf, sizeof(buf), "TeddyBox-%02X%02X", mac[4], mac[5]);
     cJSON_AddStringToObject(j, "ap_ssid", buf);
     cJSON_AddStringToObject(j, "net_mode", in_home_net ? "lan" : "ap");
+    cJSON_AddBoolToObject(j, "remote", portal_remote());
     cJSON_AddStringToObject(j, "update_repo", TEDDYBOX_REPO);
     if (in_home_net)
     {
@@ -732,6 +736,19 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         cJSON_Delete(o);
         return send_result(req, false, L("Invalid time zone", "Ungültige Zeitzone"));
+    }
+    /* the stored password only goes to the broker it was entered for: anybody
+       who can open the page could have it sent to an address of his */
+    const char *mp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "mqtt_pass"));
+    const char *mu = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "mqtt_user"));
+    int mport = s->mqtt_port;
+    get_int(o, "mqtt_port", 1, 65535, &mport);
+    if (mhost[0] && s->mqtt_pass[0] && !(mp && mp[0]) && (mu ? mu[0] : s->mqtt_user[0]) &&
+        (strcasecmp(mhost, s->mqtt_host) || mport != s->mqtt_port))
+    {
+        cJSON_Delete(o);
+        return send_result(req, false, L("New MQTT server: please enter the MQTT password again",
+                                         "Neuer MQTT-Server: bitte das MQTT-Passwort noch einmal eingeben"));
     }
     /* same network and no new password: keep what is stored */
     if (ssid[0] && (strcmp(ssid, last) || wpass[0]))
@@ -1084,14 +1101,14 @@ static esp_err_t ofwpatch_get(httpd_req_t *req)
     cJSON_AddBoolToObject(j, "port_ok", s->cloud_port == 443);
     /* suggestion: the teddyCloud address, if short enough */
     cJSON_AddStringToObject(j, "suggest", ofw_patch_host_valid(s->cloud_host) ? s->cloud_host : "");
-    cJSON_AddBoolToObject(j, "unlocked", backup_unlocked());
+    cJSON_AddBoolToObject(j, "unlocked", backup_unlocked(req));
     return send_json(req, j);
 }
 
 static esp_err_t ofwpatch_post(httpd_req_t *req)
 {
     touch();
-    if (!backup_unlocked())
+    if (!backup_unlocked(req))
     {
         return send_result(req, false, L("Release first: \"Release backup\" and press the small ear",
                                          "Erst freigeben: „Sicherung freigeben“ und das kleine Ohr drücken"));
@@ -1142,7 +1159,7 @@ esp_err_t setup_portal_register(httpd_handle_t server)
     };
     for (int i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {
-        esp_err_t err = httpd_register_uri_handler(server, &uris[i]);
+        esp_err_t err = portal_register(server, &uris[i]);
         if (err != ESP_OK)
         {
             return err;
@@ -1343,7 +1360,7 @@ static bool connect_home_net(void)
     return false;
 }
 
-void setup_portal_run(void)
+void setup_portal_run(bool remote)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
     charge_awake(); /* WiFi loads the battery: no readings for "full" */
@@ -1384,6 +1401,7 @@ void setup_portal_run(void)
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
     hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
+    portal_guard_init(remote, mdns_host, in_home_net ? lan_ip : AP_IP);
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {
