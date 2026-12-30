@@ -381,7 +381,6 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(j, "update_hour", s->update_hour);
     cJSON_AddNumberToObject(j, "update_battery", s->update_battery);
     cJSON_AddNumberToObject(j, "freshness_interval", s->freshness_min);
-    cJSON_AddStringToObject(j, "decoder", s->decoder_celt ? "celt" : "adf");
     cJSON_AddNumberToObject(j, "cpu_mhz", s->cpu_mhz);
     cJSON_AddNumberToObject(j, "download_playing", s->dl_playing_kib_s);
     cJSON_AddBoolToObject(j, "readahead", s->readahead);
@@ -825,11 +824,6 @@ static esp_err_t save_handler(httpd_req_t *req)
     if (cJSON_IsBool(ep))
     {
         s->ears_poweroff = cJSON_IsTrue(ep);
-    }
-    cJSON *dec = cJSON_GetObjectItemCaseSensitive(o, "decoder");
-    if (cJSON_IsString(dec) && (!strcmp(dec->valuestring, "adf") || !strcmp(dec->valuestring, "celt")))
-    {
-        s->decoder_celt = !strcmp(dec->valuestring, "celt");
     }
     if (get_int(o, "cpu_mhz", 160, 240, &v) && (v == 160 || v == 240))
     {

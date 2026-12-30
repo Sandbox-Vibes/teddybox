@@ -463,10 +463,11 @@ static int poll_commands(void)
 
 /* the big memory peaks of the box: a download (TLS, about 10 KB more on
    top of playback), a TLS handshake (about 40 KB), the background check of a
-   new file. The remote control waits, as the RTNL connection does */
+   new file, a tonie start. The remote control waits, as the RTNL connection
+   does */
 static bool busy(void)
 {
-    return mempeak_busy() || cloud_tls_busy() || taf_verify_running();
+    return mempeak_busy() || cloud_tls_busy() || taf_verify_running() || pb_settling();
 }
 
 static void tc_remote_task(void *arg)

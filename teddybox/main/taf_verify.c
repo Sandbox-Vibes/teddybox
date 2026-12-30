@@ -19,6 +19,8 @@ static const char *TAG = "Verify";
 #define VERIFY_PRIO 2
 #define VERIFY_BUF 8192
 #define TAF_HEADER 4096
+/* longest wait for an open TLS connection, then the check starts anyway */
+#define VERIFY_TLS_WAIT_MS 15000
 /* audio IDs found good since the start */
 #define GOOD_MAX 16
 
@@ -75,12 +77,21 @@ static void verify_task(void *arg)
        4 KB records); the file is checked the next time it is played */
     /* the RTNL connection closes for the check (see rtnl.c); allocate
        the buffer once it is gone, so the two do not interleave in the heap */
-    for (int i = 0; i < 30 && rtnl_is_connected(); i++)
+    for (int i = 0; i < VERIFY_TLS_WAIT_MS / 100 && !stop_req && !playing[0]; i++)
     {
+        /* a request of the cloud task (freshness, claim) that began just
+           before the check: wait for its end too (#148, log 11: 916 bytes
+           left). A download postpones the check instead, see below */
+        if (!rtnl_is_connected() && (!cloud_tls_busy() || cloud_download_busy()))
+        {
+            break;
+        }
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     bool postponed = cloud_download_busy();
-    uint8_t *buf = postponed ? NULL : malloc(VERIFY_BUF);
+    /* a playback that began during the wait: no buffer next to its start */
+    paused = !postponed && (playing[0] || stop_req);
+    uint8_t *buf = postponed || paused ? NULL : malloc(VERIFY_BUF);
     FILE *f = buf ? fopen(job->filename, "rb") : NULL;
     int result = -1; /* -1 not checked, 0 bad, 1 good */
     int64_t t0 = esp_timer_get_time();
@@ -130,7 +141,7 @@ static void verify_task(void *arg)
             ESP_LOGW(TAG, "'%s': read error or file too short, not checked", job->filename);
         }
     }
-    else if (!postponed)
+    else if (!postponed && !paused)
     {
         ESP_LOGW(TAG, "'%s': cannot open, not checked", job->filename);
     }

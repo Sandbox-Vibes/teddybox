@@ -2,15 +2,39 @@
  * values the original firmware writes (read from the flash dump) */
 #include <string.h>
 #include <assert.h>
+#include <pthread.h>
+#include <time.h>
 #include "i2c_bus.h"
 #include "dac3100.h"
 
 static uint8_t regs[256][128], page;
 static int headset;
 static int writes_to_coef_pages, coef_writes_while_dac_on;
+
+/* another task asks for the overflow flags right before the n-th access to
+   the DAC; it gets 1 ms, with the lock it is done only after the sequence */
+static int access_no, disturb_at;
+static bool disturb_running;
+static volatile bool disturb_done;
+static pthread_t disturber;
+static void *disturb_task(void *arg)
+{
+    dac3100_overflow_flags();
+    disturb_done = true;
+    return NULL;
+}
+static void access_hook(void)
+{
+    if (disturb_running || !disturb_at || ++access_no != disturb_at) return;
+    disturb_running = true;
+    disturb_done = false;
+    pthread_create(&disturber, NULL, disturb_task, NULL);
+    for (int i = 0; i < 20 && !disturb_done; i++) nanosleep(&(struct timespec){.tv_nsec = 50000}, NULL);
+}
 i2c_bus_handle_t i2c_bus_create(int port, i2c_config_t *c) { return (void *)1; }
 esp_err_t i2c_bus_write_bytes(i2c_bus_handle_t h, int addr, uint8_t *reg, int rl, uint8_t *d, int dl)
 {
+    access_hook();
     assert(addr == 0x18 || addr == (0x18 << 1) || addr == 0x30);
     if (*reg == 0) page = *d; else regs[page][*reg & 0x7f] = *d;
     if (page >= 8 && page <= 9 && *reg) { writes_to_coef_pages++; if (regs[0][63] & 0xC0) coef_writes_while_dac_on++; }
@@ -18,6 +42,7 @@ esp_err_t i2c_bus_write_bytes(i2c_bus_handle_t h, int addr, uint8_t *reg, int rl
 }
 esp_err_t i2c_bus_read_bytes(i2c_bus_handle_t h, int addr, uint8_t *reg, int rl, uint8_t *d, int dl)
 {
+    access_hook();
     *d = (page == 0 && *reg == 67) ? (headset ? 0x20 : 0) : regs[page][*reg & 0x7f];
     return ESP_OK;
 }
@@ -123,6 +148,37 @@ int main(void)
     CHECK(dac3100_volume_half_db(0) == -127 && dac3100_volume_half_db(7) == orig7, "silent: step 0 off, step 1 as the original (%d)",
           dac3100_volume_half_db(7));
     dac3100_set_volume_min(DAC3100_VOL_MIN_DEFAULT);
+
+    /* output switched while another task uses the DAC, at every point: the
+       same registers as without it */
+    static uint8_t want[2][256][128];
+    int wrong = 0, points = 0;
+    dac3100_set_volume(50);
+    for (int hp = 0; hp < 2; hp++)
+    {
+        dac3100_set_output(hp ? DAC3100_OUT_SPEAKER : DAC3100_OUT_HEADPHONE);
+        dac3100_set_output(hp ? DAC3100_OUT_HEADPHONE : DAC3100_OUT_SPEAKER);
+        memcpy(want[hp], regs, sizeof(regs));
+    }
+    for (int hp = 0; hp < 2; hp++)
+    {
+        for (int at = 1;; at++)
+        {
+            disturb_at = 0;
+            dac3100_set_output(hp ? DAC3100_OUT_SPEAKER : DAC3100_OUT_HEADPHONE);
+            memcpy(regs, want[!hp], sizeof(regs));
+            access_no = 0;
+            disturb_at = at;
+            dac3100_set_output(hp ? DAC3100_OUT_HEADPHONE : DAC3100_OUT_SPEAKER);
+            bool hit = disturb_running;
+            if (!hit) break;
+            pthread_join(disturber, NULL);
+            disturb_running = false;
+            points++;
+            wrong += memcmp(regs, want[hp], sizeof(regs)) != 0;
+        }
+    }
+    CHECK(points > 300 && wrong == 0, "output switched with another task in between: %d of %d points wrong", wrong, points);
     printf("dac3100: %s\n", fails ? "FAILED" : "all tests ok");
     return fails != 0;
 }

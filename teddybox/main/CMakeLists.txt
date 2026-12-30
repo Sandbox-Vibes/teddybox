@@ -1,14 +1,15 @@
 # own task watchdog: taskwatch.c; minimal mDNS responder: mdns_min.c
 set(srcs
-    "ledman.c" "main.c" "cloud.c" "cloud_check.c" "charge_model.c" "charge_led.c" "discharge_model.c" "discharge_rec.c" "cloud_download.c" "cloud_claim.c" "cloud_http.c" "memdiag.c" "mempeak.c"
-    "tls_mfl.c" "ogg_pos.c" "nfc.c" "ota.c" "playback.c" "pipeline_reset.c" "wifi.c" "accel.c"
+    "ledman.c" "main.c" "cloud.c" "cloud_check.c" "charge_model.c" "charge_led.c" "discharge_model.c" "discharge_rec.c" "cloud_download.c" "cloud_resume.c" "cloud_claim.c" "cloud_http.c" "memdiag.c" "mempeak.c"
+    "tls_slot.c" "tls_write.c"
+    "tls_mfl.c" "ogg_pos.c" "nfc.c" "ota.c" "playback.c" "pipeline_reset.c" "pb_pipe_adf.c" "pb_pipe_own.c" "audio_pipe.c" "wifi.c" "accel.c"
     "settings.c" "sfx.c" "battery.c" "battery_pct.c" "bootsel.c" "freshness.c" "tonie_names.c"
     "tonie_names_tc.c" "tonies_portal.c" "tonie_seen.c" "crashlog.c" "sdlog.c"
     "ear_gestures.c" "sleep_timer.c" "tc_box_settings.c" "rtnl.c"
     "rtnl_encode.c" "proto/proto/toniebox.pb.freshness-check.fc-request.pb-c.c"
     "proto/proto/toniebox.pb.freshness-check.fc-response.pb-c.c" "mqtt_ha.c"
     "mqtt_ha_payload.c" "box_state.c" "tc_remote.c" "setup_portal.c" "backup.c" "backup_zip.c" "maint.c"
-    "ogg_demux.c" "tb_opus_dec.c" "readahead.c" "taf_verify.c"
+    "ogg_demux.c" "tb_opus_dec.c" "celt_stream.c" "readahead.c" "taf_verify.c"
     "proto/protobuf-c.c" "proto/proto/toniebox.pb.taf-header.pb-c.c"
     "taskwatch.c" "mdns_min.c" "fw_fetch.c" "ofw_patch.c")
 

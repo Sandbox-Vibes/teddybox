@@ -163,11 +163,11 @@ int settings_save_ini(const char *path)
                      "# report placed figures to teddyCloud like the original box; off: teddyCloud forwards them to the manufacturer cloud\n"
                      "# if its cloud access is on (\"Forward claim\"), and Home Assistant shows the figure anyway\n"
                      "claim = %u\n"
-                     "# Opus decoder: celt (default, libopus CELT only, like the original firmware) or adf (ESP-ADF, also SILK/hybrid files)\n"
+                     "# Opus decoder: celt (default, libopus CELT only, like the original firmware) or adf (only in a build with ESP-ADF's pipeline, otherwise celt)\n"
                      "decoder = %s\n"
-                     "# CPU clock in MHz: 160 (default, about 34 %% of one core for decoding) or 240; decoder = adf always uses 240\n"
+                     "# CPU clock in MHz: 160 (default, about 34 %% of one core for decoding) or 240\n"
                      "cpu_mhz = %u\n"
-                     "# download speed while a figure plays in KiB/s (playback needs about 12), 0 = unlimited (default, about 300; decoder = adf: max 96);\n"
+                     "# download speed while a figure plays in KiB/s (playback needs about 12), 0 = unlimited (default, about 300);\n"
                      "# without playback (nightly update, idle box) always unlimited\n"
                      "download_playing = %u\n"
                      "# read the next 32 KB of a figure ahead (against SD card hangs), 0 only for diagnosis\n"
@@ -403,6 +403,15 @@ void settings_load_ini(void)
             if (!strcmp(val, "adf") || !strcmp(val, "celt"))
             {
                 settings.decoder_celt = !strcmp(val, "celt");
+#if CONFIG_TEDDYBOX_OWN_PIPELINE
+                if (!settings.decoder_celt)
+                {
+                    /* only ESP-ADF's pipeline has it; the 240 MHz and the
+                       download limit for it must not apply either */
+                    ESP_LOGW(TAG, "decoder = adf is not part of this build, using celt");
+                    settings.decoder_celt = true;
+                }
+#endif
             }
             else
             {

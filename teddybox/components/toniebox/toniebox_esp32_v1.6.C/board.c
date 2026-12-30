@@ -50,7 +50,23 @@
 static const char *TAG = "TB-ESP32";
 
 static audio_board_handle_t board_handle = 0;
+/* esp_peripherals lib/sdcard: mounts; unmounts the FAT volume and frees the
+   card and the SDMMC host (esp_vfs_fat_sdcard_unmount) */
+extern esp_err_t sdcard_mount(const char *base_path, periph_sdcard_mode_t mode);
+extern esp_err_t sdcard_unmount(const char *base_path, periph_sdcard_mode_t mode);
+#if CONFIG_TEDDYBOX_OWN_PIPELINE
+static volatile bool sd_mounted;
+static bool sd_is_mounted(void)
+{
+    return sd_mounted;
+}
+#else
 static esp_periph_handle_t sdcard_handle = 0;
+static bool sd_is_mounted(void)
+{
+    return sdcard_handle && periph_sdcard_is_mounted(sdcard_handle);
+}
+#endif
 static bool i2c_lis3dh_ok = false;
 static bool i2c_dac_ok = false;
 /* which accelerometer answers on I2C: other board revisions may carry
@@ -237,12 +253,9 @@ audio_hal_handle_t audio_board_codec_init(void)
     return codec_hal;
 }
 
-/* esp_peripherals lib/sdcard: unmounts the FAT volume and frees the card and
-   the SDMMC host (esp_vfs_fat_sdcard_unmount) */
-extern esp_err_t sdcard_unmount(const char *base_path, periph_sdcard_mode_t mode);
-
 esp_err_t audio_board_sdcard_unmount()
 {
+#if !CONFIG_TEDDYBOX_OWN_PIPELINE
     if (!sdcard_handle)
     {
         return ESP_OK;
@@ -250,7 +263,8 @@ esp_err_t audio_board_sdcard_unmount()
     /* no more card detect events (esp_periph_stop only sets a flag: it does
        not unmount anything, #97) */
     esp_periph_stop(sdcard_handle);
-    if (!periph_sdcard_is_mounted(sdcard_handle))
+#endif
+    if (!sd_is_mounted())
     {
         return ESP_OK;
     }
@@ -265,6 +279,9 @@ esp_err_t audio_board_sdcard_unmount()
         ESP_LOGE(TAG, "SD card unmount failed: %s", esp_err_to_name(err));
         return err;
     }
+#if CONFIG_TEDDYBOX_OWN_PIPELINE
+    sd_mounted = false;
+#endif
     ESP_LOGI(TAG, "SD card unmounted");
     return ESP_OK;
 }
@@ -272,7 +289,7 @@ esp_err_t audio_board_sdcard_unmount()
 bool audio_board_selftest(char *failed, size_t size)
 {
     failed[0] = 0;
-    bool sd = sdcard_handle && periph_sdcard_is_mounted(sdcard_handle);
+    bool sd = sd_is_mounted();
     bool nfc = board_handle && board_handle->trf7962a && board_handle->trf7962a->valid;
     bool accel = board_handle && board_handle->lis3dh && board_handle->lis3dh->valid;
     /* a LIS3DH that does not answer at all while the DAC on the same bus does
@@ -291,12 +308,52 @@ const char *audio_board_accel_part(void)
 
 void audio_board_hw_status(bool *sd, bool *dac, bool *accel, bool *nfc)
 {
-    *sd = sdcard_handle && periph_sdcard_is_mounted(sdcard_handle);
+    *sd = sd_is_mounted();
     *dac = i2c_dac_ok;
     *accel = i2c_lis3dh_ok && board_handle && board_handle->lis3dh && board_handle->lis3dh->valid;
     *nfc = board_handle && board_handle->trf7962a && board_handle->trf7962a->valid;
 }
 
+#if CONFIG_TEDDYBOX_OWN_PIPELINE
+/* Without esp_periph, whose task (4 KB stack) stays for good although the box
+   has no card detect pin. A short-lived task, because mounting needs more
+   stack than the main task has to spare. */
+static void sd_mount_task(void *arg)
+{
+    for (int i = 0; i < 2 && !sd_mounted; i++)
+    {
+        if (i)
+        {
+            vTaskDelay(pdMS_TO_TICKS(300));
+        }
+        sd_mounted = sdcard_mount("/sdcard", SD_MODE_4_LINE) == ESP_OK;
+    }
+    xTaskNotifyGive((TaskHandle_t)arg);
+    vTaskDelete(NULL);
+}
+
+esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mode_t mode)
+{
+    if (mode != SD_MODE_4_LINE)
+    {
+        ESP_LOGE(TAG, "Current board only support 4-line SD mode!");
+        return ESP_FAIL;
+    }
+    /* core 0 like the esp_periph task before: the SDMMC interrupt stays on the
+       core of the task that mounts, core 1 belongs to the decoder */
+    if (xTaskCreatePinnedToCore(sd_mount_task, "sd mount", 4096, xTaskGetCurrentTaskHandle(), 5, NULL, 0) != pdPASS)
+    {
+        return ESP_ERR_NO_MEM;
+    }
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (!sd_mounted)
+    {
+        ESP_LOGE(TAG, "SD card mount failed");
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+#else
 esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mode_t mode)
 {
     if (mode != SD_MODE_4_LINE)
@@ -332,6 +389,7 @@ esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set, periph_sdcard_mod
     }
     return ret;
 }
+#endif
 
 audio_board_handle_t audio_board_get_handle(void)
 {

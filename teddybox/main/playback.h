@@ -127,6 +127,12 @@ esp_err_t pb_stop();
 bool pb_is_playing();
 /* playing, or a stop still closing the file / renaming a finished download */
 bool pb_is_busy(void);
+/* a tonie start was asked for less than PB_SETTLE_MS ago, or the decoder
+   is still starting: RTNL and the tonie names wait, so their TLS and HTTP
+   buffers do not land between the decoder, the read-ahead and the
+   pipeline in the heap (#148) */
+#define PB_SETTLE_MS 8000
+bool pb_settling(void);
 char *pb_build_filename(uint64_t id);
 /* PB_ERR_GOOD_FILE if the TAF file is complete */
 esp_err_t pb_check_file(const char *filename);
