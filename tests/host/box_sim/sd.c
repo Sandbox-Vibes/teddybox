@@ -91,6 +91,11 @@ static long *synced(const char *path)
             free_ = free_ < 0 ? i : free_;
         }
     }
+    /* full: a closed file has its real size on the card anyway */
+    for (int i = 0; i < MAX_PATHS && free_ < 0; i++)
+    {
+        free_ = is_open(sizes[i].path) ? -1 : i;
+    }
     if (free_ < 0)
     {
         BUG("too many files");

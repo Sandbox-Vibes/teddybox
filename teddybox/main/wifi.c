@@ -232,7 +232,7 @@ static int read_nvs(wifi_config_t *out, int max, bool log)
         {
             continue;
         }
-        len = sizeof(c->sta.password) - 1;
+        len = sizeof(c->sta.password); /* 64 hex digits (the key itself) fill it, without a NUL */
         slot_key(key, sizeof(key), "PW", slot);
         if (nvs_get_blob(h, key, c->sta.password, &len) != ESP_OK)
         {

@@ -341,8 +341,16 @@ void settings_load_ini(void)
 
     char line[128];
     int cloud_enabled_explicit = -1;
+    bool rest = false;
     while (fgets(line, sizeof(line), f))
     {
+        /* the rest of a line longer than the buffer (a comment) is no setting */
+        bool skip = rest;
+        rest = !strchr(line, '\n');
+        if (skip)
+        {
+            continue;
+        }
         char *l = trim(line);
         if (!*l || *l == '#' || *l == ';' || *l == '[')
         {

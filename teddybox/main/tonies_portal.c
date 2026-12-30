@@ -105,13 +105,18 @@ static esp_err_t alias_handler(httpd_req_t *req)
     /* body: the new name (UTF-8), empty removes it */
     char name[ALIAS_LEN] = "";
     int len = req->content_len < sizeof(name) - 1 ? req->content_len : sizeof(name) - 1;
-    int got = 0;
+    int got = 0, timeouts = 0;
     while (got < len)
     {
         int r = httpd_req_recv(req, name + got, len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= UPLOAD_TIMEOUTS_MAX)
+        {
+            continue;
+        }
         if (r <= 0)
         {
-            break;
+            /* not saved: nothing received would delete the name */
+            return send_msg(req, false, L("Connection lost", "Verbindung abgebrochen"), NULL);
         }
         got += r;
     }
@@ -531,6 +536,10 @@ static esp_err_t upload_handler(httpd_req_t *req)
     {
         fputs("uploaded on the TeddyBox setup page\n", o);
         fclose(o);
+    }
+    else if (ok)
+    {
+        ESP_LOGW(TAG, "Not marked as own file, an update may replace it");
     }
     free(file);
     int ms = (int)((esp_timer_get_time() - t0) / 1000);

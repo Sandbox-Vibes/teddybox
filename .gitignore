@@ -54,6 +54,8 @@ tests/host/fuzz/fuzz_*
 !tests/host/fuzz/fuzz_*.c
 tests/host/fuzz/taf_read_copy.c
 tests/host/fuzz/portal_copy.c
+tests/host/fuzz/nfc_copy.c
+tests/host/store_copy.c
 tests/host/fuzz/build_portal/
 tests/host/fuzz/crash-*
 tests/host/fuzz/leak-*
