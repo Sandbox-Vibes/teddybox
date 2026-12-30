@@ -29,11 +29,12 @@ int main(int argc, char **argv)
     }
     if (argc > 1 && !strcmp(argv[1], "lang")) {
         /* English by default, German with ha_set_german(true) */
-        int fails = 0, tonie = -1, eq = -1;
+        int fails = 0, tonie = -1, eq = -1, light = -1;
         for (int i = 0; i < ha_discovery_count(); i++) {
             ha_discovery(&ctx, i, topic, sizeof topic, payload, sizeof payload);
             if (strstr(topic, "/tonie_name/")) tonie = i;
             if (strstr(topic, "/speaker_eq/")) eq = i;
+            if (strstr(topic, "/charge_led/")) light = i;
         }
         for (int de = 0; de < 2; de++) {
             ha_set_german(de);
@@ -47,6 +48,12 @@ int main(int argc, char **argv)
             printf("%s %s select options\n", ok ? "ok  " : "FAIL", de ? "German" : "English"); fails += !ok;
             ok = !strcmp(ha_speaker_eq_label(2), de ? "Optimiert" : "Optimized");
             printf("%s %s state label\n", ok ? "ok  " : "FAIL", de ? "German" : "English"); fails += !ok;
+            /* the name may change, the IDs and topics of existing automations not */
+            ha_discovery(&ctx, light, topic, sizeof topic, payload, sizeof payload);
+            char ids[200];
+            snprintf(ids, sizeof ids, "\"unique_id\":\"%s_charge_led\",\"default_entity_id\":\"switch.%s_charge_led\"", ctx.device_id, ctx.device_id);
+            ok = strstr(payload, de ? "\"name\":\"Ladeanzeige\"" : "\"name\":\"Charging light\"") && strstr(payload, ids) && strstr(payload, "/cmd/charge_led\"");
+            printf("%s %s charging light name, same IDs\n", ok ? "ok  " : "FAIL", de ? "German" : "English"); fails += !ok;
             for (int i = 0; i < ha_discovery_count(); i++)
                 if (ha_discovery(&ctx, i, topic, sizeof topic, payload, sizeof payload) < 0) { printf("FAIL discovery %d\n", i); fails++; }
         }
