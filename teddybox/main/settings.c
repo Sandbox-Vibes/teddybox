@@ -251,6 +251,19 @@ int settings_save_ini(const char *path)
     return 0;
 }
 
+/* u32 in the original firmware of today, u8 in an older one; a box can have
+   both, then the u8 is the old value */
+static bool get_lang(nvs_handle_t h, const char *key, uint8_t *lang)
+{
+    uint32_t v;
+    if (nvs_get_u32(h, key, &v) == ESP_OK && v < 256)
+    {
+        *lang = v;
+        return true;
+    }
+    return nvs_get_u8(h, key, lang) == ESP_OK;
+}
+
 void settings_init(void)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
@@ -263,8 +276,8 @@ void settings_init(void)
     }
 
     uint8_t lang = 0, fac_lang = 0;
-    bool have_lang = nvs_get_u8(h, "LANG_ID", &lang) == ESP_OK;
-    bool have_fac = nvs_get_u8(h, "FAC_LANG_ID", &fac_lang) == ESP_OK;
+    bool have_lang = get_lang(h, "LANG_ID", &lang);
+    bool have_fac = get_lang(h, "FAC_LANG_ID", &fac_lang);
 
     /* the original firmware keeps LANG_ID at 0 unless the user changed it,
        the factory language is the one the box was sold with */

@@ -29,7 +29,11 @@ have no effect.
 - `TB_META`: `VERSION`, `FACTORY_RESET`, `FIRST_BOOT_EU`, `SLEEP_ACTIVE`,
   `HW_REVISION` (6 byte blob, all zero on this box), `CHECKRIDE_PD`
 - `TB_SETTINGS`: `BAT_CRITICAL` 3600, `BAT_LOW_LEVEL_D` 3670,
-  `BAT_LOW_LEVEL_U` 3700 (mV), `LANG_ID`, `FAC_LANG_ID`, `REGION` "EU"
+  `BAT_LOW_LEVEL_U` 3700 (mV), `LANG_ID`, `FAC_LANG_ID`, `REGION` "EU".
+  v5.235.0 (production) and v5.235.0/v5.236.0 (EU) read and write both
+  languages as u32. A box can also have older entries of the same names as
+  u8, with another value; NVS finds each by its type as long as they are in
+  different pages
 - `TB_OTA`: slot roles `EU` = ota_2, `PD` = ota_0, `HWTEST` = ota_0,
   `FREE` = ota_1, plus SHA1s and timestamps (`PD_TIME`, `WEB_HTML_TIME`,
   `SFX_TIME`)

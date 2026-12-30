@@ -1,0 +1,3 @@
+#pragma once
+#define ESP_ERR_FLASH_OP_FAIL (ESP_ERR_FLASH_BASE + 1)
+#define SPI_FLASH_SEC_SIZE 4096 /* ESP-IDF 5.0 */

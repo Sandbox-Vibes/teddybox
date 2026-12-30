@@ -45,7 +45,7 @@ $(D)/%.o: %.c $(HDR) $(wildcard stub_days/*.h)
 I2C := ../../../teddybox/components
 OPS_FW := $(FW) $(addprefix $(MAIN)/,main.c nfc.c accel.c ear_gestures.c sleep_timer.c charger_sound.c) $(TB)/dac3100/dac3100.c $(TB)/dac3100/speaker_eq.c
 P := build_ops
-OPS_FLAGS := -DSIM_OPS -Istub_ops -I$(I2C)/lis3dh/include -I$(I2C)/trf7962a/include 
+OPS_FLAGS := -DSIM_OPS -D_rtc_noinit_start=__start_rtc_noinit -D_rtc_noinit_end=__stop_rtc_noinit -Istub_ops -I$(I2C)/lis3dh/include -I$(I2C)/trf7962a/include 
 OPS_SIM := ops.o sd.o heap.o rtos.o
 IDF := $(or $(IDF_PATH),$(wildcard ../../../esp-idf))
 MQTT := $(IDF)/components/mqtt/esp-mqtt

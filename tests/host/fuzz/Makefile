@@ -51,6 +51,7 @@ fuzz_taf_read: fuzz_taf_read.c taf_read_copy.c $(MAIN)/ogg_pos.c $(MAIN)/proto/p
 # the setup page's API with the SD card and the heap of box_sim
 portal_copy.c: $(MAIN)/setup_portal.c
 	sed '/^\/\* answers every DNS A query/,$$d' $< > $@
+	echo 'void portal_restarted(void) { reset_requested = false; }' >> $@
 PORTAL_FLAGS := $(FLAGS) -DCJSON_NESTING_LIMIT=16 -fno-sanitize=function,shift -w -D_GNU_SOURCE -Istub_portal -I$(CJSON) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I../../../teddybox/components/toniebox/dac3100 -I../stub_board
 fuzz_portal: fuzz_portal.c portal_copy.c $(MAIN)/tonies_portal.c $(MAIN)/tonie_names.c $(MAIN)/safe_file.c $(MAIN)/settings.c $(CJSON)/cJSON.c $(MAIN)/discharge_model.c ../../../teddybox/components/toniebox/dac3100/speaker_eq.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c ../box_sim/sd.c ../box_sim/heap.c $(wildcard stub_portal/*.h)
 	@mkdir -p build_portal

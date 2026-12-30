@@ -214,6 +214,21 @@ bool ofw_patch_host_valid(const char *h) { return h[0] && strlen(h) <= OFW_HOST_
 esp_err_t ofw_patch_status(ofw_patch_status_t *st) { memset(st, 0, sizeof(*st)); return ESP_OK; }
 esp_err_t ofw_patch_apply(const char *h, char *err, size_t n) { snprintf(err, n, "%s", h); return ESP_FAIL; }
 esp_err_t ofw_patch_undo(char *err, size_t n) { (void)err, (void)n; return ESP_OK; }
+/* ../reset_sim checks the reset itself */
+static bool reset_noted, reset_sd, patch_stuck;
+void portal_restarted(void);
+esp_err_t ofw_patch_reset(char *err, size_t n)
+{
+    if (patch_stuck)
+    {
+        snprintf(err, n, "stuck");
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+esp_err_t factory_reset_request(bool sd) { reset_noted = true; reset_sd = sd; return ESP_OK; }
+bool factory_reset_incomplete(bool *sd) { if (sd) *sd = reset_sd; return reset_noted; }
+void factory_reset_dismiss(void) { reset_noted = false; }
 #ifndef SETUP_SIM
 const char *ota_check_header(const uint8_t *d, size_t len, size_t total, esp_app_desc_t *desc)
 {
@@ -349,6 +364,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     out_len = 0;
     json = strcmp(u->uri, "/") && !strstr(u->uri, ".js");
+    reset_noted = reset_sd = false;
+    patch_stuck = flags & 8;
     heap_mark();
     oom_nth = flags & 4 ? 0 : n_oom;
     sd_fault_permille = sd < 128 ? 0 : (sd - 127) * 4;
@@ -377,6 +394,22 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (clean && !strcmp(u->uri, "/api/save") && cJSON_IsTrue(cJSON_GetObjectItem(j, "ok")))
         {
             same_after_start();
+        }
+        if (!strcmp(u->uri, "/api/reset") && reset_noted)
+        {
+            if (u->method != HTTP_POST || (clean && !cJSON_IsTrue(cJSON_GetObjectItem(j, "ok"))))
+            {
+                BUG("a reset was noted: %s", out);
+            }
+            if (!memmem(data, size, "sd", 2) || (patch_stuck && !memmem(data, size, "force", 5)))
+            {
+                BUG("a reset nobody asked for like that");
+            }
+            portal_restarted();
+        }
+        else if (reset_noted)
+        {
+            BUG("%s noted a reset", u->uri);
         }
         cJSON_Delete(j);
     }

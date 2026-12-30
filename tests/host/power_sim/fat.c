@@ -130,7 +130,7 @@ static int err(FRESULT r)
     {
         BUG("the file system is damaged (FatFs error %d): %s", r, card_check(NULL));
     }
-    errno = r == FR_NO_FILE || r == FR_NO_PATH ? ENOENT : r == FR_EXIST ? EEXIST : EIO;
+    errno = r == FR_NO_FILE || r == FR_NO_PATH ? ENOENT : r == FR_EXIST ? EEXIST : r == FR_DENIED ? EACCES : EIO;
     return -1;
 }
 static ssize_t c_read(void *c, char *buf, size_t n)
@@ -259,6 +259,38 @@ int sim_mkdir(const char *path)
     char b[200];
     return err(f_mkdir(drive(path, b)));
 }
+
+/* folders, for ../reset_sim */
+struct card_dir { FF_DIR d; struct dirent e; };
+struct card_dir *card_opendir(const char *path)
+{
+    char b[400];
+    struct card_dir *d = calloc(1, sizeof(*d));
+    if (err(f_opendir(&d->d, drive(path, b))))
+    {
+        free(d);
+        return NULL;
+    }
+    return d;
+}
+struct dirent *card_readdir(struct card_dir *d)
+{
+    FILINFO i;
+    if (err(f_readdir(&d->d, &i)) || !i.fname[0])
+    {
+        return NULL;
+    }
+    d->e.d_type = i.fattrib & AM_DIR ? DT_DIR : DT_REG;
+    snprintf(d->e.d_name, sizeof(d->e.d_name), "%s", i.fname);
+    return &d->e;
+}
+int card_closedir(struct card_dir *d)
+{
+    int r = err(f_closedir(&d->d));
+    free(d);
+    return r;
+}
+uint8_t *card_image(void) { return img; }
 
 /* --- the card as a whole */
 void card_open(const char *file)

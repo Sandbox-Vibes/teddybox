@@ -26,5 +26,8 @@ esp_err_t ofw_patch_status(ofw_patch_status_t *st);
 /* settings may change (boxine_ca, ca_path): the caller saves them */
 esp_err_t ofw_patch_apply(const char *host, char *err, size_t errlen);
 esp_err_t ofw_patch_undo(char *err, size_t errlen);
+/* before a factory reset: undoes the patch if there is one, also one that was
+   undone only halfway; ESP_OK if there is nothing to undo */
+esp_err_t ofw_patch_reset(char *err, size_t errlen);
 /* after a start: power failed while the CA in flash was replaced */
 bool ofw_patch_recover(void);

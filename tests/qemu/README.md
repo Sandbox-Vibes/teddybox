@@ -14,6 +14,7 @@ media), builds it, patches out the ADC calibration QEMU does not have
 | `mkqresume.sh` | automatic resume after lost connections, abort while waiting | as `mkqdl.sh`, plus `cut_proxy.py 4443 127.0.0.1 443 50000` running (cuts every connection after 50 KB) |
 | `mkqdl.sh` | downloads: abort, resume, `.tmp` handling, migration | a local teddyCloud with cloud access off, client certificate in the assets FAT under `CERT/` |
 | `mkqofw.sh` | teddyCloud patch of the original firmware: names, checksum, SHA-256, CA; undo byte for byte, also after an interrupted run (`run` builds and runs) | the original firmware in a slot of the base image, CA and client certificate under `CERT/` |
+| `mkqreset.sh` | factory reset: files, tokens, settings and networks gone (the password also from the flash), the original's values back, with and without the SD card, stack of its task (`run` builds and runs) | |
 | `mkqtcr.sh` | remote control through teddyCloud: status.json, crash.txt, commands from cmd.json once and in id order, old commands skipped, last status before power off (`run` builds and runs) | as `mkqdl.sh`, teddyCloud web API on 127.0.0.1:80 |
 | `mkqra.sh` | read-ahead: SD hangs, seek, growing file, ending during a hang | |
 | `mkqstartfail.sh` | playback start after a failed pipeline start (no RAM for the decoder task): the old reset left the pipeline dead, `pipeline_reset.c` makes the next run decode again (`run` builds and runs) | |

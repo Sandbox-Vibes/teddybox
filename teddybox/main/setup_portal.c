@@ -29,6 +29,7 @@
 #include "settings.h"
 #include "cloud.h"
 #include "ofw_patch.h"
+#include "factory_reset.h"
 #include "wifi.h"
 #include "mdns_min.h"
 #include "fw_fetch.h"
@@ -71,6 +72,8 @@ extern const uint8_t setup_html_end[] asm("_binary_setup_html_gz_end");
    32 bit, so it is written in one store */
 static volatile uint32_t last_activity_ms = 0;
 static volatile bool saved = false;
+/* the factory reset is noted and starts with the restart (web server task only) */
+static bool reset_requested = false;
 
 static void fetch_finished(void)
 {
@@ -665,6 +668,10 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         return ESP_OK;
     }
+    if (reset_requested)
+    {
+        return send_result(req, false, L("The box is being reset", "Die Box wird gerade zurückgesetzt"));
+    }
     size_t len = 0;
     char *body = read_body(req, &len);
     cJSON *o = body ? cJSON_Parse(body) : NULL;
@@ -921,6 +928,7 @@ static esp_err_t save_handler(httpd_req_t *req)
         return send_result(req, false, L("SD card not writable", "SD-Karte nicht beschreibbar"));
     }
 
+    factory_reset_dismiss(); /* set up again after one that was incomplete */
     saved = true;
     return send_result(req, true, NULL);
 }
@@ -1122,6 +1130,70 @@ static esp_err_t ofwpatch_post(httpd_req_t *req)
     return send_result(req, r == ESP_OK, r == ESP_OK ? NULL : err);
 }
 
+/* factory reset (factory_reset.c): GET what the page has to say about it */
+static esp_err_t reset_get(httpd_req_t *req)
+{
+    touch();
+    struct stat st;
+    bool sd = false;
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddBoolToObject(j, "incomplete", factory_reset_incomplete(&sd));
+    cJSON_AddBoolToObject(j, "incomplete_sd", sd);
+    cJSON_AddBoolToObject(j, "backup_on_sd", stat("/sdcard/teddybox_backup", &st) == 0);
+    cJSON_AddBoolToObject(j, "unlocked", backup_unlocked());
+    return send_json(req, j);
+}
+
+/* POST {"sd":true|false,"force":true}: undoes the teddyCloud patch of the
+   original firmware, notes the reset and restarts. If the undo fails nothing
+   else happens; "force" goes on without it. */
+static esp_err_t reset_post(httpd_req_t *req)
+{
+    touch();
+    if (update_runs(req))
+    {
+        return ESP_OK;
+    }
+    if (!backup_unlocked())
+    {
+        return send_result(req, false, L("Release first: \"Release backup\" and press the small ear",
+                                         "Erst freigeben: „Sicherung freigeben“ und das kleine Ohr drücken"));
+    }
+    size_t len = 0;
+    char *body = read_body(req, &len);
+    cJSON *o = body ? cJSON_Parse(body) : NULL;
+    free(body);
+    cJSON *sd = o ? cJSON_GetObjectItemCaseSensitive(o, "sd") : NULL;
+    const bool valid = cJSON_IsBool(sd), all = cJSON_IsTrue(sd);
+    const bool force = o && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "force"));
+    cJSON_Delete(o);
+    if (!valid)
+    {
+        /* nothing is guessed here */
+        return send_result(req, false, L("Invalid request", "Ungültige Anfrage"));
+    }
+    char err[128] = "";
+    if (ofw_patch_reset(err, sizeof(err)) != ESP_OK && !force)
+    {
+        settings_save_ini(SETTINGS_INI_PATH); /* as after ofwpatch_post */
+        cJSON *j = cJSON_CreateObject();
+        cJSON_AddBoolToObject(j, "ok", false);
+        cJSON_AddStringToObject(j, "error", err);
+        cJSON_AddBoolToObject(j, "patch", true);
+        return send_json(req, j);
+    }
+    if (factory_reset_request(all) != ESP_OK)
+    {
+        settings_save_ini(SETTINGS_INI_PATH);
+        return send_result(req, false, L("Could not start the reset, nothing was deleted",
+                                         "Das Zurücksetzen konnte nicht gestartet werden, es wurde nichts gelöscht"));
+    }
+    ESP_LOGW(TAG, "Factory reset requested%s", all ? " with the SD card" : "");
+    reset_requested = true;
+    saved = true;
+    return send_result(req, true, NULL);
+}
+
 esp_err_t setup_portal_register(httpd_handle_t server)
 {
     static const httpd_uri_t uris[] = {
@@ -1135,6 +1207,8 @@ esp_err_t setup_portal_register(httpd_handle_t server)
         {.uri = "/api/original", .method = HTTP_POST, .handler = original_handler},
         {.uri = "/api/ofwpatch", .method = HTTP_GET, .handler = ofwpatch_get},
         {.uri = "/api/ofwpatch", .method = HTTP_POST, .handler = ofwpatch_post},
+        {.uri = "/api/reset", .method = HTTP_GET, .handler = reset_get},
+        {.uri = "/api/reset", .method = HTTP_POST, .handler = reset_post},
         {.uri = "/api/cloudcheck", .method = HTTP_GET, .handler = cloudcheck_get},
         {.uri = "/api/cloudcheck", .method = HTTP_POST, .handler = cloudcheck_post},
         {.uri = "/api/battery_curve", .method = HTTP_GET, .handler = battery_curve_get},
@@ -1383,7 +1457,7 @@ void setup_portal_run(void)
     hc.stack_size = 8192;          /* cJSON and certificate parsing */
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check */
+    hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check + reset */
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {

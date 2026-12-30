@@ -16,3 +16,10 @@ void card_journal_undo(long keep); /* only the first writes stay */
 /* problems of the file system as text, "" if there are none that harm files;
    clusters that belong to no file only cost space */
 const char *card_check(long *lost_clusters);
+/* folders and the raw sectors, for ../reset_sim */
+struct dirent;
+struct card_dir;
+struct card_dir *card_opendir(const char *path);
+struct dirent *card_readdir(struct card_dir *d);
+int card_closedir(struct card_dir *d);
+uint8_t *card_image(void);
