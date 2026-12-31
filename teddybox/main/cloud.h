@@ -18,6 +18,10 @@ typedef struct
     /* optional request body, turns the request into a POST */
     const uint8_t *body;
     size_t body_len;
+    /* optional: more header lines, each with its \r\n */
+    const char *headers;
+    /* set once sending began: from then on the server may have acted on it */
+    bool sent;
     /* optional: the request ends within a second once this is true, also
        while the server sends nothing */
     const bool *abort;
@@ -29,7 +33,8 @@ typedef struct
     void *connection_closed_ctx;
 } cloud_req_t;
 
-/* report a placed tonie to teddyCloud (/v1/claim), sent a few seconds later */
+/* report a placed tonie (/v1/claim), sent a few seconds later: to teddyCloud
+   with claim = 1, to the Boxine cloud with boxine_claim = 1 */
 void cloud_claim(uint64_t uid, const uint8_t token[32]);
 void cloud_claim_path(uint64_t uid, char *path, size_t size);
 
@@ -143,6 +148,17 @@ esp_err_t cloud_load_cert(const char *path, uint8_t **ptr, size_t *length);
    the SD card and use it, so a later teddyCloud patch of the flash does not
    break the fallback. True if boxine_ca was changed (save the settings) */
 bool cloud_boxine_ca_keep(void);
+/* setup mode only, where the cloud task does not run: makes the Boxine cloud
+   the backend of cloud_request(), whether or not the fallback is on. Never
+   teddyCloud: its CA is refused, wherever it is. */
+typedef enum
+{
+    CLOUD_BOXINE_READY,
+    CLOUD_BOXINE_NO_CA,   /* only teddyCloud's CA, or none */
+    CLOUD_BOXINE_NO_CERT, /* box certificate or key missing */
+    CLOUD_BOXINE_BUSY,    /* the cloud task runs */
+} cloud_boxine_ready_t;
+cloud_boxine_ready_t cloud_boxine_prepare(void);
 /* a tag that is not an original tonie, by the same rules as teddyCloud
    (cloud.markCustomTagByUid / markCustomTagByPass): the UID does not start
    with E0:04:03 or the token is all zeros (token NULL: not checked). Such

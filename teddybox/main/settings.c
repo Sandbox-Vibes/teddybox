@@ -31,6 +31,7 @@ static settings_t settings = {
     .boxine_host = "prod.de.tbs.toys",
     .boxine_ca = "/spiflash/cert/ca.der",
     .user_agent_original = false,
+    .boxine_claim = false,
     .volume_max = 100,
     .volume_max_hdp = 100,
     .tc_box_settings = true,
@@ -141,6 +142,9 @@ int settings_save_ini(const char *path)
                      "boxine_ca = %s\n"
                      "# original firmware user agent instead of toniebox-esp32-teddybox\n"
                      "user_agent_original = %d\n"
+                     "# report placed original figures to the manufacturer cloud while the box uses it directly (boxine_fallback):\n"
+                     "# it may link them to the account of the box, borrowed ones too\n"
+                     "boxine_claim = %d\n"
                      "\n"
                      "# Home Assistant / MQTT, off while mqtt_host is empty\n"
                      "mqtt_host = %s\n"
@@ -207,6 +211,7 @@ int settings_save_ini(const char *path)
                      s->boxine_host[0] ? s->boxine_host : "prod.de.tbs.toys",
                      s->boxine_ca[0] ? s->boxine_ca : "/spiflash/cert/ca.der",
                      s->user_agent_original ? 1 : 0,
+                     s->boxine_claim ? 1 : 0,
                      s->mqtt_host, s->mqtt_port, quote(s->mqtt_user), s->mqtt_user, quote(s->mqtt_user),
                      quote(s->mqtt_pass), s->mqtt_pass, quote(s->mqtt_pass),
                      s->mqtt_topic[0] ? "mqtt_topic = " : "", s->mqtt_topic, s->mqtt_topic[0] ? "\n" : "",
@@ -685,6 +690,10 @@ void settings_load_ini(void)
         {
             settings.user_agent_original = parse_bool(val);
         }
+        else if (!strcmp(key, "boxine_claim"))
+        {
+            settings.boxine_claim = parse_bool(val);
+        }
         else if (!strcmp(key, "mqtt_host"))
         {
             copy_str(settings.mqtt_host, sizeof(settings.mqtt_host), val);
@@ -734,9 +743,9 @@ void settings_load_ini(void)
     }
     if (settings.boxine_fallback || settings.user_agent_original)
     {
-        ESP_LOGW(TAG, "INI: manufacturer-cloud fallback %s (%s, CA %s), original user agent %s",
+        ESP_LOGW(TAG, "INI: manufacturer-cloud fallback %s (%s, CA %s), claims to it %s, original user agent %s",
                  settings.boxine_fallback ? "ON" : "off", settings.boxine_host, settings.boxine_ca,
-                 settings.user_agent_original ? "ON" : "off");
+                 settings.boxine_claim ? "ON" : "off", settings.user_agent_original ? "ON" : "off");
     }
     ESP_LOGI(TAG, "INI: cloud %s %s:%d (CA %s), lang %d, volume max %d, idle %ds",
              settings.cloud_enabled ? "on" : "off", settings.cloud_host, settings.cloud_port,

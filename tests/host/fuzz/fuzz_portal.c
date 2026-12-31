@@ -10,6 +10,7 @@
 #include "backup.h"
 #include "bootsel.h"
 #include "cloud_check.h"
+#include "cloud_reset.h"
 #include "discharge_rec.h"
 #include "fw_fetch.h"
 #include "ofw_patch.h"
@@ -196,6 +197,11 @@ bool cloud_check_get(cloud_check_item_t it[CC_COUNT], const char **key[])
     *key = k;
     return false;
 }
+/* ../test_cloud_reset.c checks the request itself */
+static bool released;
+bool cloud_reset_start(void) { released = true; return true; }
+cloud_reset_state_t cloud_reset_get(int *http) { *http = 0; return released ? CR_RUNNING : CR_IDLE; }
+const char *cloud_reset_state_name(cloud_reset_state_t st) { return st == CR_RUNNING ? "running" : "idle"; }
 static dis_curve_t curve;
 const dis_curve_t *discharge_curve(void) { return &curve; }
 const discharge_stats_t *discharge_last(void) { return NULL; }
@@ -217,6 +223,7 @@ esp_err_t ofw_patch_undo(char *err, size_t n) { (void)err, (void)n; return ESP_O
 /* ../reset_sim checks the reset itself */
 static bool reset_noted, reset_sd, patch_stuck;
 void portal_restarted(void);
+void portal_home(bool home);
 esp_err_t ofw_patch_reset(char *err, size_t n)
 {
     if (patch_stuck)
@@ -314,7 +321,7 @@ static void same_after_start(void)
     NUM(volume_min_db); NUM(volume_default); NUM(idle_timeout_s); NUM(speaker_eq); NUM(led_brightness); NUM(slap_level);
     NUM(slap_reverse); NUM(tilt_level); NUM(update_hour); NUM(update_battery); NUM(freshness_min); NUM(cpu_mhz);
     NUM(dl_playing_kib_s); NUM(claim); NUM(rtnl); NUM(tc_remote); NUM(text_de); NUM(readahead); NUM(boxine_fallback);
-    NUM(tc_box_settings); NUM(mem_log); NUM(ears_poweroff); NUM(charge_led); NUM(user_agent_original);
+    NUM(tc_box_settings); NUM(mem_log); NUM(ears_poweroff); NUM(charge_led); NUM(user_agent_original); NUM(boxine_claim);
 }
 
 static void *json_alloc(size_t n) { return sim_alloc(n, "cJSON", 1); }
@@ -364,7 +371,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     out_len = 0;
     json = strcmp(u->uri, "/") && !strstr(u->uri, ".js");
-    reset_noted = reset_sd = false;
+    reset_noted = reset_sd = released = false;
+    portal_home(!(flags & 128));
     patch_stuck = flags & 8;
     heap_mark();
     oom_nth = flags & 4 ? 0 : n_oom;
@@ -394,6 +402,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (clean && !strcmp(u->uri, "/api/save") && cJSON_IsTrue(cJSON_GetObjectItem(j, "ok")))
         {
             same_after_start();
+        }
+        if (released && (strcmp(u->uri, "/api/cloudreset") || u->method != HTTP_POST || flags & 128 ||
+                         !memmem(data, size, "release", 7) || (clean && !cJSON_IsTrue(cJSON_GetObjectItem(j, "ok")))))
+        {
+            BUG("%s released the box at the manufacturer, nobody asked for that: %s", u->uri, out);
         }
         if (!strcmp(u->uri, "/api/reset") && reset_noted)
         {

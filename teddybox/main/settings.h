@@ -59,6 +59,10 @@ typedef struct
     /* send the original firmware's user agent ("toniebox-esp32-eu/v5.x")
        instead of "toniebox-esp32-teddybox/<version>"; teddyCloud passes it on */
     bool user_agent_original;
+    /* report placed tonies to the Boxine cloud too, while it is the backend in
+       use (claim is only for teddyCloud): it may link them to the account the
+       box belongs to */
+    bool boxine_claim;
 
     /* volume limits in percent (0..100) */
     uint8_t volume_max;

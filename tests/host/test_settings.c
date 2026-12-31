@@ -16,7 +16,7 @@ int main(void)
 
     settings_t *s = settings_get_mutable();
     /* compiled-in defaults */
-    CHECK(s->decoder_celt && s->cpu_mhz == 160 && !s->claim && s->dl_playing_kib_s == 0 && s->readahead && s->volume_max_hdp == 100 && s->tc_box_settings && s->ears_poweroff && !s->charge_led && !s->text_de);
+    CHECK(s->decoder_celt && s->cpu_mhz == 160 && !s->claim && !s->boxine_claim && s->dl_playing_kib_s == 0 && s->readahead && s->volume_max_hdp == 100 && s->tc_box_settings && s->ears_poweroff && !s->charge_led && !s->text_de);
     strcpy(s->cloud_host, "192.168.178.20");
     s->cloud_port = 8443;
     s->freshness_min = 30;
@@ -37,6 +37,7 @@ int main(void)
     s->tilt_level = 0;
     s->charge_led = true;
     s->boxine_fallback = true;
+    s->boxine_claim = true;
     s->user_agent_original = true;
     CHECK(!strcmp(s->boxine_ca, "/spiflash/cert/ca.der"));
     strcpy(s->boxine_ca, "/sdcard/teddybox/boxine-ca.der");
@@ -60,7 +61,7 @@ int main(void)
     CHECK(!strcmp(s->mqtt_user, " blank "));
     CHECK(s->lang_id == 3 && s->volume_max == 70 && s->idle_timeout_s == 300);
     CHECK(s->volume_max_hdp == 40 && !s->tc_box_settings);
-    CHECK(s->boxine_fallback && s->user_agent_original);
+    CHECK(s->boxine_fallback && s->user_agent_original && s->boxine_claim && !s->claim);
     CHECK(s->text_de);
     CHECK(s->speaker_eq == SPEAKER_EQ_LOWCUT);
     CHECK(s->led_brightness == 1);
@@ -81,9 +82,9 @@ int main(void)
     memset(s, 0, sizeof(*s));
     settings_init();
     FILE *f = fopen(SETTINGS_INI_PATH, "w"); fputs("cloud_host = tc.local\n", f); fclose(f);
-    s->boxine_fallback = false; s->user_agent_original = false; s->speaker_eq = SPEAKER_EQ_DEFAULT;
+    s->boxine_fallback = false; s->user_agent_original = false; s->boxine_claim = false; s->speaker_eq = SPEAKER_EQ_DEFAULT;
     settings_load_ini();
-    CHECK(!s->boxine_fallback && !s->user_agent_original);
+    CHECK(!s->boxine_fallback && !s->user_agent_original && !s->boxine_claim);
     CHECK(s->speaker_eq == SPEAKER_EQ_DEFAULT);
     f = fopen(SETTINGS_INI_PATH, "w"); fputs("speaker_eq = off\n", f); fclose(f);
     settings_load_ini();

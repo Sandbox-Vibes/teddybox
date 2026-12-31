@@ -30,6 +30,7 @@
 #include "cloud.h"
 #include "ofw_patch.h"
 #include "factory_reset.h"
+#include "cloud_reset.h"
 #include "wifi.h"
 #include "mdns_min.h"
 #include "fw_fetch.h"
@@ -403,6 +404,7 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(j, "boxine_fallback", s->boxine_fallback);
     cJSON_AddBoolToObject(j, "boxine_ca_custom", !strcmp(s->boxine_ca, BOXINE_CA_FILE) && stat(BOXINE_CA_FILE, &st) == 0);
     cJSON_AddBoolToObject(j, "user_agent_original", s->user_agent_original);
+    cJSON_AddBoolToObject(j, "boxine_claim", s->boxine_claim);
     /* for the page header and the backup file names */
     uint8_t mac[6];
     char buf[32];
@@ -889,6 +891,11 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         s->user_agent_original = cJSON_IsTrue(b);
     }
+    b = cJSON_GetObjectItemCaseSensitive(o, "boxine_claim");
+    if (cJSON_IsBool(b))
+    {
+        s->boxine_claim = cJSON_IsTrue(b);
+    }
     b = cJSON_GetObjectItemCaseSensitive(o, "tc_box_settings");
     if (cJSON_IsBool(b))
     {
@@ -1194,6 +1201,54 @@ static esp_err_t reset_post(httpd_req_t *req)
     return send_result(req, true, NULL);
 }
 
+/* releases the box at the manufacturer (cloud_reset.c): GET how it went */
+static esp_err_t cloudreset_get(httpd_req_t *req)
+{
+    touch();
+    int http = 0;
+    const cloud_reset_state_t st = cloud_reset_get(&http);
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddStringToObject(j, "state", cloud_reset_state_name(st));
+    cJSON_AddNumberToObject(j, "http", http);
+    return send_json(req, j);
+}
+
+/* POST {"release":true}: sends the request, in its own task. The answer only
+   says whether that began. */
+static esp_err_t cloudreset_post(httpd_req_t *req)
+{
+    touch();
+    if (update_runs(req))
+    {
+        return ESP_OK;
+    }
+    if (!backup_unlocked())
+    {
+        return send_result(req, false, L("Release first: \"Release backup\" and press the small ear",
+                                         "Erst freigeben: „Sicherung freigeben“ und das kleine Ohr drücken"));
+    }
+    size_t len = 0;
+    char *body = read_body(req, &len);
+    cJSON *o = body ? cJSON_Parse(body) : NULL;
+    free(body);
+    const bool valid = o && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "release"));
+    cJSON_Delete(o);
+    if (!valid)
+    {
+        return send_result(req, false, L("Invalid request", "Ungültige Anfrage"));
+    }
+    if (reset_requested)
+    {
+        return send_result(req, false, L("The box is being reset", "Die Box wird gerade zurückgesetzt"));
+    }
+    if (!in_home_net)
+    {
+        return send_result(req, false, L("The box is in its hotspot and has no internet. Open the setup page in the home network",
+                                         "Die Box ist in ihrem Hotspot und hat kein Internet. Öffne die Einrichtung im Heimnetz"));
+    }
+    return cloud_reset_start() ? send_result(req, true, NULL) : send_result(req, false, L("Out of memory", "Zu wenig Speicher"));
+}
+
 esp_err_t setup_portal_register(httpd_handle_t server)
 {
     static const httpd_uri_t uris[] = {
@@ -1238,6 +1293,15 @@ esp_err_t setup_portal_register(httpd_handle_t server)
     if (err == ESP_OK)
     {
         err = fw_fetch_register(server, touch, fetch_finished);
+    }
+    /* last: the fuzzer's corpus (tests/host/fuzz) names the others by number */
+    static const httpd_uri_t release[] = {
+        {.uri = "/api/cloudreset", .method = HTTP_GET, .handler = cloudreset_get},
+        {.uri = "/api/cloudreset", .method = HTTP_POST, .handler = cloudreset_post},
+    };
+    for (int i = 0; i < 2 && err == ESP_OK; i++)
+    {
+        err = httpd_register_uri_handler(server, &release[i]);
     }
     if (err != ESP_OK)
     {
@@ -1457,7 +1521,7 @@ void setup_portal_run(void)
     hc.stack_size = 8192;          /* cJSON and certificate parsing */
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check + reset */
+    hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check + reset + release */
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {

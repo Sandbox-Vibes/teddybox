@@ -468,7 +468,7 @@ esp_err_t freshness_run(void)
     {
         park_outdated(marked[i]);
     }
-    ESP_LOGI(TAG, "teddyCloud box settings: max volume speaker %d, headphones %d, slap %d/%d, led %d",
+    ESP_LOGI(TAG, "Box settings of the cloud: max volume speaker %d, headphones %d, slap %d/%d, led %d",
              settings.max_vol_spk, settings.max_vol_hdp, settings.slap_en, settings.slap_dir, settings.led);
     freshness_box_settings_received(&settings);
     ret = ESP_OK;

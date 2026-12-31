@@ -216,10 +216,11 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
                        "%s"
                        "%s"
                        "%s"
+                       "%s"
                        "User-Agent: %s\r\n"
                        "Connection: close\r\n"
                        "\r\n",
-             req->body ? "POST" : "GET", req->path, req->host, auth_line, range_line, body_line, user_agent);
+             req->body ? "POST" : "GET", req->path, req->host, auth_line, range_line, body_line, req->headers ? req->headers : "", user_agent);
     if (request_n >= (int)sizeof(b->request))
     {
         ESP_LOGE(TAG, "Request too long: %s", req->path);
@@ -261,6 +262,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
     tls_send_timeout(tls);
     tls_receive_timeout(tls, CLOUD_READ_TIMEOUT_MS);
 
+    req->sent = true;
     if (!tls_write_all(tls, request, strlen(request)) ||
         (req->body && !tls_write_all(tls, req->body, req->body_len)))
     {
@@ -715,6 +717,7 @@ static void cloud_task(void *ctx)
 
 static void cloud_init_user_agent(void)
 {
+    esp_ota_get_partition_description(esp_ota_get_running_partition(), &running_app_info);
     esp_app_desc_t ofw;
     if (settings_get()->user_agent_original && bootsel_get_original_desc(&ofw))
     {
@@ -813,11 +816,49 @@ bool cloud_boxine_ca_keep(void)
     return true;
 }
 
+cloud_boxine_ready_t cloud_boxine_prepare(void)
+{
+    if (cloud_is_enabled())
+    {
+        return CLOUD_BOXINE_BUSY;
+    }
+    if ((!client_der && cloud_load_cert("/spiflash/cert/client.der", &client_der, &client_der_len) != ESP_OK) ||
+        (!private_der && cloud_load_cert("/spiflash/cert/private.der", &private_der, &private_der_len) != ESP_OK))
+    {
+        return CLOUD_BOXINE_NO_CERT;
+    }
+    const settings_t *s = settings_get();
+    cloud_backend_t *bx = &backends[BACKEND_BOXINE];
+    free(bx->ca); /* of an earlier try, another one may be there now */
+    *bx = (cloud_backend_t){.name = "Boxine", .port = 443};
+    /* the one that is set, the copy on the SD card, the one in flash */
+    const char *const files[] = {s->boxine_ca, CLOUD_BOXINE_CA_FILE, FLASH_CA};
+    for (int i = 0; i < 3 && !bx->ca; i++)
+    {
+        if (!files[i][0] || cloud_load_cert(files[i], &bx->ca, &bx->ca_len) != ESP_OK)
+        {
+            continue;
+        }
+        if (ca_is_teddycloud_or_same(bx->ca, bx->ca_len))
+        {
+            free(bx->ca);
+            bx->ca = NULL;
+        }
+    }
+    if (!bx->ca)
+    {
+        return CLOUD_BOXINE_NO_CA;
+    }
+    bx->host = bx->tls_name = s->boxine_host[0] ? s->boxine_host : "prod.de.tbs.toys";
+    active_backend = BACKEND_BOXINE;
+    cloud_init_user_agent();
+    return CLOUD_BOXINE_READY;
+}
+
 void cloud_init(void)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
 
-    esp_ota_get_partition_description(esp_ota_get_running_partition(), &running_app_info);
     cloud_init_user_agent();
 
     if (cloud_boxine_ca_keep() && settings_save_ini(SETTINGS_INI_PATH) != 0)

@@ -262,8 +262,10 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <div class="checks">
 <label><input class="chk" id="boxfb" type="checkbox">Direkt zur Hersteller-Cloud, wenn teddyCloud nicht erreichbar ist</label>
 <label><input class="chk" id="uaorig" type="checkbox">Als Original-Firmware ausgeben (User-Agent)</label>
+<label class="opt"><input class="chk" id="bxclaim" type="checkbox">
+<span><b>Aufgelegte Figuren dem Hersteller melden</b><span class="hint">Nur solange die Box direkt mit der Hersteller-Cloud verbunden ist. Gemeldet wird jede Original-Figur, auch eine geliehene; der Hersteller kann sie dem Konto zuordnen, zu dem die Box gehört.</span></span></label>
 </div>
-<p class="hint">Beides ist standardmäßig aus. Der Hersteller kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Hersteller-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Figuren) werden nie beim Hersteller angefragt.</p>
+<p class="hint">Alles hier ist standardmäßig aus. Der Hersteller kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Hersteller-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Figuren) werden nie beim Hersteller angefragt.</p>
 <div class="f"><span class="lb">CA-Zertifikat der Hersteller-Cloud</span>
 <div class="cert" id="bxcainfo" hidden><span class="tile"><svg class="ic"><use href="#i-shield"/></svg></span><span class="t"><b id="bxcainame"></b><span id="bxcaisub"></span></span></div>
 <div class="certlinks" id="bxcalinks" hidden><button class="linkbtn" type="button" id="bxcaswap">Anderes Zertifikat hochladen</button><button class="linkbtn" type="button" id="bxcadel">Entfernen</button></div>
@@ -485,8 +487,10 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <p class="hint"><b>Bleibt:</b> <span>Zertifikate der Box, beide Firmwares und ohne den Haken unten auch Figuren, Figurennamen und Sicherungen auf der SD-Karte.</span></p>
 <label class="opt"><input class="chk" id="rssd" type="checkbox">
 <span><b>Auch die SD-Karte leeren</b><span class="hint">Löscht alle Figuren und Dateien, nur die Systemsounds bleiben. Dauert je nach Karte einige Minuten.</span></span></label>
+<label class="opt"><input class="chk" id="rsrel" type="checkbox">
+<span><b>Box beim Hersteller freigeben</b><span class="hint">Meldet der Hersteller-Cloud den Reset, wie die Original-Firmware es tut. Danach lässt sich die Box einem anderen Konto hinzufügen. Geht nur, wenn diese Seite im Heimnetz geöffnet ist. Mit TeddyBox noch nicht an der echten Cloud getestet. Ohne diesen Haken bleibt die Box im bisherigen Konto, bis der Besitzer sie in der App entfernt.</span></span></label>
 <div class="note" id="rsbk" hidden><svg class="ic"><use href="#i-warn"/></svg><p><b>Auf der SD-Karte liegt eine Sicherung (teddybox_backup).</b> <span>Vielleicht ist es die einzige: erst an einen sicheren Ort kopieren. Sie enthält den privaten Schlüssel und WLAN-Passwörter, also nicht mit der Box weitergeben.</span></p></div>
-<p class="hint">Gelöschte Dateien lassen sich mit Spezialprogrammen teils wiederherstellen. Wer das ausschließen will, gibt die Box mit einer anderen SD-Karte weiter. Die Box im Konto des Herstellers entfernt nur der bisherige Besitzer in der App.</p>
+<p class="hint">Gelöschte Dateien lassen sich mit Spezialprogrammen teils wiederherstellen. Wer das ausschließen will, gibt die Box mit einer anderen SD-Karte weiter.</p>
 <p class="status" id="rsstatus"></p>
 <button type="button" class="sec danger" id="rsbtn">Auf Werkszustand zurücksetzen</button>
 </section>
@@ -591,8 +595,20 @@ const EN={
 'Löscht alle Figuren und Dateien, nur die Systemsounds bleiben. Dauert je nach Karte einige Minuten.':'Deletes all figures and files, only the system sounds stay. Takes a few minutes, depending on the card.',
 'Auf der SD-Karte liegt eine Sicherung (teddybox_backup).':'There is a backup on the SD card (teddybox_backup).',
 'Vielleicht ist es die einzige: erst an einen sicheren Ort kopieren. Sie enthält den privaten Schlüssel und WLAN-Passwörter, also nicht mit der Box weitergeben.':'It may be the only one: copy it to a safe place first. It contains the private key and WiFi passwords, so do not pass it on with the box.',
-'Gelöschte Dateien lassen sich mit Spezialprogrammen teils wiederherstellen. Wer das ausschließen will, gibt die Box mit einer anderen SD-Karte weiter. Die Box im Konto des Herstellers entfernt nur der bisherige Besitzer in der App.':'Deleted files can partly be recovered with special programs. To rule that out, pass the box on with another SD card. Only the previous owner can remove the box from the manufacturer account, in the app.',
+'Gelöschte Dateien lassen sich mit Spezialprogrammen teils wiederherstellen. Wer das ausschließen will, gibt die Box mit einer anderen SD-Karte weiter.':'Deleted files can partly be recovered with special programs. To rule that out, pass the box on with another SD card.',
 'Auf Werkszustand zurücksetzen':'Reset to factory state',
+'Box beim Hersteller freigeben':'Release the box at the manufacturer',
+'Meldet der Hersteller-Cloud den Reset, wie die Original-Firmware es tut. Danach lässt sich die Box einem anderen Konto hinzufügen. Geht nur, wenn diese Seite im Heimnetz geöffnet ist. Mit TeddyBox noch nicht an der echten Cloud getestet. Ohne diesen Haken bleibt die Box im bisherigen Konto, bis der Besitzer sie in der App entfernt.':'Reports the reset to the manufacturer cloud, as the original firmware does. After that the box can be added to another account. Only works when this page is opened in the home network. Not tested with TeddyBox against the real cloud yet. Without this tick the box stays in its present account until the owner removes it in the app.',
+'\n\nVorher wird die Box beim Hersteller freigegeben: Sie lässt sich dann einem anderen Konto hinzufügen.':'\n\nBefore that the box is released at the manufacturer: it can then be added to another account.',
+'Gibt die Box beim Hersteller frei …':'Releasing the box at the manufacturer …',
+'Die Freigabe beim Hersteller hat nicht geklappt:\n{s}\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen? Die Box bleibt dann im bisherigen Konto.':'The box could not be released at the manufacturer:\n{s}\n\nNothing has been deleted yet. Reset anyway? The box then stays in its present account.',
+'Ob die Freigabe beim Hersteller geklappt hat, ist unklar: Die Anfrage ging raus, es kam keine Antwort.\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen? Sonst abbrechen und noch einmal versuchen.':'It is unclear whether the box was released at the manufacturer: the request was sent, no answer came.\n\nNothing has been deleted yet. Reset anyway? Otherwise cancel and try again.',
+'Es wurde nichts gelöscht.':'Nothing was deleted.',
+'Beim Hersteller ist die Box freigegeben, zurückgesetzt ist sie noch nicht.':'The box is released at the manufacturer, but not reset yet.',
+'Keine CA der Hersteller-Cloud auf der Box, nur die von teddyCloud. Unter Verbindung, Hersteller-Cloud, das Original hochladen (teddyCloud: certs/client/ca.der).':'No CA of the manufacturer cloud on the box, only teddyCloud\'s. Upload the original one under Connection, Manufacturer cloud (teddyCloud: certs/client/ca.der).',
+'Zertifikat oder Schlüssel der Box fehlt im Flash.':'The certificate or key of the box is missing in flash.',
+'Keine Verbindung zur Hersteller-Cloud.':'No connection to the manufacturer cloud.',
+'Die Hersteller-Cloud hat abgelehnt (HTTP {s}).':'The manufacturer cloud refused (HTTP {s}).',
 'Der letzte Werksreset wurde nicht fertig. Bitte noch einmal starten; bleibt es dabei, die SD-Karte am PC prüfen oder leeren.':'The last factory reset was not completed. Please start it again; if that does not help, check or empty the SD card on a PC.',
 'Box jetzt zurücksetzen?\n\nWLAN, Einstellungen, Token und Protokolle werden gelöscht. Das lässt sich nicht rückgängig machen.':'Reset the box now?\n\nWiFi, settings, tokens and logs are deleted. This cannot be undone.',
 'Box jetzt zurücksetzen und die SD-Karte leeren?\n\nWLAN, Einstellungen und ALLE Figuren und Dateien auf der SD-Karte werden gelöscht. Das lässt sich nicht rückgängig machen.':'Reset the box now and empty the SD card?\n\nWiFi, settings and ALL figures and files on the SD card are deleted. This cannot be undone.',
@@ -627,7 +643,9 @@ const EN={
 'Vorauslesen von der SD-Karte':'Read ahead from the SD card','an (Standard)':'on (default)','aus (nur zur Fehlersuche)':'off (debugging only)',
 'Erweitert':'Advanced','Hersteller-Cloud als Ausweg, User-Agent':'manufacturer cloud as fallback, user agent',
 'Direkt zur Hersteller-Cloud, wenn teddyCloud nicht erreichbar ist':'Go to the manufacturer cloud directly when teddyCloud is unreachable','Als Original-Firmware ausgeben (User-Agent)':'Identify as the original firmware (user agent)','CA-Zertifikat der Hersteller-Cloud':'manufacturer cloud CA certificate','Anderes Zertifikat hochladen':'Upload another certificate','Entfernen':'Remove','im Flash der Box':'in the box\'s flash','auf der SD-Karte':'on the SD card','gültig bis {d} · {w}':'valid until {d} · {w}','Das ist die CA von teddyCloud. Für die Hersteller-Cloud certs/client/ca.der aus teddyCloud hochladen.':'This is teddyCloud\'s CA. For the manufacturer cloud, upload certs/client/ca.der from teddyCloud.','Entfernt. Speichern nicht vergessen.':'Removed. Do not forget to save.','teddyCloud: certs/client/ca.der · DER oder PEM':'teddyCloud: certs/client/ca.der · DER or PEM','Nur nötig, wenn die Box für teddyCloud gepatcht ist: Dann liegt im Flash die CA von teddyCloud, und die Hersteller-Cloud wird damit abgelehnt.':'Only needed if the box is patched for teddyCloud: then the flash holds teddyCloud\'s CA, and the manufacturer cloud is rejected with it.',
-'Beides ist standardmäßig aus. Der Hersteller kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Hersteller-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Figuren) werden nie beim Hersteller angefragt.':'Both are off by default. The manufacturer can still recognize TeddyBox by how it connects and behaves. If the box certificate is blocked, the manufacturer cloud stops working for the original firmware and through teddyCloud too. Own tags (not original figures) are never asked for at the manufacturer.',
+'Alles hier ist standardmäßig aus. Der Hersteller kann TeddyBox trotzdem am Verbindungsaufbau und Verhalten erkennen. Wird das Zertifikat der Box gesperrt, funktioniert die Hersteller-Cloud auch mit der Original-Firmware und über teddyCloud nicht mehr. Eigene Tags (keine Original-Figuren) werden nie beim Hersteller angefragt.':'Everything here is off by default. The manufacturer can still recognize TeddyBox by how it connects and behaves. If the box certificate is blocked, the manufacturer cloud stops working for the original firmware and through teddyCloud too. Own tags (not original figures) are never asked for at the manufacturer.',
+'Aufgelegte Figuren dem Hersteller melden':'Report placed figures to the manufacturer',
+'Nur solange die Box direkt mit der Hersteller-Cloud verbunden ist. Gemeldet wird jede Original-Figur, auch eine geliehene; der Hersteller kann sie dem Konto zuordnen, zu dem die Box gehört.':'Only while the box is connected to the manufacturer cloud directly. Every original figure is reported, a borrowed one too; the manufacturer can link it to the account the box belongs to.',
 'Auf der SD-Karte':'On the SD card','Lade Liste …':'Loading list …','Liste neu laden':'Reload list',
 'Figur bespielen':'Put content on a figure',
 'Eine fertige TAF-Datei (z. B. aus teddyCloud oder TonieToolbox) hochladen. Die Box prüft Header, Länge und Prüfsumme. Hochgeladene Dateien sind geschützt: teddyCloud und die nächtliche Aktualisierung ersetzen sie nicht.':'Upload a finished TAF file (e.g. from teddyCloud or TonieToolbox). The box checks header, length and checksum. Uploaded files are protected: teddyCloud and the nightly update do not replace them.',
@@ -773,7 +791,7 @@ async function load(){
     $('fwinfo').textContent='TeddyBox '+(cfg.fw_version||'?')+' · '+(cfg.fw_slot||'?');
     $('earsoff').checked=cfg.ears_poweroff!==false;$('chgled').checked=!!cfg.charge_led;$('battest').checked=!!cfg.battery_test;$('battest').closest('label').hidden=cfg.battery_test===undefined;
     certs();renderHw();
-    $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;
+    $('boxfb').checked=!!cfg.boxine_fallback;$('uaorig').checked=!!cfg.user_agent_original;$('bxclaim').checked=!!cfg.boxine_claim;
     if(cfg.box_id){$('bkcname').textContent='toniebox-'+cfg.box_id+'-certs.zip';$('bksize').textContent='toniebox-'+cfg.box_id+'-flash.bin';}
     chips();
   }catch(e){setStatus($('status'),T('Einstellungen konnten nicht geladen werden.'),'err');}
@@ -995,7 +1013,7 @@ $('save').onclick=async()=>{
     speaker_eq:$('speq').value||'full',led_brightness:+$('led').value,slap:+$('slap').value,slap_reverse:$('slaprev').checked,tilt:+$('tilt').value,
     update_hour:+$('uphour').value,update_battery:+$('upbat').value,cpu_mhz:+$('cpumhz').value,download_playing:+$('dlplay').value,
     readahead:$('readahead').value==='1',rtnl:$('rtnl').checked,volume_default:+$('vdef').value,tc_remote:$('tcremote').checked,claim:$('claim').checked,
-    mem_log:$('memlog').checked,mqtt_topic:$('mtopic').value.trim(),ha_discovery_prefix:$('haprefix').value.trim()||'homeassistant',timezone:$('tz').value,boxine_fallback:$('boxfb').checked,user_agent_original:$('uaorig').checked,
+    mem_log:$('memlog').checked,mqtt_topic:$('mtopic').value.trim(),ha_discovery_prefix:$('haprefix').value.trim()||'homeassistant',timezone:$('tz').value,boxine_fallback:$('boxfb').checked,user_agent_original:$('uaorig').checked,boxine_claim:$('bxclaim').checked,
     freshness_interval:+$('fcint').value||60,ears_poweroff:$('earsoff').checked,charge_led:$('chgled').checked,battery_test:$('battest').checked,text_lang:$('tlang').value};
   setStatus($('status'),T('Speichere …'));
   try{
@@ -1242,13 +1260,45 @@ async function rsRun(sd,force){
   let j;try{j=await (await fetch('/api/reset',{method:'POST',body:JSON.stringify({sd,force})})).json();}
   catch(e){setStatus($('rsstatus'),T('Keine Antwort der Box.'),'err');$('rsbtn').disabled=false;return;}
   if(j.ok){setStatus($('rsstatus'),T('Die Box startet neu und löscht alles, die LED wechselt dabei zwischen Blau und Orange. Danach öffnet sie den Hotspot {s} für die Einrichtung.',{s:cfg.ap_ssid||'TeddyBox-…'}),'ok');$('save').disabled=true;return;}
-  $('rsbtn').disabled=false;setStatus($('rsstatus'),T('Fehler: {s}',{s:j.error}),'err');
+  $('rsbtn').disabled=false;setStatus($('rsstatus'),T('Fehler: {s}',{s:j.error})+(rsReleased?' '+T('Beim Hersteller ist die Box freigegeben, zurückgesetzt ist sie noch nicht.'):''),'err');
   if(j.patch&&!force&&confirm(T('Der teddyCloud-Patch der Original-Firmware ließ sich nicht rückgängig machen:\n{s}\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen? Die Original-Firmware bleibt dann gepatcht.',{s:j.error})))await rsRun(sd,true);
 }
+/* releases the box at the manufacturer; true: go on with the reset */
+let rsReleased=false;
+const RSREL={no_ca:'Keine CA der Hersteller-Cloud auf der Box, nur die von teddyCloud. Unter Verbindung, Hersteller-Cloud, das Original hochladen (teddyCloud: certs/client/ca.der).',
+  no_cert:'Zertifikat oder Schlüssel der Box fehlt im Flash.',refused:'Die Hersteller-Cloud hat abgelehnt (HTTP {s}).'};
+async function rsRelease(){
+  if(rsReleased)return true;
+  $('rsbtn').disabled=true;setStatus($('rsstatus'),T('Gibt die Box beim Hersteller frei …'));
+  let j={},err='',unclear=false;
+  try{
+    const r=await (await fetch('/api/cloudreset',{method:'POST',body:JSON.stringify({release:true})})).json();
+    if(!r.ok)err=r.error;
+    else{
+      /* sent from here on: without a result it may have worked */
+      unclear=true;
+      for(let i=0,bad=0;i<90&&bad<5;i++){
+        await new Promise(w=>setTimeout(w,1000));
+        try{j=await (await fetch('/api/cloudreset')).json();bad=0;}catch(e){bad++;continue;}
+        if(j.state!=='running')break;
+      }
+      unclear=!j.state||j.state==='running'||j.state==='no_answer';
+      if(j.state==='ok')rsReleased=true;
+      else if(!unclear)err=T(RSREL[j.state]||'Keine Verbindung zur Hersteller-Cloud.',{s:j.http});
+    }
+  }catch(e){err=T('Keine Antwort der Box.');}
+  $('rsbtn').disabled=false;
+  if(rsReleased)return true;
+  if(confirm(unclear?T('Ob die Freigabe beim Hersteller geklappt hat, ist unklar: Die Anfrage ging raus, es kam keine Antwort.\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen? Sonst abbrechen und noch einmal versuchen.')
+    :T('Die Freigabe beim Hersteller hat nicht geklappt:\n{s}\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen? Die Box bleibt dann im bisherigen Konto.',{s:err})))return true;
+  setStatus($('rsstatus'),(err?err+' ':'')+T('Es wurde nichts gelöscht.'),'err');
+  return false;
+}
 $('rsbtn').onclick=async()=>{
-  const j=await rsLoad(),sd=$('rssd').checked;
+  const j=await rsLoad(),sd=$('rssd').checked,rel=$('rsrel').checked;
   if(j&&!j.unlocked){setStatus($('rsstatus'),T('Erst oben „Sicherung freigeben“ und das kleine Ohr drücken.'),'err');return;}
-  if(!confirm(T(sd?'Box jetzt zurücksetzen und die SD-Karte leeren?\n\nWLAN, Einstellungen und ALLE Figuren und Dateien auf der SD-Karte werden gelöscht. Das lässt sich nicht rückgängig machen.':'Box jetzt zurücksetzen?\n\nWLAN, Einstellungen, Token und Protokolle werden gelöscht. Das lässt sich nicht rückgängig machen.')))return;
+  if(!confirm(T(sd?'Box jetzt zurücksetzen und die SD-Karte leeren?\n\nWLAN, Einstellungen und ALLE Figuren und Dateien auf der SD-Karte werden gelöscht. Das lässt sich nicht rückgängig machen.':'Box jetzt zurücksetzen?\n\nWLAN, Einstellungen, Token und Protokolle werden gelöscht. Das lässt sich nicht rückgängig machen.')+(rel&&!rsReleased?T('\n\nVorher wird die Box beim Hersteller freigegeben: Sie lässt sich dann einem anderen Konto hinzufügen.'):'')))return;
+  if(rel&&!await rsRelease())return;
   await rsRun(sd,false);
 };
 /* crash log */

@@ -1,6 +1,7 @@
 /*
  * Claim: "this tonie was placed", sent to teddyCloud like the original box
- * does (only to teddyCloud, never to the Boxine fallback).
+ * does (claim = 1), and only if boxine_claim is on also to the Boxine cloud
+ * while that is the backend in use.
  */
 #include <string.h>
 #include <stdlib.h>
@@ -23,8 +24,8 @@ static const char *TAG = "Cloud";
 /********************************************************/
 
 /* teddyCloud (handleCloudClaim) remembers it as the last tonie of the box,
-   sends an MQTT event and marks the tonie as claimed. Only to teddyCloud,
-   never to the Boxine fallback. A few seconds after placing, so the TLS
+   sends an MQTT event and marks the tonie as claimed. The Boxine cloud has
+   its own switch and never hears about custom tags. A few seconds after placing, so the TLS
    handshake does not compete with the playback start for RAM. */
 #define CLAIM_DELAY_MS 5000
 #define CLAIM_GIVE_UP_MS 60000
@@ -39,7 +40,8 @@ static struct
 
 void cloud_claim(uint64_t uid, const uint8_t token[32])
 {
-    if (!settings_get()->claim || !uid || !token)
+    const settings_t *s = settings_get();
+    if (!(s->claim || (s->boxine_claim && s->boxine_fallback)) || !uid || !token)
     {
         return;
     }
@@ -64,7 +66,8 @@ void cloud_claim_path(uint64_t uid, char *path, size_t size)
 static esp_err_t cloud_claim_status_cbr(void *ctx, int status_code)
 {
     *(int *)ctx = status_code;
-    return ESP_OK;
+    /* the Boxine cloud answers 204, without a length: nothing more comes */
+    return status_code == 204 ? CBR_CLOSE_OK : ESP_OK;
 }
 
 static esp_err_t cloud_ignore_data_cbr(void *ctx, uint8_t *data, size_t length)
@@ -124,6 +127,22 @@ static void cloud_claim_send(void)
 }
 
 
+/* may the backend in use hear about the pending tonie? */
+static bool claim_allowed(void)
+{
+    if (active_backend == BACKEND_TEDDYCLOUD)
+    {
+        return settings_get()->claim;
+    }
+    uint64_t uid;
+    uint8_t token[32];
+    taskENTER_CRITICAL(&claim_lock);
+    uid = claim.uid;
+    memcpy(token, claim.token, 32);
+    taskEXIT_CRITICAL(&claim_lock);
+    return settings_get()->boxine_claim && !cloud_tag_is_custom(uid, token);
+}
+
 void cloud_claim_step(bool cloud_available)
 {
     if (!claim.pending)
@@ -131,11 +150,19 @@ void cloud_claim_step(bool cloud_available)
         return;
     }
     TickType_t age = xTaskGetTickCount() - claim.since;
-    if (age >= pdMS_TO_TICKS(CLAIM_GIVE_UP_MS) || active_backend != BACKEND_TEDDYCLOUD)
+    if (age >= pdMS_TO_TICKS(CLAIM_GIVE_UP_MS))
     {
         claim.pending = false;
     }
-    else if (cloud_available && wifi_is_connected() && age >= pdMS_TO_TICKS(CLAIM_DELAY_MS))
+    else if (!cloud_available || !wifi_is_connected() || age < pdMS_TO_TICKS(CLAIM_DELAY_MS))
+    {
+        /* which backend it will be is only known once one has answered */
+    }
+    else if (!claim_allowed())
+    {
+        claim.pending = false;
+    }
+    else
     {
         cloud_claim_send();
     }

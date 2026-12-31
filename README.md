@@ -65,10 +65,10 @@ issues (templates "Idea", "Test report").
 | | Original firmware (`toniebox-esp32-eu` v5.235) | TeddyBox |
 |---|---|---|
 | Content source | manufacturer cloud, or teddyCloud with a patched CA | teddyCloud only; manufacturer cloud as optional fallback (`boxine_fallback`, off) |
-| Talks to the manufacturer | yes: content, time, claim, log upload (`/v1/log`), firmware checks (`/v1/ota`), live log (`rtnl.bxcl.de`) | no (teddyCloud may, if its own cloud access is on) |
+| Talks to the manufacturer | yes: content, time, claim, log upload (`/v1/log`), firmware checks (`/v1/ota`), live log (`rtnl.bxcl.de`) | no, unless switched on: `boxine_fallback`, `boxine_claim`, release in the factory reset (teddyCloud may, if its own cloud access is on) |
 | Telemetry, logs to the cloud | yes | none |
 | New figure, never played before | loaded from the manufacturer cloud | loaded through teddyCloud, which needs cloud access for it; a hint sound if that fails |
-| Figure placed is reported (claim) | always | off by default (`claim = 1`) |
+| Figure placed is reported (claim) | always | off by default: to teddyCloud `claim = 1`, to the manufacturer cloud `boxine_claim = 1` |
 | Freshness check (new episodes, changed content) | yes | yes, same protocol |
 | Downloads | to `.tmp`, renamed when complete | the same; plus SHA-1 check of every file against its header, damaged files are downloaded again |
 | Nightly content update | — | optional, at a set hour, on the charger or from 30 % battery (adjustable) |
@@ -88,7 +88,7 @@ issues (templates "Idea", "Test report").
 | Gestures | ears, slap, tilt; upside down both ears 10 s: restart | the same, plus as Hackiebox CFW: both ears briefly = off, upside-down slap = start over; see "Gestures" |
 | Sleep timer | — (the newer box generation / app only) | small ear held 2 s (30 min) or Home Assistant; quieter at the end, then off |
 | Certificate / flash backup | — | on the setup page (needs a press on the box) |
-| Factory reset | upside down on the charger, both ears 10 s; ends in its production firmware | on the setup page, SD card only if wanted; TeddyBox stays (not tested on a box yet) |
+| Factory reset | upside down on the charger, both ears 10 s; ends in its production firmware | on the setup page, SD card and release at the manufacturer only if wanted; TeddyBox stays (not tested on a box yet) |
 | Own content without a server | — | TAF upload or audio files converted in the browser, per figure on the setup page, protected from updates |
 | Figure names | in the app | from teddyCloud or own names: setup page and Home Assistant |
 | Crash diagnostics | crash logs to the manufacturer | `tb_crash.txt` on the SD card, shown on the setup page; task watchdog |
@@ -415,8 +415,28 @@ installed and starts in setup mode afterwards. Released like the backup
   start (LED blue/orange). If the power fails, the next start does it again,
   up to five times. What could not be deleted (a damaged card) is reported
   on the page in setup mode, which then opens again until the box is set up.
-- The box stays in the manufacturer's account of the previous owner: only
-  they can remove it there, in the app.
+- The box stays in the manufacturer's account of the previous owner until
+  they remove it in the app, or until it is released:
+
+**Release at the manufacturer** (tick "Release the box at the manufacturer",
+off by default). Before anything is deleted, the box sends
+`POST /v1/cloud-reset` with its certificate to the manufacturer cloud, as the
+original's production firmware does after its reset. After that the box can
+be added to another account (recorded by thib3113 with the original firmware,
+issue #172).
+
+- **Not tested with TeddyBox against the real cloud**, only against a local
+  server. The original sends the user agent of its production firmware;
+  whether the cloud accepts that of TeddyBox is not known.
+- Works without `boxine_fallback`, but only when the setup page is open in
+  the home network: in its hotspot the box has no internet.
+- Always the manufacturer cloud, never teddyCloud (it answers "OK" itself
+  when it does not forward the request). A box patched for teddyCloud needs
+  the original CA, see `boxine_ca`.
+- The request is sent once. If it fails, nothing has been deleted and the
+  page asks whether to reset anyway. Without an answer the page says that
+  the result is unclear.
+- Nothing else is sent: no firmware requests, no log.
 
 The original firmware's own reset is different: it also deletes the figures,
 switches to its production firmware and ends TeddyBox's turn (see
@@ -435,6 +455,7 @@ Written by the setup page; all keys are optional.
 | `boxine_fallback`, `boxine_host` | 0, `prod.de.tbs.toys` | see below |
 | `boxine_ca` | `/spiflash/cert/ca.der` | CA of the manufacturer cloud for the fallback; on a box patched for teddyCloud the original one on the SD card, see below |
 | `user_agent_original` | 0 | see below |
+| `boxine_claim` | 0 | report placed original figures to the manufacturer cloud while the box uses it directly, see "Claim" |
 | `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass` | empty, 1883 | Home Assistant; off while `mqtt_host` is empty |
 | `mqtt_topic`, `ha_discovery_prefix` | `teddybox/<mac>`, `homeassistant` | |
 | `lang_id` | from NVS | system sounds: 0=EN-GB 1=DE 2=EN-US 3=FR |
@@ -455,7 +476,7 @@ Written by the setup page; all keys are optional.
 | `update_battery` | 30 | nightly update without the charger from this battery charge (10–100 %), -1 only on the charger |
 | `freshness_interval` | 60 | minutes between freshness checks (15-720), see below |
 | `timezone` | `CET-1CEST,M3.5.0,M10.5.0/3` | POSIX TZ |
-| `claim` | 0 | report placed figures to teddyCloud |
+| `claim` | 0 | report placed figures to teddyCloud (to the manufacturer cloud: `boxine_claim`) |
 | `decoder` | `celt` | `adf` only in a build with ESP-ADF's pipeline, otherwise `celt` is used |
 | `cpu_mhz` | 160 | 160 or 240 |
 | `download_playing` | 0 | KiB/s while a figure plays, 0 = unlimited |
@@ -496,9 +517,14 @@ Both are off by default and can be switched on in the setup page
     fallback off.
 - The manufacturer-cloud fallback has only been tested against a local server, never
   against the real manufacturer cloud.
-- Behind the manufacturer cloud the box has no figure names, no box settings from
-  teddyCloud, no RTNL events and no claim; content goes to the SD card only,
-  not into teddyCloud's library.
+- Behind the manufacturer cloud the box has no figure names and no RTNL
+  events; content goes to the SD card only, not into teddyCloud's library.
+  Placed figures are only reported with `boxine_claim = 1` (see "Claim").
+- Box settings (maximum volume, LED, slap) that are changed in the
+  manufacturer's app come with the freshness check and are taken over as
+  those of teddyCloud (`tc_box_settings`); the first answer is only stored.
+  Each cloud has its own stored values, so a change between the two is not
+  taken for a changed setting. Not tested against the real cloud.
 - Tags that are not original figures are never asked for at the manufacturer, by the
   same rules as teddyCloud (`cloud.markCustomTagByUid` / `ByPass`): the UID
   does not start with `E0:04:03`, or the token read from the tag is all
@@ -575,11 +601,19 @@ Log: `TCSET: Applying <n> box setting(s) changed in teddyCloud`. QEMU test
 
 Like the original box, TeddyBox can report a placed figure to teddyCloud with
 `GET /v1/claim/<rUID>` and the figure's token (5 s after placing). teddyCloud
-shows it as the box's last figure and marks it as claimed. It is never sent
-to the manufacturer-cloud fallback; but teddyCloud itself forwards claims to the manufacturer cloud
+shows it as the box's last figure and marks it as claimed. `claim` never sends
+it to the manufacturer cloud; but teddyCloud itself forwards claims to the manufacturer cloud
 if its cloud access and "Forward claim" are enabled, so every placed
 figure would reach the manufacturer. Therefore it is off by default; `claim = 1` turns
 it on. Home Assistant shows the current figure anyway.
+
+Without teddyCloud, `boxine_claim = 1` (setup page: Connection, Manufacturer
+cloud; off by default) sends the same request to the manufacturer cloud, only
+while the box uses it directly (`boxine_fallback`), and only for original
+figures, never for own tags. **Think of borrowed figures:** every original
+figure is reported, and the manufacturer may link it to the account the box
+belongs to; what a claim changes there is not known. Tested against a local
+server, not against the real cloud.
 
 ### Live events (RTNL)
 
@@ -1205,7 +1239,8 @@ the dump. QEMU test `tests/qemu/mkqcrash.sh`.
 
 ## Network traffic
 
-Without `boxine_fallback` the box only talks to what is configured:
+Without `boxine_fallback` (and the release at the manufacturer, a tick in the
+factory reset) the box only talks to what is configured:
 teddyCloud (`cloud_host`) and the MQTT broker (`mqtt_host`), plus WiFi,
 DHCP, ARP and DNS lookups for those host names in the local network. No
 time servers (the time comes from teddyCloud), no telemetry. It shows up
@@ -1563,6 +1598,10 @@ from the erased parts of the NVS, and the rest unchanged (`./sim <seed>
 <rounds>`; `./sim -nvs <file>` with the 16 KB NVS partition of a box, which is
 only read). `NVS_IDF=` takes the NVS of another ESP-IDF, such as the 5.0.1 of
 the original firmware. The page's side of it: `tests/web/reset_ui.py`.
+
+What the box sends to the manufacturer cloud itself (release, claim) is
+checked by `test_cloud_claim`, `test_cloud_reset` and, with the real TLS stack
+against a local server, by `tests/qemu/mkqrelease.sh`.
 
 QEMU tests (decoder, downloads, read-ahead, hash check, setup and figures
 pages, nightly update, a playback start after a failed pipeline start, ...):
