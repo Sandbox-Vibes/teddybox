@@ -312,6 +312,8 @@ esp_err_t i2c_bus_read_bytes(i2c_bus_handle_t bus, int addr, uint8_t *reg, int r
     return ESP_OK;
 }
 static bool silent(void) { return dac3100_get_output() == DAC3100_OUT_SPEAKER ? dac[1][42] == 0 : !(dac[1][40] & 4); }
+/* length of the last tone of the beep generator */
+static int tone_ms(void) { return (dac[0][73] << 16 | dac[0][74] << 8 | dac[0][75]) / 48; }
 static int dac_half_db(void) { return (int8_t)dac[0][65]; }
 
 /* --- the parts that do not matter here */
@@ -740,6 +742,7 @@ static int check(void)
     volume_is(53, "volume up");
     press(&ear_small, 250);
     volume_is(47, "volume down");
+    WAIT(tone_ms() == 20, 1000, "tone of the ear");
     WAIT(silent(), 1000, "muted after the ears");
 
     if (HAVE_MQTT)
@@ -794,6 +797,7 @@ static int check(void)
     {
         slap(1);
         WAIT(pb_get_chapter() > 0 || !pb_is_playing(), 1500, "chapter after the slap");
+        WAIT(tone_ms() == 85 || !pb_is_playing(), 1500, "tone of the chapter");
     }
     return i;
 }

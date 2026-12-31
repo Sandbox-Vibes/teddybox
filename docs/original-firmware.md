@@ -86,11 +86,19 @@ implements all of them (`handleCloudClaim`, `handleCloudLog`, RTNL decoding).
 `/v1/claim/<ruid>` is sent when a figure is placed; teddyCloud marks the figure
 "claimed" and keeps its cloud auth. TeddyBox did not send it before.
 
-There is no request for the account: nothing for household, registration,
-pairing or reset. The setup page only takes WiFi (network list as
+The EU firmware has no request for the account: nothing for household,
+registration, pairing or reset. The setup page only takes WiFi (network list as
 `{"security":..,"name":..}`, form fields `__SL_P_US*` in the style of the
 CC3200 SimpleLink page). The box is linked to a household between the Tonies
 app and the cloud, not by the box (issue #172).
+
+The **production firmware** (`toniebox-esp32-pd`) does have one:
+`POST /v1/cloud-reset`. The path is in v5.235.0 in our dump and in none of the
+EU versions there. thib3113 recorded it after a factory reset (#172, 31 Dec
+2026, one run): empty body, answer `200 {}`, then `/v1/ota/5`, `2`, `6` and
+`3`, the last one with the EU firmware, which the box installed and started.
+After that the box could be linked to another household. Whether the
+`cloud-reset` alone is enough was not tested. TeddyBox does not send it.
 
 ## v5.236.0 and self-updates (second dump, 2026-12)
 
@@ -145,13 +153,15 @@ known.
 
 The reset routine does not touch the region and the battery thresholds in
 `TB_SETTINGS`, the certificates in the assets partition, the firmware slots
-themselves, or other folders on the SD card. Whether a message goes to the
-server before was not checked; nothing in the known requests refers to the
-household.
+themselves, or other folders on the SD card. The message to the server comes
+afterwards, from the production firmware (`POST /v1/cloud-reset`, see "Cloud
+requests of the original").
 
 The next start is therefore the production firmware, not the EU firmware.
-What it does then (probably WiFi setup and loading the EU firmware again) was
-not followed. It uses the host `fcs.tbs.toys`. With TeddyBox in the slot
+What it does then was not followed in the code. Recorded once by thib3113
+(#172): it reports the reset to `prod.de.tbs.toys`, then loads the EU firmware,
+which starts next. The host `fcs.tbs.toys`, which it also knows, did not appear
+there. With TeddyBox in the slot
 `TB_OTA/PD` points to, TeddyBox would start instead, without stored WiFi and
 without the figures' files.
 
@@ -161,9 +171,10 @@ after the reset; the box had only the original firmware):
 - `TB_SETTINGS/LANG_ID` went back to the value of `FAC_LANG_ID`. This was not
   seen in the disassembly of v5.236.0.
 - `TB_META/FIRST_BOOT_EU` went from 0 to 1 and `TB_WIFI/INDEX` from 1 to 0,
-  as in the steps above.
+  as in the steps above. The stored network is marked as erased (step 2); the
+  old bytes stay readable in a flash dump.
 - One `otadata` entry went from seq 0x1b to 0x1e, which selects `ota_2`. On that box
-  the production firmware is in `ota_2`, which fits step 1.
+  the production firmware is in `ota_2` (`TB_OTA/PD`), which fits step 1.
 
 **Audio (`CO3100.c`, `pcm_handler.c`, `pl_task.c`)**
 
@@ -175,21 +186,56 @@ after the reset; the box had only the original firmware):
   output applies the stored step of the new one. Both start at step 8 (0 to
   15) and are kept in RTC memory during sleep. TeddyBox has one volume for
   both so far (#197).
-- Ear press sounds come from the DAC's beep generator, 20 ms each: 500 Hz
-  down, 800 Hz up, twice 300 Hz at the lowest step, twice 1000 Hz at the
-  highest.
-- **Charger sound** (same in v5.235.0): not a file but two tones from the
-  beep generator, rising: 587 Hz (D5) for 95 ms, then 880 Hz (A5) for
-  1470 ms, started 100 ms after the first. The first tone is constant, the
-  second fades out: the beep level is lowered in single steps down to the
-  minimum over its length. Played when the charger is connected, after the
-  input was stable for 1000 ms; no sound when it is removed. In one state of
-  the main task (not identified) it is put off until later. Not compared by
-  ear or with a recording yet (#112).
+- **Tones of the beep generator** (`sfx.c`, `CO3100.c`), not files. "after"
+  counts from the start of the tone before; the level follows the volume:
+
+  | When | Tones | TeddyBox |
+  |---|---|---|
+  | ear, louder | 800 Hz 20 ms | same |
+  | ear, already loudest | 1000 Hz 20 ms, again after 50 ms | same |
+  | ear, quieter | 500 Hz 20 ms | same |
+  | ear, already quietest | 300 Hz 20 ms, again after 50 ms | same |
+  | next chapter | 587 Hz 85 ms, after 155 ms 784 Hz 85 ms | same |
+  | previous chapter | 587 Hz 85 ms, after 155 ms 440 Hz 85 ms | same |
+  | wind forward, each step of 40 KB | 784, 831, 880, 932 Hz, 100 ms each | same, each step of 20 KB |
+  | wind back, each step | 932, 880, 831, 784 Hz, 100 ms each | same |
+  | charger connected (stable for 1 s) | 587 Hz 95 ms, after 100 ms 880 Hz 1470 ms fading out | same |
+  | download of the playing figure complete [interpretation] | 659 Hz 40 ms, after 150 ms 523 Hz 1050 ms fading out | same |
+  | long gesture accepted, before a restart and in some other states [interpretation] | 880 Hz 70 ms, after 180 ms 440 Hz 1200 ms fading out | for restart and original firmware |
+  | no use found | 831, 587, 784, 554, 740, 523 Hz, 130 ms each, 250 ms apart | none |
+
+  The winding tones are three volume steps quieter than the others. A fading
+  tone has its level lowered in single steps to the minimum over its length.
+  "Interpretation": the tones are read in the code, what they stand for is
+  concluded from the state they are started in. The charger sound is put off
+  in one state of the main task (not identified). Pitch and length were not
+  compared with a recording of an original box.
+- "Previous chapter" more than 10 s after the last jump goes to the start of
+  the current chapter, only then to the one before (`sd_task.c`; the unit is
+  concluded). TeddyBox always goes to the one before.
+- **The original plays at 16 kHz.** I2S is set up at 16 kHz and no call that
+  changes the rate was found; the Opus decoder is created with 16000 Hz and
+  asked for 320 samples per 20 ms packet. So nothing above 8 kHz is played.
+  TeddyBox decodes and plays at 48 kHz.
 - I2S: master, BCLK GPIO 11, WS 12, data 10, no MCLK, 2 DMA descriptors of
-  320 frames, set up at 16 kHz first.
-- The buffer between player and I2S holds at most 18432 bytes, about 96 ms at
-  48 kHz stereo. A decode step of more than 30 ms is logged.
+  320 frames.
+- The buffer between player and I2S holds at most 18432 bytes, 288 ms at
+  16 kHz stereo. A decode step of more than 30 ms is logged.
+
+**Battery measurement** (read 2026-12-29):
+
+- ADC1 channel 8 (GPIO9), attenuation 2.5 dB, default width (12 bit). The
+  curve fitting calibration is created with the same attenuation and width.
+- Calibrated pin voltage x 4032 / 1000, as the mean of 16 readings; a second
+  function converts a single reading. This is the only ADC channel the app
+  sets up, so the charger is not measured through the ADC.
+- TeddyBox: same channel and practically the same factor (4.030), but 6 dB.
+  Setting and calibration also match each other, for the battery (6 dB) and
+  the charger (12 dB). The ESP32-S3 data sheet gives an error after
+  calibration of 6 mV up to 1100 mV at the pin for 2.5 dB and 10 mV up to
+  1600 mV for 6 dB, that is 24 and 40 mV at the battery. 1100 mV at the pin
+  are 4.43 V at the battery; on the station it reaches 4.7 V, which only the
+  6 dB range covers. The two ranges were not compared on a box.
 
 **Not looked at:** sleep times, NFC polling, WiFi retries, the charging
 logic, the charger sound of a box that is off, and the steps of a
@@ -228,7 +274,9 @@ PCM was clean. Now R=2, J=32, NDAC 2, MDAC 8, DOSR 128 (98.3 / 49.152 / 6.144
 MHz at 48 kHz).
 
 The original firmware (v5.236.0, `CO3100.c`) writes exactly the former values
-(registers 5/6/7/8/11/12/13/14 = 0x96, 0x20, 0, 0, 0x84, 0x86, 1, 0), so at
-48 kHz it runs the chip outside the data sheet limits itself. The spurs were
-only recorded with TeddyBox, not with the original. No reason to go back.
+(registers 5/6/7/8/11/12/13/14 = 0x96, 0x20, 0, 0, 0x84, 0x86, 1, 0). They fit
+there: the original plays at 16 kHz (see above), so its PLL runs at 98.3 MHz,
+DAC_CLK at 24.6 and DAC_MOD_CLK at 4.1 MHz, all within the limits. Only at
+TeddyBox's 48 kHz were they too high. (Until 31 Dec 2026 this section said the
+original exceeds the limits itself; that assumed 48 kHz.)
 
