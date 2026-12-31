@@ -102,11 +102,11 @@ is enough for that: with `/v1/ota` blocked it was the only request that got
 through, and the box could still be added to another account (thib3113, same
 day). TeddyBox does not send it.
 
-Also seen there with the original firmware and the manufacturer's cloud: a
-figure registered to another account was still delivered in full
-(`GET /v2/content/`, `200`); its `GET /v1/claim/` was answered with
-`204 No Content`, and the freshness check did not mark it. Figures also played
-on a box without an account; whether they were loaded new was not said.
+Also seen there with the original firmware and the manufacturer's cloud:
+`GET /v1/claim/` was answered with `204 No Content`, and figures played on a
+box without an account; whether they were loaded new was not said. Open:
+whether a figure registered to another account is delivered. A first report
+of that was withdrawn, the content probably came from the SD card.
 
 ## v5.236.0 and self-updates (second dump, 2026-12)
 
