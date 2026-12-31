@@ -189,6 +189,19 @@ after the reset; the box had only the original firmware):
 - Ear press sounds come from the DAC's beep generator, 20 ms each: 500 Hz
   down, 800 Hz up, twice 300 Hz at the lowest step, twice 1000 Hz at the
   highest.
+- **Tones for chapter and winding** (`sfx.c`, called in `sd_task.c`), also
+  from the beep generator, over the running story:
+
+  | Action | Tones |
+  |---|---|
+  | next chapter | 587 Hz, then 784 Hz, 85 ms each, the second 155 ms after the first (rising) |
+  | previous chapter | 587 Hz, then 440 Hz, same timing (falling) |
+  | wind forward, each step | 784, 831, 880, 932 Hz, 100 ms each (rising) |
+  | wind back, each step | 932, 880, 831, 784 Hz, 100 ms each (falling) |
+
+  A step is 40 KB of the file. No tone when the figure is not in a state to
+  jump. The time between two steps was not read, nor were the tones compared
+  by ear. TeddyBox plays none of them so far.
 - **Charger sound** (same in v5.235.0): not a file but two tones from the
   beep generator, rising: 587 Hz (D5) for 95 ms, then 880 Hz (A5) for
   1470 ms, started 100 ms after the first. The first tone is constant, the
