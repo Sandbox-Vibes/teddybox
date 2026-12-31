@@ -97,8 +97,16 @@ The **production firmware** (`toniebox-esp32-pd`) does have one:
 EU versions there. thib3113 recorded it after a factory reset (#172, 31 Dec
 2026, one run): empty body, answer `200 {}`, then `/v1/ota/5`, `2`, `6` and
 `3`, the last one with the EU firmware, which the box installed and started.
-After that the box could be linked to another household. Whether the
-`cloud-reset` alone is enough was not tested. TeddyBox does not send it.
+After that the box could be linked to another household. `cloud-reset` alone
+is enough for that: with `/v1/ota` blocked it was the only request that got
+through, and the box could still be added to another account (thib3113, same
+day). TeddyBox does not send it.
+
+Also seen there with the original firmware and the manufacturer's cloud: a
+figure registered to another account was still delivered in full
+(`GET /v2/content/`, `200`); its `GET /v1/claim/` was answered with
+`204 No Content`, and the freshness check did not mark it. Figures also played
+on a box without an account; whether they were loaded new was not said.
 
 ## v5.236.0 and self-updates (second dump, 2026-12)
 

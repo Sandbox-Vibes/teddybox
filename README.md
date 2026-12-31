@@ -1280,8 +1280,9 @@ reset: the tonies account is not stored on the box, and TeddyBox does not
 use one. The new owner sets their own WiFi, and their teddyCloud if they use
 one, on the setup page. The previous owner can remove the box from their
 household in the Tonies app or on my.tonies.com. TeddyBox itself cannot join
-a household. Not tested yet: whether the manufacturer cloud (`boxine_fallback`)
-still delivers content to a box without a household (issue #172).
+a household. With the original firmware, figures also played on a box without
+an account (reported in issue #172). Not tested yet with TeddyBox: whether the
+manufacturer cloud (`boxine_fallback`) delivers new content to such a box.
 
 ## Firmware updates
 
