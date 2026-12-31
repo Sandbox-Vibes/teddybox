@@ -86,11 +86,19 @@ implements all of them (`handleCloudClaim`, `handleCloudLog`, RTNL decoding).
 `/v1/claim/<ruid>` is sent when a figure is placed; teddyCloud marks the figure
 "claimed" and keeps its cloud auth. TeddyBox did not send it before.
 
-There is no request for the account: nothing for household, registration,
-pairing or reset. The setup page only takes WiFi (network list as
+The EU firmware has no request for the account: nothing for household,
+registration, pairing or reset. The setup page only takes WiFi (network list as
 `{"security":..,"name":..}`, form fields `__SL_P_US*` in the style of the
 CC3200 SimpleLink page). The box is linked to a household between the Tonies
 app and the cloud, not by the box (issue #172).
+
+The **production firmware** (`toniebox-esp32-pd`) does have one:
+`POST /v1/cloud-reset`. The path is in v5.235.0 in our dump and in none of the
+EU versions there. thib3113 recorded it after a factory reset (#172, 31 Dec
+2026, one run): empty body, answer `200 {}`, then `/v1/ota/5`, `2`, `6` and
+`3`, the last one with the EU firmware, which the box installed and started.
+After that the box could be linked to another household. Whether the
+`cloud-reset` alone is enough was not tested. TeddyBox does not send it.
 
 ## v5.236.0 and self-updates (second dump, 2026-12)
 
@@ -145,13 +153,15 @@ known.
 
 The reset routine does not touch the region and the battery thresholds in
 `TB_SETTINGS`, the certificates in the assets partition, the firmware slots
-themselves, or other folders on the SD card. Whether a message goes to the
-server before was not checked; nothing in the known requests refers to the
-household.
+themselves, or other folders on the SD card. The message to the server comes
+afterwards, from the production firmware (`POST /v1/cloud-reset`, see "Cloud
+requests of the original").
 
 The next start is therefore the production firmware, not the EU firmware.
-What it does then (probably WiFi setup and loading the EU firmware again) was
-not followed. It uses the host `fcs.tbs.toys`. With TeddyBox in the slot
+What it does then was not followed in the code. Recorded once by thib3113
+(#172): it reports the reset to `prod.de.tbs.toys`, then loads the EU firmware,
+which starts next. The host `fcs.tbs.toys`, which it also knows, did not appear
+there. With TeddyBox in the slot
 `TB_OTA/PD` points to, TeddyBox would start instead, without stored WiFi and
 without the figures' files.
 
@@ -161,9 +171,10 @@ after the reset; the box had only the original firmware):
 - `TB_SETTINGS/LANG_ID` went back to the value of `FAC_LANG_ID`. This was not
   seen in the disassembly of v5.236.0.
 - `TB_META/FIRST_BOOT_EU` went from 0 to 1 and `TB_WIFI/INDEX` from 1 to 0,
-  as in the steps above.
+  as in the steps above. The stored network is marked as erased (step 2); the
+  old bytes stay readable in a flash dump.
 - One `otadata` entry went from seq 0x1b to 0x1e, which selects `ota_2`. On that box
-  the production firmware is in `ota_2`, which fits step 1.
+  the production firmware is in `ota_2` (`TB_OTA/PD`), which fits step 1.
 
 **Audio (`CO3100.c`, `pcm_handler.c`, `pl_task.c`)**
 
