@@ -614,7 +614,7 @@ static void tone_play(tones_id_t id)
 static void tones_run(void)
 {
     static uint32_t tone;
-    int id = tones_take();
+    int id = tones_take(remute_time != 0);
     if (id >= 0)
     {
         tone_play(id);

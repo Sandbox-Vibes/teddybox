@@ -75,10 +75,17 @@ int main(void)
     CHECK(tones_step(&t, t0 + 3000000) == TONES_ACT_NONE && !tones_active(&t));
 
     /* requests of other tasks: the last one, once; nonsense plays nothing */
-    CHECK(tones_take() == -1);
+    CHECK(tones_take(false) == -1);
     tones_request(TONES_WIND_BACK);
     tones_request(TONES_CHAPTER_PREV);
-    CHECK(tones_take() == TONES_CHAPTER_PREV && tones_take() == -1);
+    CHECK(tones_take(false) == TONES_CHAPTER_PREV && tones_take(false) == -1);
+    /* a download that ends at the same moment does not replace the answer to
+       a gesture, it comes after it */
+    tones_request(TONES_CHAPTER_NEXT);
+    tones_request(TONES_DOWNLOADED);
+    CHECK(tones_take(false) == TONES_CHAPTER_NEXT);
+    CHECK(tones_take(true) == -1);
+    CHECK(tones_take(false) == TONES_DOWNLOADED && tones_take(false) == -1);
     tones_start(&t, TONES_COUNT, t0);
     CHECK(!tones_active(&t) && tones_length_ms(TONES_COUNT) == 0);
 
