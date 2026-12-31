@@ -107,10 +107,10 @@ int main(void)
     CHECK((int8_t)regs[0][65] == spk[15], "speaker table again");
 
     /* beep: right follows left, level follows volume */
-    dac3100_beep(0, 0x140);
+    dac3100_tone(800, 20, false);
     CHECK(regs[0][72] == 0x80 && (regs[0][71] & 0x80), "beep start");
     CHECK((regs[0][71] & 0x3F) == 0, "beep at +2.5 dB volume -> level 0");
-    dac3100_set_volume(0); dac3100_beep(0, 0x140);
+    dac3100_set_volume(0); dac3100_tone(800, 20, false);
     CHECK((regs[0][71] & 0x3F) == 42, "beep at -20 dB -> 42, got %d", regs[0][71] & 0x3F);
 
     /* headset at boot */
@@ -202,12 +202,12 @@ int main(void)
     CHECK(transfers > 50, "%d transfers", transfers);
     /* tones of the charger sound (#112): sin/cos, length, fade as the original */
     dac3100_set_volume(50);
-    uint32_t t1 = dac3100_tone(587, 95);
+    uint32_t t1 = dac3100_tone(587, 95, false);
     int len = regs[0][73] << 16 | regs[0][74] << 8 | regs[0][75], lvl = regs[0][71] & 0x3F;
     CHECK(len == 95 * 48 && lvl > 0 && lvl < 0x3F, "tone length %d, level %d", len, lvl);
     double f = atan2((int16_t)(regs[0][76] << 8 | regs[0][77]), (int16_t)(regs[0][78] << 8 | regs[0][79])) * 48000 / 2 / M_PI;
     CHECK(fabs(f - 587) < 0.5, "tone 1: %.2f Hz", f);
-    uint32_t t2 = dac3100_tone(880, 1470);
+    uint32_t t2 = dac3100_tone(880, 1470, false);
     f = atan2((int16_t)(regs[0][76] << 8 | regs[0][77]), (int16_t)(regs[0][78] << 8 | regs[0][79])) * 48000 / 2 / M_PI;
     CHECK(fabs(f - 880) < 0.5, "tone 2: %.2f Hz", f);
     CHECK((regs[0][73] << 16 | regs[0][74] << 8 | regs[0][75]) == 1470 * 48, "tone 2 length");
@@ -220,9 +220,19 @@ int main(void)
         prev = regs[0][71] & 0x3F;
     }
     CHECK(prev >= 0x3E, "fade ends at the lowest level, got %d", prev);
-    dac3100_beep(0, 0x140);
+    dac3100_tone(800, 20, false);
     int beep = regs[0][71];
     CHECK(!dac3100_tone_fade(t2, 500, 1470) && regs[0][71] == beep, "an ear beep ends the fade");
+    /* soft tones: the level of three volume steps lower, as the original for winding */
+    for (int step = 0; step < DAC3100_VOL_STEPS; step++)
+    {
+        dac3100_set_volume(dac3100_volume_percent(step > 3 ? step - 3 : 0));
+        dac3100_tone(784, 100, false);
+        int want = regs[0][71];
+        dac3100_set_volume(dac3100_volume_percent(step));
+        dac3100_tone(784, 100, true);
+        CHECK(regs[0][71] == want, "soft tone at step %d: %02X, want %02X", step, regs[0][71], want);
+    }
     printf("dac3100: %s\n", fails ? "FAILED" : "all tests ok");
     return fails != 0;
 }

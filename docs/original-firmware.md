@@ -175,21 +175,41 @@ after the reset; the box had only the original firmware):
   output applies the stored step of the new one. Both start at step 8 (0 to
   15) and are kept in RTC memory during sleep. TeddyBox has one volume for
   both so far (#197).
-- Ear press sounds come from the DAC's beep generator, 20 ms each: 500 Hz
-  down, 800 Hz up, twice 300 Hz at the lowest step, twice 1000 Hz at the
-  highest.
-- **Charger sound** (same in v5.235.0): not a file but two tones from the
-  beep generator, rising: 587 Hz (D5) for 95 ms, then 880 Hz (A5) for
-  1470 ms, started 100 ms after the first. The first tone is constant, the
-  second fades out: the beep level is lowered in single steps down to the
-  minimum over its length. Played when the charger is connected, after the
-  input was stable for 1000 ms; no sound when it is removed. In one state of
-  the main task (not identified) it is put off until later. Not compared by
-  ear or with a recording yet (#112).
+- **Tones of the beep generator** (`sfx.c`, `CO3100.c`), not files. "after"
+  counts from the start of the tone before; the level follows the volume:
+
+  | When | Tones | TeddyBox |
+  |---|---|---|
+  | ear, louder | 800 Hz 20 ms | same |
+  | ear, already loudest | 1000 Hz 20 ms, again after 50 ms | same |
+  | ear, quieter | 500 Hz 20 ms | same |
+  | ear, already quietest | 300 Hz 20 ms, again after 50 ms | same |
+  | next chapter | 587 Hz 85 ms, after 155 ms 784 Hz 85 ms | same |
+  | previous chapter | 587 Hz 85 ms, after 155 ms 440 Hz 85 ms | same |
+  | wind forward, each step of 40 KB | 784, 831, 880, 932 Hz, 100 ms each | same, each step of 20 KB |
+  | wind back, each step | 932, 880, 831, 784 Hz, 100 ms each | same |
+  | charger connected (stable for 1 s) | 587 Hz 95 ms, after 100 ms 880 Hz 1470 ms fading out | same |
+  | download of the playing figure complete [interpretation] | 659 Hz 40 ms, after 150 ms 523 Hz 1050 ms fading out | same |
+  | long gesture accepted, before a restart and in some other states [interpretation] | 880 Hz 70 ms, after 180 ms 440 Hz 1200 ms fading out | for restart and original firmware |
+  | no use found | 831, 587, 784, 554, 740, 523 Hz, 130 ms each, 250 ms apart | none |
+
+  The winding tones are three volume steps quieter than the others. A fading
+  tone has its level lowered in single steps to the minimum over its length.
+  "Interpretation": the tones are read in the code, what they stand for is
+  concluded from the state they are started in. The charger sound is put off
+  in one state of the main task (not identified). Pitch and length were not
+  compared with a recording of an original box.
+- "Previous chapter" more than 10 s after the last jump goes to the start of
+  the current chapter, only then to the one before (`sd_task.c`; the unit is
+  concluded). TeddyBox always goes to the one before.
+- **The original plays at 16 kHz.** I2S is set up at 16 kHz and no call that
+  changes the rate was found; the Opus decoder is created with 16000 Hz and
+  asked for 320 samples per 20 ms packet. So nothing above 8 kHz is played.
+  TeddyBox decodes and plays at 48 kHz.
 - I2S: master, BCLK GPIO 11, WS 12, data 10, no MCLK, 2 DMA descriptors of
-  320 frames, set up at 16 kHz first.
-- The buffer between player and I2S holds at most 18432 bytes, about 96 ms at
-  48 kHz stereo. A decode step of more than 30 ms is logged.
+  320 frames.
+- The buffer between player and I2S holds at most 18432 bytes, 288 ms at
+  16 kHz stereo. A decode step of more than 30 ms is logged.
 
 **Not looked at:** sleep times, NFC polling, WiFi retries, the charging
 logic, the charger sound of a box that is off, and the steps of a
@@ -228,7 +248,9 @@ PCM was clean. Now R=2, J=32, NDAC 2, MDAC 8, DOSR 128 (98.3 / 49.152 / 6.144
 MHz at 48 kHz).
 
 The original firmware (v5.236.0, `CO3100.c`) writes exactly the former values
-(registers 5/6/7/8/11/12/13/14 = 0x96, 0x20, 0, 0, 0x84, 0x86, 1, 0), so at
-48 kHz it runs the chip outside the data sheet limits itself. The spurs were
-only recorded with TeddyBox, not with the original. No reason to go back.
+(registers 5/6/7/8/11/12/13/14 = 0x96, 0x20, 0, 0, 0x84, 0x86, 1, 0). They fit
+there: the original plays at 16 kHz (see above), so its PLL runs at 98.3 MHz,
+DAC_CLK at 24.6 and DAC_MOD_CLK at 4.1 MHz, all within the limits. Only at
+TeddyBox's 48 kHz were they too high. (Until 31 Dec 2026 this section said the
+original exceeds the limits itself; that assumed 48 kHz.)
 

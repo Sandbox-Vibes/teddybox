@@ -7,8 +7,9 @@ XFLAGS ?=
 export XFLAGS
 SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 
-test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_charger_sound test_sfx_wifi_store
+test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_charger_sound test_tones test_sfx_wifi_store
 	./test_charger_sound
+	./test_tones
 	./test_sfx_wifi_store
 	./test_audio_pipe
 	./test_pb_pipe
@@ -76,6 +77,9 @@ test_ear_gestures: test_ear_gestures.c $(MAIN)/ear_gestures.c
 
 test_discharge_model: test_discharge_model.c $(MAIN)/discharge_model.c $(MAIN)/discharge_model.h
 	$(CC) $(XFLAGS) $(CFLAGS) test_discharge_model.c $(MAIN)/discharge_model.c -o $@
+
+test_tones: test_tones.c $(MAIN)/tones.c $(MAIN)/tones.h
+	$(CC) $(XFLAGS) $(CFLAGS) test_tones.c $(MAIN)/tones.c -o $@
 
 test_charger_sound: test_charger_sound.c $(MAIN)/charger_sound.c
 	$(CC) $(XFLAGS) $(CFLAGS) $^ -o $@
@@ -194,4 +198,4 @@ clean:
 	$(MAKE) -C ota_sim clean
 	$(MAKE) -C setup_sim clean
 	$(MAKE) -C guard_sim clean
-	rm -f store_copy.c test_sfx_wifi_store test_cloud_time test_charger_sound test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan
+	rm -f store_copy.c test_sfx_wifi_store test_cloud_time test_charger_sound test_tones test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan

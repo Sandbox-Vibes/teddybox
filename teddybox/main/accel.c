@@ -16,6 +16,7 @@
 #include "board.h"
 #include "playback.h"
 #include "rtnl.h"
+#include "tones.h"
 
 static const char *TAG = "[ACC]";
 
@@ -64,6 +65,16 @@ bool accel_within(float val, float target, float limit)
     }
 
     return false;
+}
+
+/* the original's tones for chapters and winding, only when there is something
+   to jump in: a figure that plays or waits for its download, no system sound */
+static void jump_tone(esp_err_t jumped, tones_id_t id)
+{
+    if (jumped == ESP_OK && (pb_get_chapter_count() > 0 || pb_is_waiting()))
+    {
+        tones_request(id);
+    }
 }
 
 void accel_handle_angle(float roll, float pitch, float tilt)
@@ -150,7 +161,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
                 was_stable = false;
                 ESP_LOGI(TAG, "emit CHAPTER -");
                 rtnl_event(RTNL3_TILT_BACKWARD);
-                pb_seek_chapter(-1);
+                jump_tone(pb_seek_chapter(-1), TONES_CHAPTER_PREV);
             }
         }
         if (roll < 0 && pitch < 0)
@@ -160,7 +171,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
                 was_stable = false;
                 ESP_LOGI(TAG, "emit CHAPTER +");
                 rtnl_event(RTNL3_TILT_FORWARD);
-                pb_seek_chapter(1);
+                jump_tone(pb_seek_chapter(1), TONES_CHAPTER_NEXT);
             }
         }
         if (roll < 0 && pitch > 0 && tilt_gesture)
@@ -169,7 +180,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
             {
                 was_stable = false;
                 ESP_LOGI(TAG, "emit SEEK +");
-                pb_seek(ACCEL_SEEK_BLOCKS);
+                jump_tone(pb_seek(ACCEL_SEEK_BLOCKS), TONES_WIND_FORWARD);
             }
             /* repeat action */
             if (state_counter > ACCEL_SEEK_REPEAT)
@@ -183,7 +194,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
             {
                 was_stable = false;
                 ESP_LOGI(TAG, "emit SEEK -");
-                pb_seek(-ACCEL_SEEK_BLOCKS);
+                jump_tone(pb_seek(-ACCEL_SEEK_BLOCKS), TONES_WIND_BACK);
             }
             /* repeat action */
             if (state_counter > ACCEL_SEEK_REPEAT)
@@ -311,7 +322,7 @@ void accel_wait(int ms)
             /* upside down, either side: start over (as Hackiebox CFW) */
             ESP_LOGI(TAG, "emit START OVER (slap upside down)");
             rtnl_event(RTNL3_KNOCK_BACKWARD);
-            pb_set_chapter(0);
+            jump_tone(pb_set_chapter(0), TONES_CHAPTER_PREV);
             return;
         }
         if (s->slap_reverse)
@@ -320,7 +331,7 @@ void accel_wait(int ms)
         }
         ESP_LOGI(TAG, "emit CHAPTER %s (slap)", dir > 0 ? "+" : "-");
         rtnl_event(dir > 0 ? RTNL3_KNOCK_FORWARD : RTNL3_KNOCK_BACKWARD);
-        pb_seek_chapter(dir);
+        jump_tone(pb_seek_chapter(dir), dir > 0 ? TONES_CHAPTER_NEXT : TONES_CHAPTER_PREV);
     }
 }
 

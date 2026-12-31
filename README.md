@@ -78,9 +78,11 @@ issues (templates "Idea", "Test report").
 | Settings | manufacturer's app / cloud | setup page, `teddybox.ini` on the SD card, Home Assistant; max volume (speaker/headphones), LED and slap also from teddyCloud |
 | Live events (RTNL: figure, playback, volume, ears, slap, tilt, charger) | to the manufacturer (`rtnl.bxcl.de`), or to teddyCloud with a patched CA | to teddyCloud only (`rtnl`, on) |
 | Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
+| Playback rate | 16 kHz (read in the code), so nothing above 8 kHz | 48 kHz |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
 | Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent); one volume for speaker and headphones, the original keeps one for each (#197) |
 | Sound when put on the charger | two rising tones | the same tones, while the box is on |
+| Tones for ears, chapters, winding | yes | the same tones |
 | System sounds | yes | the same sounds, read from the box's assets |
 | Firmware updates | from the manufacturer, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
 | Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant; back to TeddyBox: boot slot switch in the plugin's installer |
@@ -734,8 +736,8 @@ several boxes use the same gestures:
 | tilt (out of the upright position) | wind forward / back while tilted; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
 | both ears pressed, let go within 2 s | power off (figure position kept); `ears_poweroff = 0` or setup page switches it off. In setup mode it always works and leaves it without saving | Hackiebox CFW |
 | slap upside down, either side | start the figure over | Hackiebox CFW (original: one chapter) |
-| upside down, both ears 10 s, let go | restart (beep at 10 s) | original |
-| upside down, both ears 20 s, let go | original firmware (LED blinks blue, beep) | TeddyBox only |
+| upside down, both ears 10 s, let go | restart (falling tone at 10 s) | original |
+| upside down, both ears 20 s, let go | original firmware (LED blinks blue, falling tone) | TeddyBox only |
 | small ear alone 2 s | sleep timer 30 min on / off | TeddyBox only |
 | big ear while switching on | setup page | TeddyBox only |
 
@@ -814,8 +816,18 @@ read from the flash dump):
   DAC_MOD_CLK 6.144 MHz, DOSR 128. The values taken over earlier from
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:
   high tones came out as strong spurs below them, nothing above 10 kHz
-  reached the speaker. The original firmware uses the same former values.
+  reached the speaker. The original firmware uses the same former values, but
+  plays at 16 kHz, where they are within the limits.
   See `docs/original-firmware.md`.
+- **Tones as on the original firmware** (`main/tones.c`), read from its code,
+  from the DAC's beep generator at the current volume, also over a running
+  story: louder, quieter (20 ms), twice at the end of the range; next and
+  previous chapter (slap, tilt); each step of winding; a figure's download is
+  complete while it plays; restart gesture accepted. Only for what is done on
+  the box, not for Home Assistant's buttons. The table is in
+  `docs/original-firmware.md`. Before, the ear tones lasted 7 instead of 20 ms
+  and came once at the end of the range. The two tones of the sleep timer are
+  TeddyBox's own.
 - **Charger sound**: put on the charger while it is on, the box plays the
   original firmware's two tones (587 Hz for 95 ms, then 880 Hz for 1.5 s,
   fading out) from the DAC's beep generator, at the current volume, also over
@@ -1313,7 +1325,7 @@ esptool.py -b 921600 write_flash 0x3a0000 teddybox-vX.Y.Z.bin 0x16f000 otadata_t
 
 Back to the original firmware: the button "Start original firmware" on
 the setup page or in Home Assistant, or on the box: **upside down**, both
-ears held **20 s** (beep at 10 s, LED blinks blue and beep at 20 s), **let
+ears held **20 s** (falling tone at 10 s, LED blinks blue and the tone again at 20 s), **let
 go** (see "Gestures"). Or with esptool:
 
 ```sh
