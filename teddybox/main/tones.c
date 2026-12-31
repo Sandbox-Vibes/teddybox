@@ -95,13 +95,25 @@ uint32_t tones_length_ms(tones_id_t id)
 }
 
 static int request = -1;
+/* on its own: it comes at any time and must not replace the answer to a gesture */
+static int downloaded;
 
 void tones_request(tones_id_t id)
 {
+    if (id == TONES_DOWNLOADED)
+    {
+        __atomic_store_n(&downloaded, 1, __ATOMIC_SEQ_CST);
+        return;
+    }
     __atomic_store_n(&request, (int)id, __ATOMIC_SEQ_CST);
 }
 
-int tones_take(void)
+int tones_take(bool busy)
 {
-    return __atomic_exchange_n(&request, -1, __ATOMIC_SEQ_CST);
+    int id = __atomic_exchange_n(&request, -1, __ATOMIC_SEQ_CST);
+    if (id < 0 && !busy && __atomic_exchange_n(&downloaded, 0, __ATOMIC_SEQ_CST))
+    {
+        id = TONES_DOWNLOADED;
+    }
+    return id;
 }

@@ -64,7 +64,7 @@ static inline bool tones_active(const tones_t *t) { return t->tone != 0; }
 /* from the first start to the end of the last tone */
 uint32_t tones_length_ms(tones_id_t id);
 
-/* from any task; the last request counts */
+/* from any task; the last request counts, TONES_DOWNLOADED waits for the others */
 void tones_request(tones_id_t id);
-/* for the main loop: the id, or -1 */
-int tones_take(void);
+/* for the main loop: the id, or -1; busy: another tone still plays */
+int tones_take(bool busy);
