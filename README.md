@@ -554,6 +554,8 @@ and `cloud_port_away` in `teddybox.ini`; empty = off). `cloud_host` stays the
 address at home. The box always tries that one first and uses the other only if
 nothing answers there within 2 seconds, or something that is not teddyCloud.
 
+- If the name has several IPv4 addresses, as Tailscale Funnel's entry servers,
+  the box tries up to three, 5 seconds each, and stays with the one that works.
 - The box sends the address as the server name (SNI), which Funnel and other
   TLS relays need (without this setting it sends none to teddyCloud).
   teddyCloud's certificate is issued to another name, so the name is not
