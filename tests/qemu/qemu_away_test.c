@@ -1,6 +1,7 @@
 /* QEMU test of the address for outside (cloud_host_away) against a local
    teddyCloud behind a relay that only knows it by its server name, as
-   Tailscale Funnel does (sni_relay.py). The box certificates come from the
+   Tailscale Funnel does (sni_relay.py). Its name has two addresses, nothing
+   answers at the first. The box certificates come from the
    assets partition, mounted as /sdcard here. */
 #include <stdio.h>
 #include <string.h>
@@ -97,8 +98,8 @@ void app_main(void)
 
     /* setup page: check of the address */
     run(NAME, 8443, true);
-    check("1 name sent, certificate for another name accepted", it[CC_TLS].state == CC_OK && it[CC_TIME].state == CC_OK);
-    run(NAME, 8443, false);
+    check("1 second address used, name sent, certificate for another name accepted", it[CC_TLS].state == CC_OK && it[CC_TIME].state == CC_OK);
+    run("10.0.2.2", 8443, false);
     check("2 without the name the relay closes", it[CC_TLS].state == CC_FAIL);
     strcpy(s->ca_path, "/sdcard/CERT/client.der"); /* a certificate that did not sign the server's */
     run(NAME, 8443, true);

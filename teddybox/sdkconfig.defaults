@@ -104,6 +104,8 @@ CONFIG_FREERTOS_ENABLE_BACKWARD_COMPATIBILITY=y
 # faster WiFi after waking up: keep the last DHCP address and the PHY (radio)
 # calibration in NVS instead of a full DHCP exchange / calibration every time
 CONFIG_LWIP_DHCP_RESTORE_LAST_IP=y
+# all entry servers of Tailscale Funnel, see tls_connect.h
+CONFIG_LWIP_DNS_MAX_HOST_IP=3
 CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=y
 
 # release build: our code, lwIP, mbedTLS and the WiFi glue are compiled from

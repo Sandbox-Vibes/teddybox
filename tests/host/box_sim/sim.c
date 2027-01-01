@@ -22,6 +22,7 @@
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
+#include "lwip/netdb.h"
 #include "battery.h"
 #include "celt_stream.h"
 #include "cloud.h"
@@ -164,6 +165,34 @@ uint32_t wifi_generation(void) { return network; }
    waits for its timeout), or another device that is not trusted */
 enum { HOME_TC, HOME_NOTHING, HOME_OTHER };
 static atomic_int home, home_connects, away_connects, probes;
+/* the address for outside is a name with several entry servers, as Tailscale
+   Funnel has them: 10.9.0.1, .2, ... */
+enum { ENTRY_UP, ENTRY_DEAD, ENTRY_SLOW, ENTRY_SILENT };
+#define ENTRIES 3
+static atomic_int entry[ENTRIES], entry_connects[ENTRIES], entries = ENTRIES;
+static struct { struct addrinfo ai; struct sockaddr_in addr; } dns_answer[ENTRIES];
+int sim_getaddrinfo(const char *host, const char *service, const struct addrinfo *hints, struct addrinfo **res)
+{
+    (void)service, (void)hints;
+    if (strcmp(host, "tc.example"))
+    {
+        BUG("DNS query for %s", host);
+    }
+    *res = NULL;
+    if (!wifi_up || !entries)
+    {
+        return EAI_FAIL;
+    }
+    for (int i = 0; i < entries; i++)
+    {
+        dns_answer[i].addr = (struct sockaddr_in){.sin_family = AF_INET, .sin_addr.s_addr = htonl(0x0a090001 + i)};
+        dns_answer[i].ai = (struct addrinfo){.ai_family = AF_INET, .ai_addr = (struct sockaddr *)&dns_answer[i].addr,
+                                             .ai_next = i + 1 < entries ? &dns_answer[i + 1].ai : NULL};
+    }
+    *res = &dns_answer[0].ai;
+    return 0;
+}
+void sim_freeaddrinfo(struct addrinfo *res) { (void)res; }
 static __thread bool name_unchecked;
 void tls_name_unchecked(bool on) { name_unchecked = on; }
 bool net_probe(const char *host, uint16_t port, int timeout_ms)
@@ -230,7 +259,8 @@ int esp_tls_conn_destroy(esp_tls_t *t)
 }
 int esp_tls_conn_http_new_sync(const char *url, const esp_tls_cfg_t *cfg, esp_tls_t *t)
 {
-    bool away = strstr(url, "tc.example") != NULL;
+    int e = strncmp(url, "10.9.0.", 7) ? -1 : url[7] - '1';
+    bool away = e >= 0;
     if (name_unchecked != away || (away && (cfg->skip_common_name || strcmp(cfg->common_name, "tc.example"))) ||
         (!away && !cfg->skip_common_name))
     {
@@ -254,6 +284,21 @@ int esp_tls_conn_http_new_sync(const char *url, const esp_tls_cfg_t *cfg, esp_tl
     {
         sim_sleep(sim_rnd(2) ? 50 : cfg->timeout_ms);
         return -1;
+    }
+    if (away)
+    {
+        entry_connects[e]++;
+        int ms = entry[e] == ENTRY_SLOW ? 7000 : 0;
+        if (entry[e] == ENTRY_DEAD || ms > cfg->timeout_ms)
+        {
+            sim_sleep(cfg->timeout_ms);
+            return -1;
+        }
+        sim_sleep(ms);
+        if (entry[e] == ENTRY_SILENT)
+        {
+            t->mode = S_SILENT;
+        }
     }
     void *records = sim_alloc(16384, "esp_tls", 2);
     sim_sleep(300 + sim_rnd(calm ? 200 : 1500));
@@ -1209,9 +1254,65 @@ static void away_cases(void)
     puts("box_sim: all cases with an address for outside ok");
 }
 
+/* several entry servers under the address for outside (tls_connect.c) */
+static void entry_cases(void)
+{
+    move_to(HOME_NOTHING);
+    WAIT(cloud_is_ready(), 12000, "ready outside");
+
+    NOTE("case: the entry server in use fails during a download, the next one goes on");
+    EXPECT(entry_connects[0] && !entry_connects[1] && !entry_connects[2], "not always the same entry server");
+    long_figure(2, 0x3002, 60);
+    part_of(2, 300, 1);
+    entry[0] = ENTRY_DEAD;
+    move_to(HOME_NOTHING);
+    whole_figure(2, "download over the next entry server");
+    EXPECT(entry_connects[1] && !entry_connects[2], "entry servers %d %d %d", entry_connects[0], entry_connects[1], entry_connects[2]);
+
+    NOTE("case: it stays with the one that works");
+    int dead = entry_connects[0];
+    long_figure(0, 0x3003, 60);
+    part_of(0, 300, 1);
+    whole_figure(0, "download over the same entry server");
+    EXPECT(entry_connects[0] == dead && !entry_connects[2], "back to the dead entry server");
+
+    NOTE("case: an entry server connects but sends nothing");
+    entry[1] = ENTRY_SILENT;
+    move_to(HOME_NOTHING);
+    WAIT(cloud_is_ready(), 60000, "ready over the third entry server");
+    EXPECT(entry_connects[2], "third entry server not used");
+
+    NOTE("case: none in time, then all only slow");
+    entry[0] = entry[1] = entry[2] = ENTRY_DEAD;
+    move_to(HOME_NOTHING);
+    sim_sleep(40000);
+    EXPECT(!cloud_is_ready(), "ready over dead entry servers");
+    entry[0] = entry[1] = entry[2] = ENTRY_SLOW;
+    WAIT(cloud_is_ready(), 90000, "ready over slow entry servers");
+
+    NOTE("case: one address, no address");
+    entry[0] = ENTRY_UP;
+    entries = 1;
+    move_to(HOME_NOTHING);
+    WAIT(cloud_is_ready(), 12000, "ready with one address");
+    entries = 0;
+    move_to(HOME_NOTHING);
+    sim_sleep(20000);
+    EXPECT(!cloud_is_ready(), "ready without an address");
+
+    NOTE("case: power off while the entry servers are tried");
+    entries = ENTRIES;
+    entry[0] = entry[1] = entry[2] = ENTRY_DEAD;
+    int tried = entry_connects[0] + entry_connects[1] + entry_connects[2];
+    WAIT(entry_connects[0] + entry_connects[1] + entry_connects[2] > tried, 30000, "next try");
+    EXPECT(cloud_stop(11000), "cloud task went on to the next entry server");
+    puts("box_sim: all cases with entry servers ok");
+}
+
 int main(int argc, char **argv)
 {
-    bool away = argc > 1 && !strcmp(argv[1], "-away");
+    bool entries_only = argc > 1 && !strcmp(argv[1], "-entries");
+    bool away = entries_only || (argc > 1 && !strcmp(argv[1], "-away"));
     bool only_cases = away || (argc > 1 && !strcmp(argv[1], "-cases"));
     seed = argc > 1 ? (unsigned)atoi(argv[1]) : 1;
     int rounds = argc > 2 ? atoi(argv[2]) : 20;
@@ -1231,7 +1332,7 @@ int main(int argc, char **argv)
     switch_on();
     if (only_cases)
     {
-        away ? away_cases() : cases();
+        entries_only ? entry_cases() : away ? away_cases() : cases();
         fflush(stdout);
         sd_remove();
         _exit(0);

@@ -26,6 +26,7 @@
 #include "esp_random.h"
 #include "esp_tls.h"
 #include "tls_slot.h"
+#include "tls_connect.h"
 #include "lwip/netdb.h"
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/pk.h"
@@ -389,9 +390,12 @@ static void check_task(void *arg)
                 /* one TLS connection at a time (tls_slot.h); RTNL steps
                    aside, a download may take longer: then check anyway */
                 bool slot = tls_slot_take("connection check", 10000);
-                esp_tls_t *tls = esp_tls_init();
+                esp_tls_t *tls = check_away ? NULL : esp_tls_init();
                 tls_name_unchecked(sni != NULL);
-                int r = tls ? esp_tls_conn_new_sync(check_host, strlen(check_host), check_port, &cfg, tls) : -1;
+                tls_connect_t state = {0};
+                int r = check_away ? tls_connect_any(check_host, check_port, &cfg, &state, NULL, NULL, &tls)
+                        : tls      ? esp_tls_conn_new_sync(check_host, strlen(check_host), check_port, &cfg, tls)
+                                   : -1;
                 tls_name_unchecked(false);
                 if (r == 1)
                 {

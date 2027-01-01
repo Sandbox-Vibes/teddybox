@@ -26,6 +26,7 @@
 #include "tls_write.h"
 #include "tls_mfl.h"
 #include "net_probe.h"
+#include "tls_connect.h"
 #include "mbedtls/x509_crt.h"
 #include "nvs_flash.h"
 
@@ -156,6 +157,17 @@ static int request_active = 0;
 
 static esp_err_t cloud_request_do(cloud_req_t *req);
 
+/* power off, see cloud_stop() */
+static bool cloud_stopping;
+/* entry server in use on the address for outside */
+static tls_connect_t away_addr;
+
+static bool request_unwanted(void *ctx)
+{
+    const cloud_req_t *req = ctx;
+    return __atomic_load_n(&cloud_stopping, __ATOMIC_SEQ_CST) || (req->abort && __atomic_load_n(req->abort, __ATOMIC_RELAXED));
+}
+
 /* RTNL gives the slot up within 100 ms; the connection check of the setup
    page takes a few seconds, a firmware download from GitHub minutes */
 #define CLOUD_SLOT_WAIT_MS 20000
@@ -254,9 +266,13 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
     /* the handshake is one of the two big memory peaks, see mempeak.h */
     bool peak = mempeak_enter("TLS handshake", 8000);
     readahead_squeeze(true);
-    esp_tls_t *tls = esp_tls_init();
+    bool away = active_backend == BACKEND_AWAY;
+    esp_tls_t *tls = away ? NULL : esp_tls_init();
     tls_name_unchecked(backends[active_backend].sni != NULL);
-    if (tls && esp_tls_conn_http_new_sync(url, &cfg, tls) != 1)
+    int connected_ok = away  ? tls_connect_any(req->host, req->port, &cfg, &away_addr, request_unwanted, req, &tls)
+                       : tls ? esp_tls_conn_http_new_sync(url, &cfg, tls)
+                             : -1;
+    if (tls && connected_ok != 1)
     {
         esp_tls_conn_destroy(tls);
         tls = NULL;
@@ -298,6 +314,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
             bool abort = req->abort && __atomic_load_n(req->abort, __ATOMIC_RELAXED);
             if (++idle >= idle_max || abort)
             {
+                away_addr.next = away && !abort;
                 ESP_LOGE(TAG, "No data for %d s, %s", idle * CLOUD_READ_TIMEOUT_MS / 1000,
                          abort ? "not wanted any more" : "giving up the connection");
                 if (req->connection_closed_cbr)
@@ -319,6 +336,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
         if (len < 0)
         {
             ESP_LOGE(TAG, "esp_tls_conn_read returned [-0x%02X](%s)", -len, esp_err_to_name(len));
+            away_addr.next = away;
             if (req->connection_closed_cbr)
             {
                 req->connection_closed_cbr(req->connection_closed_ctx);
@@ -567,7 +585,6 @@ esp_err_t cloud_load_cert(const char *path, uint8_t **ptr, size_t *length)
    which may use the SD card. Log 15: at a critical shutdown the background
    file check was stopped, which let the freshness check start; its opendir
    ran into the unmount and the box crashed (FatFs mutex deleted). */
-static bool cloud_stopping;
 static bool cloud_in_step;
 
 bool cloud_stop(uint32_t wait_ms)
