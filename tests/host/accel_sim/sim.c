@@ -139,7 +139,7 @@ int main(int argc, char **argv)
             hand(0, 0, 2, 40);
             seeks = 0;
             hand(-30 * dir, 30 * dir, 3, 20);
-            hand(-55 * dir, 55 * dir, 3, 80); /* steeper than the window */
+            hand(-48 * dir, 48 * dir, 3, 80); /* steeper than the window */
             steep += seeks * dir;
             /* upright again ends it at once: several short tilts in a row */
             for (int k = 0; k < 4; k++)
@@ -168,6 +168,41 @@ int main(int argc, char **argv)
     hold(-100, 30, 100);
     hold(-22, 22, 200);
     check("upright, or carried and put down at an angle: winding ends", seeks == 0);
+    /* 10: put down after winding, without being upright (log 31: wound on to
+       the end). On its side: roll 90, pitch 45, a little noise. */
+    for (int dir = 1; dir >= -1; dir -= 2)
+    {
+        int on_side = 0, slanted = 0, endless = 0, far = 0;
+        for (int t = 0; t < 200; t++)
+        {
+            hand(0, 0, 2, 40);
+            hand(-30 * dir, 30 * dir, 4, 60);
+            for (int k = 1; k <= 8; k++)
+                hand(-(30 + 7.5 * k) * dir, (30 + 1.9 * k) * dir, 2, 1);
+            seeks = 0;
+            hand(-(88 + t % 5) * dir, (43 + t % 5) * dir, 0.3, 600);
+            on_side += seeks * dir;
+            /* against a cushion, still tilted to that side */
+            hand(0, 0, 2, 40);
+            hand(-30 * dir, 30 * dir, 4, 60);
+            seeks = 0;
+            hand((-20 - t % 40) * dir, (20 + t % 25) * dir, 0.3, 600);
+            slanted = seeks * dir > slanted ? seeks * dir : slanted;
+            seeks = 0;
+            hand((-20 - t % 40) * dir, (20 + t % 25) * dir, 0.3, 2000);
+            endless += seeks != 0;
+            /* a calm hand that winds for 20 s */
+            hand(0, 0, 2, 40);
+            seeks = 0;
+            hand(-30 * dir, 30 * dir, 1, 400);
+            far += seeks * dir >= 18;
+        }
+        if (sim_verbose)
+            printf("  %+d: on its side %d in 200, slanted at most %d, endless %d, 20 s in a calm hand %d/200\n", dir, on_side, slanted, endless, far);
+        check("put down on its side after winding: ends at once", on_side <= 20);
+        check("put down slanted after winding: ends after a few steps", slanted <= 10 && endless == 0);
+        check("held for 20 s: goes on", far >= 160);
+    }
     printf(fails ? "  accel_sim: %d failed\n" : "  accel_sim: all ok\n", fails);
     return fails != 0;
 }
