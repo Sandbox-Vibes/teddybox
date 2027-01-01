@@ -5,6 +5,9 @@
 #define ACCEL_SEEK_BLOCKS 10 /* blocks to seek when tilted, 40 KB as the original */
 #define ACCEL_SEEK_REPEAT 20 /* number of ACCEL_LOOP_MS until to seek again, 1 s as the original */
 #define ACCEL_WIND_TOLERANCE 4 /* winding survives this many ACCEL_LOOP_MS out of the tilt */
+#define ACCEL_WIND_MIN_HEIGHT 0.25f /* cosine: up to about 75 degrees from upright */
+#define ACCEL_WIND_STILL 0.7f /* degrees between the means of two steps: not in a hand */
+#define ACCEL_WIND_STILL_STEPS 4
 
 #define ACCEL_DATA_RATE 20 /* 20 samples/s -> 50 ms */
 #define ACCEL_LOOP_MS 50 /* loop cycle time in ms */

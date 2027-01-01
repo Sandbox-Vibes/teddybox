@@ -548,6 +548,10 @@ static void apply_board_settings(void)
    writing (log 6, 17 Dec: check started right before the restart). */
 static void storage_stop(void)
 {
+    /* both asked before the first wait: with the tonie stopped a freshness
+       check started, and the restart by ears waited for it (log 30, 1 Jan) */
+    pb_shutdown(0);
+    cloud_stop(0);
     /* until the stop is done, not only until playback ended: a finished
        download is renamed from .tmp to the tonie file during the stop
        (log 15 Dec: power off right after "Check file '...tmp'"). Nothing

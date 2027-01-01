@@ -49,13 +49,14 @@ OPS_FW := $(FW) $(addprefix $(MAIN)/,main.c nfc.c accel.c ear_gestures.c sleep_t
 P := build_ops
 OPS_FLAGS := -DSIM_OPS -Istub_ops -I$(I2C)/lis3dh/include -I$(I2C)/trf7962a/include 
 OPS_SIM := ops.o sd.o heap.o rtos.o
+OPS_LINK := -Wl,--wrap=cloud_stop -Wl,--wrap=pb_shutdown
 IDF := $(or $(IDF_PATH),$(wildcard ../../../esp-idf))
 MQTT := $(IDF)/components/mqtt/esp-mqtt
 ifneq ($(wildcard $(MQTT)/mqtt_client.c),)
 OPS_FW += $(addprefix $(MAIN)/,mqtt_ha.c mqtt_ha_payload.c box_state.c battery_pct.c discharge_model.c) $(MQTT)/mqtt_client.c $(addprefix $(MQTT)/lib/,mqtt_msg.c mqtt_outbox.c platform_esp32_idf.c)
 OPS_FW += $(addprefix $(MAIN)/,tc_remote.c rtnl.c rtnl_encode.c tonie_names.c tonie_names_tc.c safe_file.c) $(IDF)/components/json/cJSON/cJSON.c
 OPS_SIM += broker.o web.o
-OPS_LINK := -Wl,--wrap=box_cmd_exec
+OPS_LINK += -Wl,--wrap=box_cmd_exec
 OPS_FLAGS := -DSIM_MQTT -DESP_PLATFORM -Istub_web -Istub_mqtt $(OPS_FLAGS) -I$(IDF)/components/json/cJSON -idirafter $(MQTT)/include -idirafter $(MQTT)/lib/include -idirafter $(IDF)/components/tcp_transport/include
 endif
 VPATH += $(sort $(dir $(OPS_FW)))

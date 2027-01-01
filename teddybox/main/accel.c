@@ -104,6 +104,10 @@ void accel_handle_angle(float roll, float pitch, float tilt)
     static int winding = 0;
     static int wind_counter = 0;
     static int wind_off = 0;
+    /* mean angles of the last two steps: a box that was put down at an angle
+       does not move at all, a hand does */
+    static float sum_roll = 0, sum_pitch = 0, mean_roll = 0, mean_pitch = 0;
+    static int wind_still = 0;
     since_stable = current_state == STATE_STABLE ? 0 : since_stable < 1000 ? since_stable + 1 : 1000;
 
     if (!accel_within(roll, target_roll, target_limit) || !accel_within(pitch, target_pitch, target_limit))
@@ -115,7 +119,13 @@ void accel_handle_angle(float roll, float pitch, float tilt)
     if (winding)
     {
         float r = roll * -winding, p = pitch * winding;
-        bool held = r > tilt / 3 && r < 90 && p > tilt / 3;
+        /* height of the box's axis as in the original (there 0.2 g to 0.9 g):
+           lying on its side is roll 90, pitch 45, height 0. Without the limit
+           a box put down after winding wound on to the end (log 31) */
+        float height = cosf(roll * M_PI / 180) * cosf(pitch * M_PI / 180);
+        bool held = r > tilt / 3 && p > tilt / 3 && height > ACCEL_WIND_MIN_HEIGHT;
+        sum_roll += roll;
+        sum_pitch += pitch;
         wind_off = held ? 0 : wind_off + 1;
         if (wind_off > ACCEL_WIND_TOLERANCE || current_state == STATE_STABLE)
         {
@@ -125,8 +135,24 @@ void accel_handle_angle(float roll, float pitch, float tilt)
         }
         else if (++wind_counter >= ACCEL_SEEK_REPEAT && held)
         {
+            float last_roll = mean_roll, last_pitch = mean_pitch;
+            mean_roll = sum_roll / wind_counter;
+            mean_pitch = sum_pitch / wind_counter;
+            sum_roll = sum_pitch = 0;
             wind_counter = 0;
-            wind_step(winding);
+            bool still = fabsf(mean_roll - last_roll) < ACCEL_WIND_STILL && fabsf(mean_pitch - last_pitch) < ACCEL_WIND_STILL;
+            wind_still = still ? wind_still + 1 : 0;
+            ESP_LOGI(TAG, "Winding at roll %.1f pitch %.1f", mean_roll, mean_pitch);
+            if (wind_still >= ACCEL_WIND_STILL_STEPS)
+            {
+                ESP_LOGI(TAG, "Winding ends, the box lies still");
+                winding = 0;
+                tilt_gesture = false;
+            }
+            else
+            {
+                wind_step(winding);
+            }
         }
     }
 
@@ -211,6 +237,9 @@ void accel_handle_angle(float roll, float pitch, float tilt)
             winding = roll < 0 ? 1 : -1;
             wind_counter = 0;
             wind_off = 0;
+            wind_still = 0;
+            sum_roll = sum_pitch = 0;
+            mean_roll = mean_pitch = 1000;
             wind_step(winding);
         }
         break;

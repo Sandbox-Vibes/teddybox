@@ -766,7 +766,7 @@ several boxes use the same gestures:
 |---|---|---|
 | ear briefly | volume up / down | original |
 | slap on the side | next / previous chapter, stops at the first and the last one | original (there the last chapter is followed by the first, and the other way round) |
-| tilt (out of the upright position) | wind forward / back while tilted, 40 KB of the file (about 3 s) each second; a wobble or a steeper angle does not end it, upright does; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
+| tilt (out of the upright position) | wind forward / back while tilted, 40 KB of the file (about 3 s) each second; a wobble or a steeper angle does not end it; upright, laid on its side, or 4 s without any movement does; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
 | both ears pressed, let go within 2 s | power off (figure position kept); `ears_poweroff = 0` or setup page switches it off. In setup mode it always works and leaves it without saving | Hackiebox CFW |
 | slap upside down, either side | start the figure over | Hackiebox CFW (original: one chapter) |
 | upside down, both ears 10 s, let go | restart (falling tone at 10 s) | original |
