@@ -1,5 +1,5 @@
-/* The tones against what was read in the original firmware (v5.236.0,
-   CO3100.c): order, pitch, length and the time from start to start. */
+/* The tones against those of the original firmware: order, pitch,
+   length and the time from start to start. */
 #include <stdio.h>
 #include <string.h>
 #include "tones.h"

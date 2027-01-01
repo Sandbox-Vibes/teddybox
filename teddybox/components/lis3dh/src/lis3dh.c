@@ -31,9 +31,8 @@ esp_err_t lis3dh_read_burst(lis3dh_t ctx, uint8_t reg, uint8_t *buf, int len)
     return i2c_bus_read_bytes(ctx->i2c_handle, LIS3DH_ADDR, &reg, 1, buf, len);
 }
 
-/* configuration of the original firmware (from the dump of a box with
-   toniebox-esp32 v5.235.0): 400 Hz, +-8 g high resolution, FIFO in stream
-   mode (32 samples = 80 ms), single click on Y and Z to INT1, latched;
+/* configuration as in the original firmware: 400 Hz, +-8 g high resolution, FIFO in
+   stream    mode (32 samples = 80 ms), single click on Y and Z to INT1, latched;
    time limit 80/400 s = 200 ms, latency 255/400 s. Its threshold is 100
    (x 62.5 mg = 6.25 g); click_ths 0 disables the click detection. */
 esp_err_t lis3dh_setup_click(lis3dh_t ctx, uint8_t click_ths)

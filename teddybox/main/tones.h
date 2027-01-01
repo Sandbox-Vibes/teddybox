@@ -2,7 +2,7 @@
 /*
  * The short tones of the DAC's beep generator (not the system sounds, those
  * are files): what the original firmware plays for the ears, chapters,
- * winding, the charger and a finished download, read from its disassembly
+ * winding, the charger and a finished download
  * (#112, #214). The main loop plays them, other
  * tasks ask with tones_request(). No ESP-IDF in here, tested on the PC
  * (tests/host/test_tones.c).

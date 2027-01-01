@@ -68,9 +68,8 @@ static void dac_give(const bool *taken)
 #define DAC_LOCK() __attribute__((cleanup(dac_give))) const bool dac_taken = dac_take()
 
 /*
- * Output and volume handling as in the original firmware (main/audio/CO3100.c
- * of v5.235.0, read from the flash dump): 16 volume steps per output, set as
- * DAC digital volume in 0.5 dB units, speaker gets (L+R)/2, the unused output
+ * Output and volume handling as in the original firmware: 16 volume steps per
+ * output, set as DAC digital volume in 0.5 dB units, speaker gets (L+R)/2, the unused output
  * is powered down. No biquads and no DRC are programmed there either.
  */
 static const int8_t vol_table_spk[DAC3100_VOL_STEPS] = {-40, -37, -34, -31, -28, -25, -22, -18, -15, -12, -9, -6, -3, 0, 3, 5};

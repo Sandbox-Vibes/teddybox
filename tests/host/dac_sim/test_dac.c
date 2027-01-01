@@ -1,5 +1,5 @@
 /* runs the real dac3100.c against a register model and checks it against the
- * values the original firmware writes (read from the flash dump) */
+ * values the original firmware writes */
 #include <string.h>
 #include <assert.h>
 #include <pthread.h>
