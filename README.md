@@ -535,9 +535,10 @@ the internet:
   certificate still reaches teddyCloud. The name `<computer>.<tailnet>.ts.net`
   goes into `cloud_host_away`, 10000 into `cloud_port_away`. Port 10000
   outside (Funnel allows 443, 8443 and 10000) avoids that Tailscale and
-  teddyCloud both want port 443 of the computer. On a real box the check on
-  the setup page passes through Funnel, with the box at home. Switching over
-  in another WiFi is only tried in QEMU so far.
+  teddyCloud both want port 443 of the computer. Tried on a real box:
+  in a phone's hotspot it fetched a figure from teddyCloud through Funnel. For
+  such a test switch WiFi off on the phone, or the hotspot may lead into the
+  home network and the box uses the address at home.
 
 With port forwarding and Funnel, teddyCloud can be reached from the internet:
 
