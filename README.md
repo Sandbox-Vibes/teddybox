@@ -65,7 +65,7 @@ issues (templates "Idea", "Test report").
 
 | | Original firmware (`toniebox-esp32-eu` v5.235) | TeddyBox |
 |---|---|---|
-| Content source | manufacturer cloud, or teddyCloud with a patched CA | teddyCloud only; manufacturer cloud as optional fallback (`boxine_fallback`, off) |
+| Content source | manufacturer cloud, or teddyCloud with a patched CA | teddyCloud |
 | Talks to the manufacturer | yes: content, time, claim, log upload (`/v1/log`), firmware checks (`/v1/ota`), live log (`rtnl.bxcl.de`) | no (teddyCloud may, if its own cloud access is on) |
 | Telemetry, logs to the cloud | yes | none |
 | New figure, never played before | loaded from the manufacturer cloud | loaded through teddyCloud, which needs cloud access for it; a hint sound if that fails |
@@ -248,8 +248,7 @@ Four tabs:
   port, CA upload as DER or PEM, connection check, and the switches for the
   plugin's remote control, taking over teddyCloud's box settings, reporting
   placed figures, RTNL events); Home Assistant (MQTT, topic and discovery
-  prefix folded away); manufacturer cloud fallback and user agent, folded
-  away
+  prefix folded away); advanced options, folded away
 - **Box**: volume (max. speaker and headphones, volume at the first start,
   lowest step), sound, LED and gestures, power off time, languages
 - **Figures**: the content files of the figures on the SD card; "Put content on a figure" takes a TAF
@@ -385,9 +384,8 @@ with teddyCloud if the box is patched, as teddyCloud's ESP32 patch does it.
 The System tab can do that on the box:
 
 - teddyCloud's CA (the one in `ca_path`) replaces `/spiflash/cert/ca.der`;
-  the original CA is saved first as `/sdcard/teddybox/boxine-ca.der`
-  (also used by the manufacturer-cloud fallback from then on). Nothing is copied if the
-  CA in flash already is teddyCloud's.
+  the original CA is saved first as `/sdcard/teddybox/boxine-ca.der`.
+  Nothing is copied if the CA in flash already is teddyCloud's.
 - In the original app, `prod.de.tbs.toys` and `rtnl.bxcl.de` are replaced by
   the address entered (zero padded). Up to 12 characters both are replaced;
   with 13 to 16 characters only `prod.de.tbs.toys`, and the original's live
@@ -461,7 +459,7 @@ Written by the setup page; all keys are optional.
 | `ca_path` | `/spiflash/cert/ca.der` | CA of teddyCloud (`certs/server/ca.der`); the CA in flash only works if it was replaced by the teddyCloud patch, otherwise put it on the SD card |
 | `cloud_enabled` | on with a host | `0` forces the cloud off |
 | `boxine_fallback`, `boxine_host` | 0, `prod.de.tbs.toys` | see below |
-| `boxine_ca` | `/spiflash/cert/ca.der` | CA of the manufacturer cloud for the fallback; on a box patched for teddyCloud the original one on the SD card, see below |
+| `boxine_ca` | `/spiflash/cert/ca.der` | CA for `boxine_fallback`, see below |
 | `user_agent_original` | 0 | see below |
 | `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass` | empty, 1883 | Home Assistant; off while `mqtt_host` is empty |
 | `mqtt_topic`, `ha_discovery_prefix` | `teddybox/<mac>`, `homeassistant` | |
@@ -496,51 +494,26 @@ Written by the setup page; all keys are optional.
 The cloud is off by default on purpose: the box certificate would otherwise
 be used against the manufacturer cloud by a non-original firmware.
 
-### Optional: manufacturer-cloud fallback and original user agent
+### Original user agent and `boxine_fallback`
 
-Both are off by default and can be switched on in the setup page
-(Connection tab, "Manufacturer cloud") or in `teddybox.ini`.
+Both are off by default. They are on the setup page (Connection tab,
+"Manufacturer cloud") and in `teddybox.ini`.
 
-- With `boxine_fallback`, the box tries teddyCloud first and uses the manufacturer cloud
-  only if teddyCloud does not answer; every 5 minutes it checks whether
-  teddyCloud is back. Without `cloud_host` the manufacturer cloud is the only
-  backend. Connections to the manufacturer cloud send SNI and verify the server name, like the
-  original firmware.
+- **`user_agent_original`**: teddyCloud passes the box's user agent on to the
+  manufacturer. Without this option, the manufacturer sees
+  `toniebox-esp32-teddybox/...` whenever teddyCloud fetches content for
+  TeddyBox. The user agent is not the only difference: TLS handshake and
+  behaviour (no log upload, no firmware checks) differ as well. If the
+  manufacturer blocks the box certificate, its cloud stops working for the
+  original firmware and teddyCloud too.
+- **`boxine_fallback`**: a direct connection to the manufacturer cloud while
+  teddyCloud does not answer. **It will be removed after v0.7.8** (#227),
+  please do not set it up anew. It was only tested against a local server. If you use it:
+  it needs the manufacturer's original CA (`boxine_ca`; on a box patched for
+  teddyCloud, upload it on the setup page), own tags are never asked for
+  there, and names, box settings, live events and claim need teddyCloud.
   An answer without the time (an error page of a proxy, another server on
   that port) counts as no answer.
-- The CA for these connections is `boxine_ca`, by default
-  `/spiflash/cert/ca.der` in the assets partition. That file is the manufacturer's
-  original CA only on a box that was not patched for teddyCloud; the patch
-  replaces it with teddyCloud's.
-  - Box not patched: when the fallback is switched on (setup page or
-    `teddybox.ini`, checked at every start), the box copies the CA from flash
-    to `/sdcard/teddybox/boxine-ca.der` and sets `boxine_ca` to it, so a later
-    teddyCloud patch of the flash does not break the fallback.
-  - Box patched: upload the original CA on the setup page (same place);
-    teddyCloud keeps it as `certs/client/ca.der` (or
-    `certs/client/<mac>/ca.der`). It is stored in the same file.
-  - If the configured CA is teddyCloud's ("TeddyCloud Root CA", or the same
-    file as for teddyCloud), the box logs an error at start and leaves the
-    fallback off.
-- The manufacturer-cloud fallback has only been tested against a local server, never
-  against the real manufacturer cloud.
-- Behind the manufacturer cloud the box has no figure names, no box settings from
-  teddyCloud, no RTNL events and no claim; content goes to the SD card only,
-  not into teddyCloud's library.
-- Tags that are not original figures are never asked for at the manufacturer, by the
-  same rules as teddyCloud (`cloud.markCustomTagByUid` / `ByPass`): the UID
-  does not start with `E0:04:03`, or the token read from the tag is all
-  zeros. Such a tag gets no download from the manufacturer (error sound, as for an
-  unknown figure), and the freshness check sent to the manufacturer leaves it out
-  (also figures without a token saved on the SD card).
-- teddyCloud passes the box's user agent on to the manufacturer. Without
-  `user_agent_original`, the manufacturer therefore sees `toniebox-esp32-teddybox/...`
-  whenever teddyCloud fetches content for TeddyBox.
-- The user agent is not the only difference: TLS handshake (mbedTLS 3.6 from
-  IDF 5.5 instead of the original's IDF 5.0, TLS 1.2 only) and behaviour (no
-  log upload, no firmware checks) differ as well. If the manufacturer blocks the box
-  certificate, the manufacturer cloud stops working for the original firmware and
-  teddyCloud too.
 
 ## teddyCloud
 
@@ -658,9 +631,9 @@ Log: `TCSET: Applying <n> box setting(s) changed in teddyCloud`. QEMU test
 
 Like the original box, TeddyBox can report a placed figure to teddyCloud with
 `GET /v1/claim/<rUID>` and the figure's token (5 s after placing). teddyCloud
-shows it as the box's last figure and marks it as claimed. It is never sent
-to the manufacturer-cloud fallback; but teddyCloud itself forwards claims to the manufacturer cloud
-if its cloud access and "Forward claim" are enabled, so every placed
+shows it as the box's last figure and marks it as claimed. TeddyBox
+sends it to teddyCloud only, but teddyCloud forwards claims to the
+manufacturer cloud if its cloud access and "Forward claim" are enabled, so every placed
 figure would reach the manufacturer. Therefore it is off by default; `claim = 1` turns
 it on. Home Assistant shows the current figure anyway.
 
@@ -674,9 +647,8 @@ to the manufacturer. Sent: figure placed and removed, audio id, playback startin
 started / stopped, volume (level and dB as the original), ears, slap
 (knock), tilt chapter, charger on/off, and the firmware version
 (`TeddyBox <version>`) after connecting. Only while teddyCloud is the
-backend in use, never to the manufacturer-cloud fallback; events while it is not
-reachable are dropped. The connection is closed after a minute without
-events, and at once when a download or another request needs its memory
+backend in use; events while it is not reachable are dropped.
+The connection is closed after a minute without events, and at once when a download or another request needs its memory
 (see "one TLS connection at a time" below). It opens at the earliest 8 s
 after a figure was placed; the events of that time are kept (up to the
 length of the queue) and sent then. `rtnl = 0` switches it off.
@@ -836,8 +808,8 @@ several boxes use the same gestures:
 | Gesture | Effect | as |
 |---|---|---|
 | ear briefly | volume up / down | original |
-| slap on the side | next / previous chapter | original |
-| tilt (out of the upright position) | wind forward / back while tilted; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
+| slap on the side | next / previous chapter, stops at the first and the last one | original (there the last chapter is followed by the first, and the other way round) |
+| tilt (out of the upright position) | wind forward / back while tilted, 40 KB of the file (about 3 s) each second; a wobble or a steeper angle does not end it, upright does; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
 | both ears pressed, let go within 2 s | power off (figure position kept); `ears_poweroff = 0` or setup page switches it off. In setup mode it always works and leaves it without saving | Hackiebox CFW |
 | slap upside down, either side | start the figure over | Hackiebox CFW (original: one chapter) |
 | upside down, both ears 10 s, let go | restart (falling tone at 10 s) | original |
@@ -1300,7 +1272,7 @@ the dump. QEMU test `tests/qemu/mkqcrash.sh`.
 
 ## Network traffic
 
-Without `boxine_fallback` the box only talks to what is configured:
+By default (`boxine_fallback` off) the box only talks to what is configured:
 teddyCloud (`cloud_host`) and the MQTT broker (`mqtt_host`), plus WiFi,
 DHCP, ARP and DNS lookups for those host names in the local network. No
 time servers (the time comes from teddyCloud), no telemetry. It shows up
@@ -1462,8 +1434,7 @@ reset: the tonies account is not stored on the box, and TeddyBox does not
 use one. The new owner sets their own WiFi, and their teddyCloud if they use
 one, on the setup page. The previous owner can remove the box from their
 household in the Tonies app or on my.tonies.com. TeddyBox itself cannot join
-a household. Not tested yet: whether the manufacturer cloud (`boxine_fallback`)
-still delivers content to a box without a household (issue #172).
+a household.
 
 ## Firmware updates
 
