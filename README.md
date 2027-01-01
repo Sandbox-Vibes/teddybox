@@ -81,7 +81,7 @@ issues (templates "Idea", "Test report").
 | Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
 | Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent); one volume for speaker and headphones, the original keeps one for each (#197) |
-| System sounds | yes | the same sounds, read from the box's assets |
+| System sounds | yes, in German, French, British or American English | the same sounds, read from the box's assets, so only in the language stored there |
 | Firmware updates | from the manufacturer, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
 | Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant; back to TeddyBox: boot slot switch in the plugin's installer |
 | Remote control | manufacturer's app | Home Assistant, or the teddyCloud plugin (no Home Assistant needed) |
@@ -378,7 +378,7 @@ Written by the setup page; all keys are optional.
 | `user_agent_original` | 0 | see below |
 | `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass` | empty, 1883 | Home Assistant; off while `mqtt_host` is empty |
 | `mqtt_topic`, `ha_discovery_prefix` | `teddybox/<mac>`, `homeassistant` | |
-| `lang_id` | from NVS | system sounds: 0=EN-GB 1=DE 2=EN-US 3=FR |
+| `lang_id` | from NVS | folder of the system sounds: 0=EN-GB 1=DE 2=EN-US 3=FR. The box's assets hold one set of sounds, which is copied into the chosen folder whatever its language: another number alone does not change the spoken language, for that the folder needs sounds of that language |
 | `volume_max`, `volume_default` | 100, 50 | percent |
 | `volume_max_hdp` | 100 | percent, with headphones plugged in |
 | `volume_min_db` | -20 | lowest volume step in dB (speaker and headphones): -20 as the original, down to -40 (lower is taken as -40), -64 = lowest step silent, the others as the original; the steps up to the middle one (50 %) are spread evenly down to it, the upper ones stay. Setup page: Box, "Lowest step" |
