@@ -66,6 +66,97 @@ starts instead, without stored WiFi and without the figures' files.
 - The battery is measured on ADC1 channel 8 (GPIO9). TeddyBox uses 6 dB
   attenuation: the range reaches the 4.7 V seen on the station.
 
+## What the manufacturer documents (2026-12-31)
+
+From the public help center, the product pages and the printed guide
+(sources at the end), about the first Toniebox. The manufacturer's words,
+not measured by us unless it says so. The help center does not tell the
+CC3200 and ESP32 boxes apart.
+
+**Speaker**
+
+| | |
+|---|---|
+| Type | full-range |
+| Power, nominal / music | 3 W / 5 W |
+| Impedance | 4 ohm |
+| Range (-10 dB) | 180 Hz to 15 kHz |
+| Sensitivity | 80 +/- 3 dB (1 W / 1 m) |
+| Resonance | 220 Hz +/- 20 % (176 to 264 Hz) |
+
+What follows from it (calculated, not tried):
+
+- The high-pass of the speaker EQ is at 150 Hz, below the stated range. A
+  higher one, about 180 Hz, could be compared by ear (#92).
+- A bass boost makes little sense below about 180 Hz, the speaker is already
+  10 dB down there.
+- The amplifier runs from the battery. At 3.6 V a full sine into 4 ohm is at
+  most 1.6 W without losses (3.6 V squared / 8 ohm), so clean playback stays
+  below the 3 W. The limit is the supply, and the cone travel in the bass.
+- A replacement speaker should have 4 ohm. With 8 ohm it gets half the power.
+
+**Power supply and battery**
+
+| | Input | Output to the box |
+|---|---|---|
+| mains station (EU) | 100 to 240 V, 0.5 A | 9 V, 1.5 A |
+| USB station | 5 V, 1.5 A at least, 2.3 A at most | 8.3 V, 1.2 A |
+
+- So the USB station does not pass 5 V on to the box, it raises it to 8.3 V.
+- NiMH battery, up to 7 h of playing, about 3 h to charge from empty, up to
+  5 h for the very first charge. Our measurements: 11 to 11.7 h, and 85 to
+  90 min for the fast phase.
+- The box should be used at +5 to +35 degrees C.
+
+**Codewords** of the first Toniebox. The second one has its own set (frog,
+rabbit, dog and others), do not mix them up.
+
+| Codeword | System sound | Meaning |
+|---|---|---|
+| koala | `0A` | offline mode is on |
+| turtle | `11` | no known WiFi found, for a figure that has to be downloaded |
+| groundhog | `12` | rare: new figure, try again after 15 minutes; or a WiFi/router problem during the setup |
+| hedgehog | `14` | connection problem between the box and the WiFi or router |
+| ant | `15` | connected to the WiFi, but no stable way to the internet |
+| meerkat | `16` | the manufacturer's cloud is down for maintenance |
+| owl | `17` | connection problem, not specific |
+| elephant | `18` | the WiFi password was probably changed |
+| squirrel | not identified | creative figure, but the box is in no household |
+
+Hedgehog is not described as a memory or SD card error, and no codeword is
+(#96, #217).
+
+**Operation**
+
+- **One ear held 3 s, no figure on the box:** looks for new content and
+  settings. Tone, LED blinks blue, second tone and green when done.
+- **Offline mode:** without a figure hold both ears about 5 s until the tone
+  and the blue blinking, let go, then hold one ear about 3 s: white LED and
+  a message. Off again with both ears (green LED and a message), or by a
+  restart.
+- **Slap in the last chapter** goes on with the first one, slap back in the
+  first chapter goes to the last. TeddyBox stops at both ends. Skipping and
+  winding only work once the figure is downloaded completely.
+- **WiFi:** 2.4 GHz only, WPA or WPA2, no WEP, no WPA2 Enterprise, no login
+  pages. Up to six networks, the strongest known one is used. A seventh
+  replaces the oldest unused one.
+- Switches off after 10 minutes without use. Memory: 8 GB.
+- Connects to the cloud at the first setup, at every start, for an unknown
+  figure and for the search with the ear. The privacy policy names usage
+  data such as playing time, skipping, volume, headphones, charger and
+  battery state.
+
+Sources: [speaker](https://support.tonies.com/hc/de/articles/29036544804882),
+[mains station](https://tonies.com/de-de/ausruestung/toniebox-ladestation/),
+[USB station](https://tonies.com/de-de/ausruestung/usb-ladestation/),
+[chapters](https://support.tonies.com/hc/de/articles/29036580563602),
+[offline mode](https://support.tonies.com/hc/de/articles/29036416576402),
+[networks](https://support.tonies.com/hc/de/articles/29036566777874),
+[hedgehog](https://support.tonies.com/hc/de/articles/29036485292690)
+(the other codewords are in the same help center),
+[privacy policy](https://tonies.com/de-de/privacy-policy/), section 7,
+[guide of 2018](https://cdn.shopify.com/s/files/1/0690/1977/files/Tonies_Manual.pdf).
+
 ## SD card
 
 - `content/<dir>/<file>.tmp`: a download goes to a `.tmp` file that is renamed

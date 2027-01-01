@@ -77,6 +77,13 @@ static void jump_tone(esp_err_t jumped, tones_id_t id)
     }
 }
 
+/* one step of winding, +1 forward or -1 back */
+static void wind_step(int dir)
+{
+    ESP_LOGI(TAG, "emit SEEK %c", dir > 0 ? '+' : '-');
+    jump_tone(pb_seek(dir * ACCEL_SEEK_BLOCKS), dir > 0 ? TONES_WIND_FORWARD : TONES_WIND_BACK);
+}
+
 void accel_handle_angle(float roll, float pitch, float tilt)
 {
     static float target_roll = 0;
@@ -91,12 +98,36 @@ void accel_handle_angle(float roll, float pitch, float tilt)
        out of the upright position, carrying the box and putting it down at an
        angle takes longer */
     static int since_stable = 1000;
+    /* +1/-1 while winding: once started it goes on as long as the box stays
+       tilted to that side, also steeper than the window of the gesture. A hand
+       does not hold the angle, and every wobble out of the window ended it. */
+    static int winding = 0;
+    static int wind_counter = 0;
+    static int wind_off = 0;
     since_stable = current_state == STATE_STABLE ? 0 : since_stable < 1000 ? since_stable + 1 : 1000;
 
     if (!accel_within(roll, target_roll, target_limit) || !accel_within(pitch, target_pitch, target_limit))
     {
         current_state = STATE_UNKNOWN;
         state_counter = 0;
+    }
+
+    if (winding)
+    {
+        float r = roll * -winding, p = pitch * winding;
+        bool held = r > tilt / 3 && r < 90 && p > tilt / 3;
+        wind_off = held ? 0 : wind_off + 1;
+        if (wind_off > ACCEL_WIND_TOLERANCE || current_state == STATE_STABLE)
+        {
+            ESP_LOGI(TAG, "Winding ends");
+            winding = 0;
+            tilt_gesture = false;
+        }
+        else if (++wind_counter >= ACCEL_SEEK_REPEAT && held)
+        {
+            wind_counter = 0;
+            wind_step(winding);
+        }
     }
 
     switch (current_state)
@@ -139,7 +170,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
             if (current_state == STATE_TILTED_MAYBE)
             {
                 tilt_gesture = was_stable && since_stable <= ACCEL_GESTURE_SAMPLES;
-                if (!tilt_gesture)
+                if (!tilt_gesture && !winding)
                 {
                     ESP_LOGI(TAG, "Tilted without being upright before: no gesture");
                 }
@@ -174,33 +205,13 @@ void accel_handle_angle(float roll, float pitch, float tilt)
                 jump_tone(pb_seek_chapter(1), TONES_CHAPTER_NEXT);
             }
         }
-        if (roll < 0 && pitch > 0 && tilt_gesture)
+        if (tilt_gesture && !winding && roll * pitch < 0)
         {
-            if (state_counter++ == 0)
-            {
-                was_stable = false;
-                ESP_LOGI(TAG, "emit SEEK +");
-                jump_tone(pb_seek(ACCEL_SEEK_BLOCKS), TONES_WIND_FORWARD);
-            }
-            /* repeat action */
-            if (state_counter > ACCEL_SEEK_REPEAT)
-            {
-                state_counter = 0;
-            }
-        }
-        if (roll > 0 && pitch < 0 && tilt_gesture)
-        {
-            if (state_counter++ == 0)
-            {
-                was_stable = false;
-                ESP_LOGI(TAG, "emit SEEK -");
-                jump_tone(pb_seek(-ACCEL_SEEK_BLOCKS), TONES_WIND_BACK);
-            }
-            /* repeat action */
-            if (state_counter > ACCEL_SEEK_REPEAT)
-            {
-                state_counter = 0;
-            }
+            was_stable = false;
+            winding = roll < 0 ? 1 : -1;
+            wind_counter = 0;
+            wind_off = 0;
+            wind_step(winding);
         }
         break;
 
