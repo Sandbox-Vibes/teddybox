@@ -420,8 +420,8 @@ Both are off by default. They are on the setup page (Connection tab,
   manufacturer blocks the box certificate, its cloud stops working for the
   original firmware and teddyCloud too.
 - **`boxine_fallback`**: a direct connection to the manufacturer cloud while
-  teddyCloud does not answer. **It will be removed after v0.7.8**, please do
-  not set it up anew. It was only tested against a local server. If you use it:
+  teddyCloud does not answer. **It will be removed after v0.7.8** (#227),
+  please do not set it up anew. It was only tested against a local server. If you use it:
   it needs the manufacturer's original CA (`boxine_ca`; on a box patched for
   teddyCloud, upload it on the setup page), own tags are never asked for
   there, and names, box settings, live events and claim need teddyCloud.
