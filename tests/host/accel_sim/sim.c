@@ -182,26 +182,40 @@ int main(int argc, char **argv)
             seeks = 0;
             hand(-(88 + t % 5) * dir, (43 + t % 5) * dir, 0.3, 600);
             on_side += seeks * dir;
-            /* against a cushion, still tilted to that side */
+            /* against a cushion, still tilted to that side: only the noise of
+               the sensor (4 mg, 0.25 degrees), each sample on its own */
+            float r = -20 - t % 40, p = 20 + t % 25;
             hand(0, 0, 2, 40);
             hand(-30 * dir, 30 * dir, 4, 60);
             seeks = 0;
-            hand((-20 - t % 40) * dir, (20 + t % 25) * dir, 0.3, 600);
+            for (int i = 0; i < 600; i++)
+                accel_handle_angle((r + 0.6 * (uniform() - uniform())) * dir, (p + 0.6 * (uniform() - uniform())) * dir, 30);
             slanted = seeks * dir > slanted ? seeks * dir : slanted;
             seeks = 0;
-            hand((-20 - t % 40) * dir, (20 + t % 25) * dir, 0.3, 2000);
+            for (int i = 0; i < 1000; i++)
+                accel_handle_angle((r + 0.6 * (uniform() - uniform())) * dir, (p + 0.6 * (uniform() - uniform())) * dir, 30);
             endless += seeks != 0;
-            /* a calm hand that winds for 20 s */
+            /* a very calm hand for a minute, drifting 0.25 degrees a second
+               as in log 32, where the first version stopped after 5 steps */
             hand(0, 0, 2, 40);
             seeks = 0;
-            hand(-30 * dir, 30 * dir, 1, 400);
-            far += seeks * dir >= 18;
+            r = -30, p = 30;
+            for (int i = 0; i < 1200; i++)
+            {
+                if (i % 20 == 0)
+                {
+                    r += 0.6 * (uniform() - uniform()) + (-30 - r) * 0.02;
+                    p += 0.6 * (uniform() - uniform()) + (30 - p) * 0.02;
+                }
+                accel_handle_angle(r * dir, p * dir, 30);
+            }
+            far += seeks * dir >= 59;
         }
         if (sim_verbose)
-            printf("  %+d: on its side %d in 200, slanted at most %d, endless %d, 20 s in a calm hand %d/200\n", dir, on_side, slanted, endless, far);
+            printf("  %+d: on its side %d in 200, slanted at most %d, endless %d, a minute in a calm hand %d/200\n", dir, on_side, slanted, endless, far);
         check("put down on its side after winding: ends at once", on_side <= 20);
-        check("put down slanted after winding: ends after a few steps", slanted <= 10 && endless == 0);
-        check("held for 20 s: goes on", far >= 160);
+        check("put down slanted after winding: ends after about 20 s", slanted <= 23 && endless == 0);
+        check("calm hand for a minute: goes on", far >= 195);
     }
     printf(fails ? "  accel_sim: %d failed\n" : "  accel_sim: all ok\n", fails);
     return fails != 0;
