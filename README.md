@@ -530,10 +530,12 @@ the internet:
 - **Port forwarding:** only the box port, never the web ports 80 and 8443.
   The public name or address goes into `cloud_host_away`, see below.
 - **Tailscale Funnel:** Tailscale runs on the computer that runs teddyCloud,
-  the router needs no open port. `tailscale funnel --bg --tcp=443
+  the router needs no open port. `tailscale funnel --bg --tcp=10000
   tcp://localhost:443` passes the connection on untouched, so the box
   certificate still reaches teddyCloud. The name `<computer>.<tailnet>.ts.net`
-  goes into `cloud_host_away`. Tried in QEMU with a relay that sorts by server
+  goes into `cloud_host_away`, 10000 into `cloud_port_away`. Port 10000
+  outside (Funnel allows 443, 8443 and 10000) avoids that Tailscale and
+  teddyCloud both want port 443 of the computer. Tried in QEMU with a relay that sorts by server
   name in the same way, not yet with Tailscale's service or a box.
 
 With port forwarding and Funnel, teddyCloud can be reached from the internet:
