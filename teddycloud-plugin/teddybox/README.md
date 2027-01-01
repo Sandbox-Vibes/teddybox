@@ -78,7 +78,12 @@ teddyCloud's library, folder `teddybox/<box MAC>/`:
 - TeddyBox v0.7.5 or newer with teddyCloud as backend
 - teddyCloud's web port entered on the box's setup page (`tc_web_port`,
   usually 80), as for the figure names
-- teddyCloud's web interface without login: the box cannot log in
+- teddyCloud's web interface without login: the box cannot log in. Tried with
+  teddyCloud v0.7.1 and its login switched on: this page opens after signing
+  in, but the box gets 401 for `status.json`, `cmd.json` and the figure names.
+  The page then shows "no contact" and commands stay in `cmd.json`. For
+  access from outside use a VPN, or a login in a reverse proxy that the box
+  does not go through.
 - the box must be known to teddyCloud (teddyCloud lists it under "Tonieboxes")
 
 On the box: `tc_remote = 0` in `teddybox.ini` switches it off.
