@@ -25,7 +25,7 @@
     crashHint: "Version, Task und Adressen, keine Zugangsdaten. Entschlüsseln mit der .elf desselben Releases (README, Crash dumps).",
     "Install TeddyBox on a box": "TeddyBox auf eine Box installieren", "Open the installer": "Installation öffnen",
     installHint: "Sichern, prüfen und schreiben über den Seriell-Adapter, in Chrome oder Edge mit teddyCloud über https. Die Box muss dafür geöffnet werden, wie beim ESP32-Patch von teddyCloud.",
-    Releases: "Versionen", disclaimer: "Inoffizielles Projekt, nicht mit tonies GmbH verbunden.",
+    Releases: "Versionen", disclaimer: "Inoffizielles Projekt, nicht mit tonies GmbH & Co. KG verbunden.",
     "Switch the box off?": "Box ausschalten?", "Restart the box into setup mode?": "Box im Einrichtungsmodus neu starten?",
     "Start the original firmware? Back to TeddyBox as described in the README.": "Original-Firmware starten? Zurück zu TeddyBox wie im README beschrieben.",
     "Delete the crash log on the box?": "Absturzprotokoll auf der Box löschen?",

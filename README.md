@@ -14,7 +14,8 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 "Other board revisions and SD cards".
 
 > **Unofficial project.** TeddyBox is not affiliated with, endorsed or
-> supported by tonies GmbH (formerly Boxine GmbH). See "Disclaimer" below.
+> supported by tonies GmbH & Co. KG (formerly Boxine). See "Disclaimer"
+> below.
 
 ## Which box do I have?
 
@@ -742,8 +743,7 @@ the fade. The timer is not kept when the box switches off before.
 
 ## Audio
 
-Output and volume work as in the original firmware (driver `CO3100.c`,
-read from the flash dump):
+Output and volume work as in the original firmware:
 
 - speaker: both channels mixed to mono (the class-D amplifier only gets the
   left DAC), driver gain 6 dB
@@ -766,8 +766,7 @@ read from the flash dump):
   DAC_MOD_CLK 6.144 MHz, DOSR 128. The values taken over earlier from
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:
   high tones came out as strong spurs below them, nothing above 10 kHz
-  reached the speaker. The original firmware uses the same former values.
-  See `docs/original-firmware.md`.
+  reached the speaker. See `docs/original-firmware.md`.
 - **Speaker EQ** in the DAC's own biquads (no CPU load), headphones stay
   flat. `speaker_eq` in the INI, on the setup page and in Home Assistant:
   - `full` (default, "Optimized"): 4th order Butterworth high-pass at 150 Hz,
@@ -1410,19 +1409,20 @@ both need the plugin served by a local teddyCloud.
 
 ## Background
 
-`docs/original-firmware.md` collects what the flash dump of the original
-firmware shows (structure, cloud requests, NVS, SD layout) and what TeddyBox
-took over from it.
+`docs/original-firmware.md` describes what TeddyBox needs to run next to the
+original firmware (flash layout, NVS, teddyCloud protocol, SD card) and what
+it uses of it.
 
 ## Disclaimer
 
 TeddyBox is an independent, unofficial hobby project. It is not affiliated
-with, endorsed, sponsored or supported by tonies GmbH (formerly Boxine
-GmbH). "Toniebox", "Tonie", "tonies" and related names and logos are
-trademarks of tonies GmbH; all rights to them, to the original firmware and
-to the tonie content remain with tonies GmbH and the respective rights
-holders. The names are used here only to describe what the firmware works
-with; apart from that, this README uses neutral terms ("the box", "figure").
+with, endorsed, sponsored or supported by tonies GmbH & Co. KG (formerly
+Boxine). "Toniebox", "Tonie", "tonies" and related names and logos are
+trademarks of tonies GmbH & Co. KG; all rights to them, to the original
+firmware and to the tonie content remain with tonies GmbH & Co. KG and the
+respective rights holders. The names are used here only to describe what the
+firmware works with; apart from that, this README uses neutral terms ("the
+box", "figure").
 
 This repository contains no original firmware, no audio content of tonies
 and no keys or certificates of any box. The system sounds and the
