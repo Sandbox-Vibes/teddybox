@@ -10,6 +10,7 @@ ROUNDS ?= 20
 
 test: sim ops
 	./sim -cases
+	./sim -away
 	./sim $(SEED) $(ROUNDS)
 	./ops -cases
 	./ops $(SEED) $(or $(STARTS),6)

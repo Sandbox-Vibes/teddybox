@@ -25,6 +25,8 @@ static settings_t settings = {
     .cloud_enabled = false,
     .cloud_host = "",
     .cloud_port = 443,
+    .cloud_host_away = "",
+    .cloud_port_away = 443,
     .tc_web_port = 80,
     .ca_path = "/spiflash/cert/ca.der",
     .boxine_fallback = false,
@@ -128,6 +130,9 @@ int settings_save_ini(const char *path)
                      "# teddyCloud, cloud is off while cloud_host is empty\n"
                      "cloud_host = %s\n"
                      "cloud_port = %u\n"
+                     "# the same teddyCloud from outside the home network, used while cloud_host does not answer\n"
+                     "cloud_host_away = %s\n"
+                     "cloud_port_away = %u\n"
                      "# teddyCloud's web interface (HTTP) for the names of the figures, 0 = do not ask\n"
                      "tc_web_port = %u\n"
                      "ca_path = %s\n"
@@ -201,7 +206,7 @@ int settings_save_ini(const char *path)
                      "# send box events (figure, playback, volume, ears, slap, tilt, charger) to teddyCloud like the original\n"
                      "# firmware (RTNL; only to teddyCloud, never to the manufacturer): 1 on, 0 off\n"
                      "rtnl = %u\n",
-                     s->cloud_host, s->cloud_port, s->tc_web_port, s->ca_path,
+                     s->cloud_host, s->cloud_port, s->cloud_host_away, s->cloud_port_away, s->tc_web_port, s->ca_path,
                      (s->cloud_host[0] && !s->cloud_enabled) ? "cloud_enabled = 0\n" : "",
                      s->boxine_fallback ? 1 : 0,
                      s->boxine_host[0] ? s->boxine_host : "prod.de.tbs.toys",
@@ -381,6 +386,14 @@ void settings_load_ini(void)
         else if (!strcmp(key, "cloud_port") && num > 0 && num < 65536)
         {
             settings.cloud_port = num;
+        }
+        else if (!strcmp(key, "cloud_host_away"))
+        {
+            copy_str(settings.cloud_host_away, sizeof(settings.cloud_host_away), val);
+        }
+        else if (!strcmp(key, "cloud_port_away") && num > 0 && num < 65536)
+        {
+            settings.cloud_port_away = num;
         }
         else if (!strcmp(key, "ca_path"))
         {

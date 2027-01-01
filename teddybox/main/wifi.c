@@ -42,6 +42,7 @@ static bool wps_pending_save = false;
 static bool wps_active = false;
 
 static volatile bool connected = false;
+static volatile uint32_t generation = 0;
 
 /* all known networks failed: they are tried again after this pause */
 #define RETRY_PAUSE_US (30 * 1000000LL)
@@ -184,10 +185,16 @@ static void got_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t
 {
     ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
     ESP_LOGI(TAG, "IP Address: " IPSTR, IP2STR(&event->ip_info.ip));
+    generation = generation + 1;
     connected = true;
     /* a later drop retries this network first, not with the retries an
        earlier connect attempt used up (same event task as the WiFi events) */
     retry_num = 0;
+}
+
+uint32_t wifi_generation(void)
+{
+    return generation;
 }
 
 bool wifi_is_connected()

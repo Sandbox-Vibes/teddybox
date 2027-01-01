@@ -34,6 +34,7 @@
 #include "cloud.h"
 #include "cloud_check.h"
 #include "settings.h"
+#include "tls_mfl.h"
 
 static const char *TAG = "Check";
 
@@ -45,6 +46,7 @@ static volatile bool running;
 static SemaphoreHandle_t lock;
 static char check_host[64];
 static uint16_t check_port;
+static bool check_away;
 static char hp[72]; /* "host:port" for the messages */
 
 /* message codes with English templates ({0}..{2}); the setup page has its own
@@ -373,6 +375,7 @@ static void check_task(void *arg)
             else
             {
                 set(CC_TLS, CC_RUNNING, "tls_running", NULL, NULL);
+                const char *sni = check_away ? cloud_sni(check_host) : NULL;
                 esp_tls_cfg_t cfg = {.cacert_buf = ca,
                                      .cacert_bytes = ca_len,
                                      .clientcert_buf = cert,
@@ -381,12 +384,15 @@ static void check_task(void *arg)
                                      .clientkey_bytes = key_len,
                                      .timeout_ms = 10000,
                                      /* as the box connects to teddyCloud */
-                                     .skip_common_name = true};
+                                     .common_name = sni,
+                                     .skip_common_name = !sni};
                 /* one TLS connection at a time (tls_slot.h); RTNL steps
                    aside, a download may take longer: then check anyway */
                 bool slot = tls_slot_take("connection check", 10000);
                 esp_tls_t *tls = esp_tls_init();
+                tls_name_unchecked(sni != NULL);
                 int r = tls ? esp_tls_conn_new_sync(check_host, strlen(check_host), check_port, &cfg, tls) : -1;
+                tls_name_unchecked(false);
                 if (r == 1)
                 {
                     set(CC_TLS, CC_OK, "tls_ok", hp, NULL);
@@ -419,7 +425,7 @@ static void check_task(void *arg)
     vTaskDelete(NULL);
 }
 
-bool cloud_check_start(const char *host, uint16_t port)
+bool cloud_check_start(const char *host, uint16_t port, bool away)
 {
     if (!lock)
     {
@@ -431,6 +437,7 @@ bool cloud_check_start(const char *host, uint16_t port)
     }
     strlcpy(check_host, host ? host : "", sizeof(check_host));
     check_port = port ? port : 443;
+    check_away = away;
     snprintf(hp, sizeof(hp), "%s:%u", check_host, check_port);
     xSemaphoreTake(lock, portMAX_DELAY);
     memset(items, 0, sizeof(items));

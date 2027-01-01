@@ -45,6 +45,10 @@ typedef struct
     bool cloud_enabled;
     char cloud_host[64];
     uint16_t cloud_port;
+    /* the same teddyCloud from outside the home network (port forwarding,
+       Tailscale Funnel), only used while cloud_host does not answer; "" = off */
+    char cloud_host_away[64];
+    uint16_t cloud_port_away;
     /* teddyCloud's web interface (plain HTTP) for tonie names, 0 = off */
     uint16_t tc_web_port;
     char ca_path[64];

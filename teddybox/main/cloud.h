@@ -131,6 +131,8 @@ bool cloud_tls_busy(void);
 bool cloud_backend_is_boxine(void);
 /* teddyCloud answered (time) and is the backend in use */
 bool cloud_teddycloud_up(void);
+/* host as the server name for TLS, NULL if it is an IP address */
+const char *cloud_sni(const char *host);
 /* a DER certificate that teddyCloud made (its root CA), not Boxine's */
 bool cloud_ca_is_teddycloud(const uint8_t *der, size_t len);
 /* reads a file (certificate) into a new buffer */

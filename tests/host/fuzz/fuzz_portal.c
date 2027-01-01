@@ -199,7 +199,7 @@ esp_err_t wifi_store_credentials(const char *s, const char *p)
     snprintf(ssid_now, sizeof(ssid_now), "%s", s);
     return ESP_OK;
 }
-bool cloud_check_start(const char *host, uint16_t port) { (void)port; return strlen(host) < 1000; }
+bool cloud_check_start(const char *host, uint16_t port, bool away) { (void)port, (void)away; return strlen(host) < 1000; }
 bool cloud_check_get(cloud_check_item_t it[CC_COUNT], const char **key[])
 {
     static const char *k[CC_COUNT] = {"a", "b", "c", "d", "e", "f"};
@@ -307,7 +307,7 @@ static void same_after_start(void)
 #define NUM(f) if (s->f != was.f) BUG(#f ": saved %ld, after the start %ld", (long)was.f, (long)s->f)
     STR(cloud_host); STR(mqtt_host); STR(mqtt_user); STR(mqtt_pass); STR(mqtt_topic); STR(ha_discovery_prefix);
     STR(timezone); STR(ca_path); STR(boxine_ca);
-    NUM(cloud_port); NUM(tc_web_port); NUM(cloud_enabled); NUM(mqtt_port); NUM(lang_id); NUM(volume_max); NUM(volume_max_hdp);
+    STR(cloud_host_away); NUM(cloud_port_away); NUM(cloud_port); NUM(tc_web_port); NUM(cloud_enabled); NUM(mqtt_port); NUM(lang_id); NUM(volume_max); NUM(volume_max_hdp);
     NUM(volume_min_db); NUM(volume_default); NUM(idle_timeout_s); NUM(speaker_eq); NUM(led_brightness); NUM(slap_level);
     NUM(slap_reverse); NUM(tilt_level); NUM(update_hour); NUM(update_battery); NUM(freshness_min); NUM(cpu_mhz);
     NUM(dl_playing_kib_s); NUM(claim); NUM(rtnl); NUM(tc_remote); NUM(text_de); NUM(readahead); NUM(boxine_fallback);

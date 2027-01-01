@@ -413,6 +413,7 @@ Written by the setup page; all keys are optional.
 | Key | Default | |
 |---|---|---|
 | `cloud_host`, `cloud_port` | empty, 443 | teddyCloud; the cloud stays off while `cloud_host` is empty |
+| `cloud_host_away`, `cloud_port_away` | empty, 443 | the same teddyCloud as it is reached from the internet, only used while `cloud_host` does not answer, see "Figures from teddyCloud away from home" |
 | `tc_web_port` | 80 | teddyCloud's web interface (plain HTTP) for the figure names, 0 = do not ask |
 | `ca_path` | `/spiflash/cert/ca.der` | CA of teddyCloud (`certs/server/ca.der`); the CA in flash only works if it was replaced by the teddyCloud patch, otherwise put it on the SD card |
 | `cloud_enabled` | on with a host | `0` forces the cloud off |
@@ -527,14 +528,40 @@ the internet:
   other place, e.g. a travel router. The box itself has no VPN. `cloud_host`
   stays the address at home and nothing is open to the internet.
 - **Port forwarding:** only the box port, never the web ports 80 and 8443.
-  `cloud_host` is then a public name that also has to work at home.
-  In teddyCloud first let the box connect once, then switch "Allow new boxes"
-  off **and save**: while it is on, unknown boxes are accepted and get
-  content. With `security_mit.lockAccess` on (default), one request of a known
-  internet scanner locks teddyCloud for the box too, until its restart.
-  The box uses IPv4 and sends no server name (SNI), so a reverse proxy cannot
-  route it by host name. Figure names and the plugin do not work from outside,
-  as they need the web port.
+  The public name or address goes into `cloud_host_away`, see below.
+- **Tailscale Funnel:** Tailscale runs on the computer that runs teddyCloud,
+  the router needs no open port. `tailscale funnel --bg --tcp=443
+  tcp://localhost:443` passes the connection on untouched, so the box
+  certificate still reaches teddyCloud. The name `<computer>.<tailnet>.ts.net`
+  goes into `cloud_host_away`. Tried in QEMU with a relay that sorts by server
+  name in the same way, not yet with Tailscale's service or a box.
+
+With port forwarding and Funnel, teddyCloud can be reached from the internet:
+
+- Let the box connect to teddyCloud once at home, then switch "Allow new
+  boxes" off **and save**: while it is on, unknown boxes are accepted and get
+  content.
+- With `security_mit.lockAccess` on (default), one request of a known internet
+  scanner locks teddyCloud for the box too, until its restart.
+
+**Address away from home** (setup page, Connection tab, or `cloud_host_away`
+and `cloud_port_away` in `teddybox.ini`; empty = off). `cloud_host` stays the
+address at home. The box always tries that one first and uses the other only if
+nothing answers there within 2 seconds, or something that is not teddyCloud.
+
+- The box sends the address as the server name (SNI), which Funnel and other
+  TLS relays need (without this setting it sends none to teddyCloud).
+  teddyCloud's certificate is issued to another name, so the name is not
+  checked, but the certificate must be signed by teddyCloud's CA (`ca_path`) as
+  at home. A proxy that ends TLS itself does not work. IPv4 only.
+- While the box uses this address it tries the one at home every minute, as
+  long as nothing plays, and both again after every new WiFi connection.
+- Figures, the freshness check, box settings from teddyCloud and claims work.
+  Figure names, the plugin and live events do not: the web port is only used
+  after teddyCloud was verified at the address at home.
+- If a download fails at home because teddyCloud restarts, the box may use this
+  address for about a minute.
+- The manufacturer-cloud fallback, if switched on, comes after both.
 
 Figures loaded at home play from the SD card anywhere, without teddyCloud.
 

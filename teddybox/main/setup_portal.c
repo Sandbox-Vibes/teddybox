@@ -301,7 +301,9 @@ static esp_err_t cloudcheck_post(httpd_req_t *req)
     const char *host = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "host")) : NULL;
     cJSON *port = j ? cJSON_GetObjectItem(j, "port") : NULL;
     const settings_t *s = settings_get();
-    bool ok = cloud_check_start(host ? host : s->cloud_host, cJSON_IsNumber(port) ? (uint16_t)port->valueint : s->cloud_port);
+    bool away = j && cJSON_IsTrue(cJSON_GetObjectItem(j, "away"));
+    bool ok = cloud_check_start(host ? host : away ? s->cloud_host_away : s->cloud_host,
+                                cJSON_IsNumber(port) ? (uint16_t)port->valueint : away ? s->cloud_port_away : s->cloud_port, away);
     cJSON_Delete(j);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, ok ? "{\"ok\":true}" : "{\"ok\":false}");
@@ -345,6 +347,8 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddStringToObject(j, "wifi_ssid", ssid);
     cJSON_AddStringToObject(j, "cloud_host", s->cloud_host);
     cJSON_AddNumberToObject(j, "cloud_port", s->cloud_port);
+    cJSON_AddStringToObject(j, "cloud_host_away", s->cloud_host_away);
+    cJSON_AddNumberToObject(j, "cloud_port_away", s->cloud_port_away);
     cJSON_AddNumberToObject(j, "tc_web_port", s->tc_web_port);
     cJSON_AddBoolToObject(j, "ca_custom", !strcmp(s->ca_path, CA_FILE) && stat(CA_FILE, &st) == 0);
     /* the CA files in use, also the one in flash */
@@ -699,6 +703,7 @@ static esp_err_t save_handler(httpd_req_t *req)
     /* cut to the size of its field, a password would just not work */
     const struct { const char *key; size_t size; } fields[] = {
         {"wifi_ssid", sizeof(ssid)}, {"wifi_pass", sizeof(wpass)}, {"cloud_host", sizeof(s->cloud_host)},
+        {"cloud_host_away", sizeof(s->cloud_host_away)},
         {"mqtt_host", sizeof(s->mqtt_host)}, {"mqtt_user", sizeof(s->mqtt_user)}, {"mqtt_pass", sizeof(s->mqtt_pass)},
         {"mqtt_topic", sizeof(s->mqtt_topic)}, {"ha_discovery_prefix", sizeof(s->ha_discovery_prefix)}, {"timezone", sizeof(s->timezone)}};
     for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
@@ -717,7 +722,11 @@ static esp_err_t save_handler(httpd_req_t *req)
     char chost[sizeof(s->cloud_host)] = "", mhost[sizeof(s->mqtt_host)] = "";
     get_str(o, "cloud_host", chost, sizeof(chost));
     get_str(o, "mqtt_host", mhost, sizeof(mhost));
-    if (!valid_host(chost) || !valid_host(mhost))
+    /* an older page does not send it: keep it */
+    char ahost[sizeof(s->cloud_host_away)];
+    memcpy(ahost, s->cloud_host_away, sizeof(ahost));
+    bool has_away = get_str(o, "cloud_host_away", ahost, sizeof(ahost));
+    if (!valid_host(chost) || !valid_host(mhost) || (has_away && !valid_host(ahost)))
     {
         cJSON_Delete(o);
         return send_result(req, false, L("Invalid address, only an IP or host name without http:// and path", "Ungültige Adresse, bitte nur IP oder Hostnamen ohne http:// und Pfad"));
@@ -770,6 +779,11 @@ static esp_err_t save_handler(httpd_req_t *req)
         s->tc_web_port = v;
     }
     s->cloud_enabled = s->cloud_host[0] != 0;
+    memcpy(s->cloud_host_away, ahost, sizeof(ahost));
+    if (get_int(o, "cloud_port_away", 1, 65535, &v))
+    {
+        s->cloud_port_away = v;
+    }
 
     memcpy(s->mqtt_host, mhost, sizeof(mhost));
     if (get_int(o, "mqtt_port", 1, 65535, &v))

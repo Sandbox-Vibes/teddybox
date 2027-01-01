@@ -19,6 +19,9 @@ int main(void)
     CHECK(s->decoder_celt && s->cpu_mhz == 160 && !s->claim && s->dl_playing_kib_s == 0 && s->readahead && s->volume_max_hdp == 100 && s->tc_box_settings && s->ears_poweroff && !s->charge_led && !s->text_de);
     strcpy(s->cloud_host, "192.168.178.20");
     s->cloud_port = 8443;
+    CHECK(!s->cloud_host_away[0] && s->cloud_port_away == 443);
+    strcpy(s->cloud_host_away, "tc.example.ts.net");
+    s->cloud_port_away = 10000;
     s->freshness_min = 30;
     s->cloud_enabled = true;   /* the setup page sets this together with the host */
     strcpy(s->ca_path, "/sdcard/teddybox/ca.der");
@@ -52,6 +55,7 @@ int main(void)
     settings_load_ini();
     CHECK(!strcmp(s->cloud_host, saved.cloud_host));
     CHECK(s->cloud_port == 8443);
+    CHECK(!strcmp(s->cloud_host_away, "tc.example.ts.net") && s->cloud_port_away == 10000);
     CHECK(s->freshness_min == 30);
     CHECK(s->cloud_enabled);
     CHECK(!strcmp(s->ca_path, saved.ca_path));

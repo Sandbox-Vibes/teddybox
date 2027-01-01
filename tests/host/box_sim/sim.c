@@ -158,6 +158,24 @@ static content_t make_content(uint32_t id, int blocks)
 /* --- teddyCloud and the network */
 static atomic_bool wifi_up, calm;
 bool wifi_is_connected(void) { return wifi_up; }
+static atomic_uint network = 1; /* counts the connections as wifi.c does */
+uint32_t wifi_generation(void) { return network; }
+/* who answers at the address at home: teddyCloud, nothing (the connection
+   waits for its timeout), or another device that is not trusted */
+enum { HOME_TC, HOME_NOTHING, HOME_OTHER };
+static atomic_int home, home_connects, away_connects, probes;
+static __thread bool name_unchecked;
+void tls_name_unchecked(bool on) { name_unchecked = on; }
+bool net_probe(const char *host, uint16_t port, int timeout_ms)
+{
+    if (strcmp(host, "teddycloud") || port != 443)
+    {
+        BUG("probe of %s:%u", host, port);
+    }
+    probes++;
+    sim_sleep(!wifi_up || home == HOME_NOTHING ? timeout_ms : 5);
+    return wifi_up && home != HOME_NOTHING;
+}
 enum { S_OK, S_REFUSE, S_SILENT, S_DROP, S_ERROR, S_404, S_500, S_NO_RANGE, S_STALL, S_MODES };
 static const char *const mode_name[] = {"ok", "refuse", "silent", "drop", "error", "404", "500", "no range", "stall"};
 static atomic_int server_mode, server_kib_s;
@@ -212,7 +230,12 @@ int esp_tls_conn_destroy(esp_tls_t *t)
 }
 int esp_tls_conn_http_new_sync(const char *url, const esp_tls_cfg_t *cfg, esp_tls_t *t)
 {
-    (void)url;
+    bool away = strstr(url, "tc.example") != NULL;
+    if (name_unchecked != away || (away && (cfg->skip_common_name || strcmp(cfg->common_name, "tc.example"))) ||
+        (!away && !cfg->skip_common_name))
+    {
+        BUG("server name for %s: %s, unchecked %d", url, cfg->common_name ? cfg->common_name : "-", name_unchecked);
+    }
     if (connection)
     {
         BUG("two TLS connections at once"); /* no memory for that */
@@ -221,7 +244,13 @@ int esp_tls_conn_http_new_sync(const char *url, const esp_tls_cfg_t *cfg, esp_tl
     t->mode = calm ? S_OK : server_mode;
     t->wait_ms = cfg->timeout_ms;
     connections++;
-    if (!wifi_up || t->mode == S_REFUSE)
+    *(away ? &away_connects : &home_connects) += 1;
+    if (!away && home == HOME_OTHER)
+    {
+        sim_sleep(500);
+        return -1;
+    }
+    if (!wifi_up || t->mode == S_REFUSE || (!away && home == HOME_NOTHING))
     {
         sim_sleep(sim_rnd(2) ? 50 : cfg->timeout_ms);
         return -1;
@@ -1115,9 +1144,75 @@ static void cases(void)
     puts("box_sim: all cases ok");
 }
 
+/* the address for outside (cloud_host_away) */
+static void move_to(int what)
+{
+    wifi_up = false;
+    sim_sleep(3000);
+    home = what;
+    network++;
+    wifi_up = true;
+}
+static void away_cases(void)
+{
+    WAIT(cloud_is_ready(), 60000, "ready");
+    EXPECT(cloud_teddycloud_up() && !away_connects, "at home: not the address at home");
+
+    NOTE("case: another network, nothing at the address at home");
+    int before = home_connects;
+    move_to(HOME_NOTHING);
+    EXPECT(!cloud_teddycloud_up() && !cloud_is_ready(), "new network, teddyCloud counts as verified");
+    WAIT(cloud_is_ready(), 12000, "ready outside");
+    EXPECT(!cloud_teddycloud_up() && !cloud_backend_is_boxine(), "outside: web interface in use");
+    EXPECT(home_connects == before, "TLS connection to the address at home");
+    long_figure(0, 0x3000, 60);
+    part_of(0, 300, 1);
+    whole_figure(0, "download outside");
+    EXPECT(home_connects == before, "the figure came from the address at home");
+
+    NOTE("case: outside for 10 minutes: only short probes");
+    int p = probes, a = away_connects;
+    for (int s = 0; s < 600; s++)
+    {
+        sim_sleep(1000);
+        EXPECT(cloud_is_ready(), "not ready after %d s", s);
+    }
+    EXPECT(probes - p >= 8 && probes - p <= 11, "%d probes in 10 minutes", probes - p);
+    EXPECT(away_connects == a && home_connects == before, "%d connections", away_connects - a);
+
+    NOTE("case: teddyCloud answers at home again in the same network");
+    home = HOME_TC;
+    WAIT(cloud_teddycloud_up(), 75000, "back home");
+    EXPECT(cloud_is_ready(), "not ready at home");
+
+    NOTE("case: another device has the address of teddyCloud");
+    move_to(HOME_OTHER);
+    before = home_connects;
+    WAIT(cloud_is_ready(), 12000, "ready outside");
+    for (int s = 0; s < 600; s++)
+    {
+        sim_sleep(1000);
+        EXPECT(!cloud_teddycloud_up(), "another device taken for teddyCloud");
+    }
+    EXPECT(home_connects - before <= 3, "%d TLS connections to another device", home_connects - before);
+
+    NOTE("case: home, and teddyCloud goes away while the box stays");
+    move_to(HOME_TC);
+    WAIT(cloud_teddycloud_up(), 12000, "home");
+    home = HOME_NOTHING;
+    long_figure(1, 0x3001, 60);
+    place(1);
+    WAIT(cloud_is_ready() && !cloud_teddycloud_up(), 90000, "other address after a failed download");
+    ends_quietly();
+    part_of(1, 300, 1);
+    whole_figure(1, "download outside after a failure");
+    puts("box_sim: all cases with an address for outside ok");
+}
+
 int main(int argc, char **argv)
 {
-    bool only_cases = argc > 1 && !strcmp(argv[1], "-cases");
+    bool away = argc > 1 && !strcmp(argv[1], "-away");
+    bool only_cases = away || (argc > 1 && !strcmp(argv[1], "-cases"));
     seed = argc > 1 ? (unsigned)atoi(argv[1]) : 1;
     int rounds = argc > 2 ? atoi(argv[2]) : 20;
     faults = argc > 3 ? argv[3] : "wsm";
@@ -1128,10 +1223,15 @@ int main(int argc, char **argv)
     {
         new_content(i, 0x1000 + i);
     }
+    if (away)
+    {
+        strcpy(settings.cloud_host_away, "tc.example");
+        settings.cloud_port_away = 443;
+    }
     switch_on();
     if (only_cases)
     {
-        cases();
+        away ? away_cases() : cases();
         fflush(stdout);
         sd_remove();
         _exit(0);

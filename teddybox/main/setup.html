@@ -227,6 +227,15 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <button class="sec" id="ccbtn" type="button">Verbindung prüfen</button>
 <p class="hint" id="cchint">Prüft Zertifikat und Schlüssel der Box, die CA und – wenn diese Seite im Heimnetz geöffnet ist – die Verbindung zu teddyCloud mit der eingegebenen Adresse.</p>
 <ul class="cc" id="cclist" hidden></ul>
+<div class="g2" style="margin-top:14px">
+<div class="f"><label class="lb" for="ahost">Adresse für unterwegs</label>
+<input class="in" id="ahost" autocapitalize="none" spellcheck="false" placeholder="name.example.ts.net"></div>
+<div class="f"><label class="lb" for="aport">Port unterwegs</label><input class="in" id="aport" type="number" min="1" max="65535"></div>
+</div>
+<p class="hint">Nur nötig, wenn die Box ihre Figuren auch außerhalb deines Heimnetzes laden soll: deine teddyCloud, wie sie aus dem Internet erreichbar ist, z. B. über Tailscale Funnel oder eine Portfreigabe. Die Box fragt immer zuerst die Adresse oben und nimmt diese hier nur, wenn dort nichts antwortet. Leer = aus.</p>
+<p class="hint">Unterwegs lädt die Box nur Inhalte. Fernsteuerung und Figurennamen gibt es nur im Heimnetz. Was du vorher in teddyCloud einstellen solltest, steht in der README unter „Figures from teddyCloud away from home“.</p>
+<button class="sec" id="acbtn" type="button">Adresse für unterwegs prüfen</button>
+<ul class="cc" id="aclist" hidden></ul>
 <div class="checks" style="margin-top:14px">
 <label class="opt"><input class="chk" id="tcremote" type="checkbox">
 <span><b>Fernsteuerung über das TeddyBox-Plugin</b><span class="hint">Status, Befehle und Absturzprotokoll über die Bibliothek von teddyCloud (braucht den Web-Port).</span></span></label>
@@ -579,6 +588,9 @@ const EN={
 'WLAN':'WiFi','Erneut suchen':'Scan again','Netz auswählen oder Namen eingeben. Netze aus der App des Herstellers werden automatisch übernommen.':'Pick a network or enter its name. Networks from the manufacturer\'s app are used automatically.',
 'Suche Netze …':'Searching for networks …','Gefundene Netze':'Networks found','Netzname (SSID)':'Network name (SSID)','Passwort':'Password','Passwort anzeigen':'Show password','Passwort verbergen':'Hide password',
 'Leer lassen, wenn die Box nur Inhalte von der SD-Karte spielen soll.':'Leave empty if the box should only play content from the SD card.',
+'Adresse für unterwegs':'Address away from home','Port unterwegs':'Port away','Adresse für unterwegs prüfen':'Check the address away from home',
+'Nur nötig, wenn die Box ihre Figuren auch außerhalb deines Heimnetzes laden soll: deine teddyCloud, wie sie aus dem Internet erreichbar ist, z. B. über Tailscale Funnel oder eine Portfreigabe. Die Box fragt immer zuerst die Adresse oben und nimmt diese hier nur, wenn dort nichts antwortet. Leer = aus.':'Only needed if the box should also load its figures outside your home network: your teddyCloud as it is reached from the internet, e.g. through Tailscale Funnel or port forwarding. The box always asks the address above first and only uses this one if nothing answers there. Empty = off.',
+'Unterwegs lädt die Box nur Inhalte. Fernsteuerung und Figurennamen gibt es nur im Heimnetz. Was du vorher in teddyCloud einstellen solltest, steht in der README unter „Figures from teddyCloud away from home“.':'Away from home the box only loads content. Remote control and figure names work in the home network only. What to set in teddyCloud first is described in the README under “Figures from teddyCloud away from home”.',
 'Adresse (IP oder Name)':'Address (IP or name)','Port':'Port','Web-Port':'Web port',
 'Über den Web-Port (Weboberfläche von teddyCloud, meist 80) holt die Box die Namen der Figuren. 0 = nicht fragen.':'The box gets the names of the figures over the web port (teddyCloud\'s web interface, usually 80). 0 = don\'t ask.',
 'CA-Zertifikat von teddyCloud':'teddyCloud CA certificate','Datei wählen':'Choose file','certs/server/ca.der · DER oder PEM':'certs/server/ca.der · DER or PEM',
@@ -765,6 +777,7 @@ async function load(){
     $('ssid').value=cfg.wifi_ssid||'';
     if(cfg.wifi_ssid)$('wpass').placeholder=T('unverändert lassen');
     $('chost').value=cfg.cloud_host||'';$('cport').value=cfg.cloud_port||443;$('cwport').value=cfg.tc_web_port??80;
+    $('ahost').value=cfg.cloud_host_away||'';$('aport').value=cfg.cloud_port_away||443;
 
     $('mhost').value=cfg.mqtt_host||'';$('mport').value=cfg.mqtt_port||1883;$('muser').value=cfg.mqtt_user||'';
     $('remotenote').hidden=!cfg.remote;
@@ -824,8 +837,8 @@ const CC_DE={certs_missing:'{0} fehlt im Flash (/spiflash/cert/): ohne sie nimmt
   time_status:'HTTP {0} statt der Zeit: ist das der Box-Port von teddyCloud (443), nicht der Web-Port?',none:'–'};
 let ccLast=null; /* {host,port,fail} of the last finished check */
 function ccText(it){const t=DE?CC_DE[it.c]:null;if(!t)return it.msg;return t.replace(/\{(\d)\}/g,(_,i)=>(it.a||[])[+i]??'');}
-function ccShow(r){
-  const ul=$('cclist');ul.hidden=false;ul.innerHTML='';
+function ccShow(r,ul=$('cclist')){
+  ul.hidden=false;ul.innerHTML='';
   for(const it of r.items){
     if(it.st==='pending')continue;
     const li=document.createElement('li');li.className=it.st;
@@ -834,23 +847,34 @@ function ccShow(r){
     d.append(b,document.createTextNode(ccText(it)));li.append(m,d);ul.append(li);
   }
 }
+async function ccPoll(body,ul){
+  await fetch('/api/cloudcheck',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  let r;
+  for(let i=0;i<90;i++){
+    await new Promise(f=>setTimeout(f,i?700:300));
+    r=await (await fetch('/api/cloudcheck')).json();
+    ccShow(r,ul);
+    if(!r.running)break;
+  }
+  return r;
+}
 async function ccRun(){
   const host=$('chost').value.trim(),port=+$('cport').value||443;
   $('ccbtn').disabled=true;$('cclist').hidden=false;$('cclist').textContent=T('Prüfe …');
   try{
-    await fetch('/api/cloudcheck',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,port})});
-    let r;
-    for(let i=0;i<90;i++){
-      await new Promise(f=>setTimeout(f,i?700:300));
-      r=await (await fetch('/api/cloudcheck')).json();
-      ccShow(r);
-      if(!r.running)break;
-    }
+    const r=await ccPoll({host,port},$('cclist'));
     ccLast={host,port,fail:r.items.some(x=>x.st==='fail'),tested:r.items.some(x=>x.k==='time'&&x.st==='ok')};
   }catch(e){$('cclist').textContent=T('Keine Antwort der Box.');}
   $('ccbtn').disabled=false;
 }
 $('ccbtn').onclick=ccRun;
+/* the same for the address away from home, its result does not hold back saving */
+$('acbtn').onclick=async()=>{
+  const host=$('ahost').value.trim(),port=+$('aport').value||443,ul=$('aclist');
+  $('acbtn').disabled=$('ccbtn').disabled=true;ul.hidden=false;ul.textContent=T('Prüfe …');
+  try{await ccPoll({host,port,away:true},ul);}catch(e){ul.textContent=T('Keine Antwort der Box.');}
+  $('acbtn').disabled=$('ccbtn').disabled=false;
+};
 /* battery curve: export (to build a learned curve into the firmware as the base), reset for a new battery */
 $('bcexp').onclick=async()=>{
   try{
@@ -1001,6 +1025,7 @@ $('save').onclick=async()=>{
    if(host&&!same&&changed&&cfg.net_mode==='lan'&&!confirm(T('Die neue teddyCloud-Adresse ist noch nicht geprüft („Verbindung prüfen“). Trotzdem speichern?'))){showTab('net');return;}}
   const body={wifi_ssid:$('ssid').value.trim(),wifi_pass:$('wpass').value,
     cloud_host:$('chost').value.trim(),cloud_port:+$('cport').value||443,tc_web_port:$('cwport').value===''?80:+$('cwport').value,
+    cloud_host_away:$('ahost').value.trim(),cloud_port_away:+$('aport').value||443,
     mqtt_host:$('mhost').value.trim(),mqtt_port:+$('mport').value||1883,mqtt_user:$('muser').value.trim(),mqtt_pass:$('mpass').value,
     lang_id:+$('lang').value,volume_max:+$('vmax').value||100,volume_max_hdp:+$('vmaxh').value||100,volume_min_db:+$('vmin').value,tc_box_settings:$('tcset').checked,idle_timeout:+$('idle').value||60,
     speaker_eq:$('speq').value||'full',led_brightness:+$('led').value,slap:+$('slap').value,slap_reverse:$('slaprev').checked,tilt:+$('tilt').value,
