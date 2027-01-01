@@ -60,6 +60,7 @@
 #include "mqtt_ha.h"
 #include "tc_remote.h"
 #include "ofw_patch.h"
+#include "factory_reset.h"
 #include "tonie_names.h"
 #include "setup_portal.h"
 
@@ -452,6 +453,14 @@ static bool rtc_checksum_valid()
     return rtc_storage.rtc_check == rtc_checksum_calc();
 }
 
+/* factory reset: the RTC memory of all modules (last figure and volume,
+   nightly update, charge and discharge records) as after a new battery */
+static void rtc_forget(void)
+{
+    extern char _rtc_noinit_start[], _rtc_noinit_end[];
+    memset(_rtc_noinit_start, 0, _rtc_noinit_end - _rtc_noinit_start);
+}
+
 /* settings the board takes directly: EQ, lowest volume step, LED */
 /* LED colours by the state of the box, once a second: battery low (orange)
    wins over no WiFi (red pulse when idle); WiFi only counts as missing after
@@ -817,7 +826,18 @@ void app_main(void)
         ESP_LOGW(TAG, "Finished what was being saved when the power failed:%s%s%s", ini ? " settings" : "",
                  names ? " names" : "", ca ? " CA in flash" : "");
     }
-    bool setup_mode = setup_requested || !settings_ini_exists();
+    /* before the settings are read and the log is opened */
+    if (factory_reset_pending())
+    {
+        ledman_change("fadeblink blue-orange");
+        if (factory_reset_run())
+        {
+            audio_board_sdcard_unmount(); /* nothing else uses it yet */
+            rtc_forget();
+            esp_restart();
+        }
+    }
+    bool setup_mode = setup_requested || !settings_ini_exists() || factory_reset_incomplete(NULL);
     settings_load_ini();
     sdlog_start();
     /* 28 Nov: LED brightness, EQ and lowest step were set before the SD

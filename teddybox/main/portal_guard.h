@@ -9,7 +9,7 @@
  *    could send commands to the box, or read from it with a DNS name that it
  *    points at the box
  *  - what needs the release by the small ear (backup.c): installing a
- *    firmware, always; and every change while the setup mode was started
+ *    firmware and the factory reset, always; and every change while the setup mode was started
  *    from afar (Home Assistant, teddyCloud), nobody was at the box then
  */
 

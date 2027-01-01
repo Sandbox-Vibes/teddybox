@@ -189,5 +189,21 @@ void app_main(void)
     ofw_patch_status(&st);
     check("record gone after that undo", !st.patched);
 
+    /* before a factory reset (setup page) */
+    file_put(FLASH_CA, test_boxine_ca_der, test_boxine_ca_der_len);
+    check("reset, never patched: nothing to do", ofw_patch_reset(err, sizeof(err)) == ESP_OK &&
+                                                      file_is(FLASH_CA, test_boxine_ca_der, test_boxine_ca_der_len));
+    strcpy(s->boxine_ca, "");
+    check("patch before the reset", ofw_patch_apply("tc.lan", err, sizeof(err)) == ESP_OK);
+    check("reset undoes it", ofw_patch_reset(err, sizeof(err)) == ESP_OK && (part_digest(ofw, d1), !memcmp(d0, d1, 32)) &&
+                                 file_is(FLASH_CA, test_boxine_ca_der, test_boxine_ca_der_len));
+    /* the power failed after the names, before the CA */
+    file_put(FLASH_CA, ca_start, ca_end - ca_start);
+    check("reset finishes an undo without the CA", ofw_patch_reset(err, sizeof(err)) == ESP_OK &&
+                                                       file_is(FLASH_CA, test_boxine_ca_der, test_boxine_ca_der_len));
+    file_put(FLASH_CA, ca_start, ca_end - ca_start);
+    unlink(CLOUD_BOXINE_CA_FILE);
+    check("reset without a kept CA: error for the page", ofw_patch_reset(err, sizeof(err)) != ESP_OK && err[0]);
+
     ESP_LOGI(TAG, "%s", fails ? "FAILED" : "ALL OK");
 }

@@ -239,10 +239,11 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
                        "%s"
                        "%s"
                        "%s"
+                       "%s"
                        "User-Agent: %s\r\n"
                        "Connection: close\r\n"
                        "\r\n",
-             req->body ? "POST" : "GET", req->path, req->host, auth_line, range_line, body_line, user_agent);
+             req->body ? "POST" : "GET", req->path, req->host, auth_line, range_line, body_line, req->headers ? req->headers : "", user_agent);
     if (request_n >= (int)sizeof(b->request))
     {
         ESP_LOGE(TAG, "Request too long: %s", req->path);
@@ -290,6 +291,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
     tls_send_timeout(tls);
     tls_receive_timeout(tls, CLOUD_READ_TIMEOUT_MS);
 
+    req->sent = true;
     if (!tls_write_all(tls, request, strlen(request)) ||
         (req->body && !tls_write_all(tls, req->body, req->body_len)))
     {
@@ -798,6 +800,7 @@ static void cloud_task(void *ctx)
 
 static void cloud_init_user_agent(void)
 {
+    esp_ota_get_partition_description(esp_ota_get_running_partition(), &running_app_info);
     esp_app_desc_t ofw;
     if (settings_get()->user_agent_original && bootsel_get_original_desc(&ofw))
     {
@@ -896,11 +899,57 @@ bool cloud_boxine_ca_keep(void)
     return true;
 }
 
+static void teddycloud_backends(const settings_t *s)
+{
+    backends[BACKEND_TEDDYCLOUD] = (cloud_backend_t){.name = "teddyCloud", .host = s->cloud_host, .port = s->cloud_port};
+    if (cloud_load_cert(s->ca_path, &backends[BACKEND_TEDDYCLOUD].ca, &backends[BACKEND_TEDDYCLOUD].ca_len) != ESP_OK)
+    {
+        cloud_load_cert("/spiflash/cert/ca.der", &backends[BACKEND_TEDDYCLOUD].ca, &backends[BACKEND_TEDDYCLOUD].ca_len);
+    }
+    if (s->cloud_host_away[0])
+    {
+        /* the same server, so the same CA */
+        backends[BACKEND_AWAY] = backends[BACKEND_TEDDYCLOUD];
+        backends[BACKEND_AWAY].name = "teddyCloud (outside)";
+        backends[BACKEND_AWAY].host = s->cloud_host_away;
+        backends[BACKEND_AWAY].port = s->cloud_port_away;
+        backends[BACKEND_AWAY].sni = cloud_sni(s->cloud_host_away);
+    }
+}
+
+cloud_tc_ready_t cloud_teddycloud_prepare(void)
+{
+    if (cloud_is_enabled())
+    {
+        return CLOUD_TC_BUSY;
+    }
+    const settings_t *s = settings_get();
+    if (!s->cloud_enabled || !s->cloud_host[0])
+    {
+        return CLOUD_TC_NO_HOST;
+    }
+    if ((!client_der && cloud_load_cert("/spiflash/cert/client.der", &client_der, &client_der_len) != ESP_OK) ||
+        (!private_der && cloud_load_cert("/spiflash/cert/private.der", &private_der, &private_der_len) != ESP_OK))
+    {
+        return CLOUD_TC_NO_CERT;
+    }
+    free(backends[BACKEND_TEDDYCLOUD].ca); /* of an earlier try, shared with BACKEND_AWAY */
+    memset(backends, 0, sizeof(backends));
+    teddycloud_backends(s);
+    const cloud_backend_t *tc = &backends[BACKEND_TEDDYCLOUD];
+    if (!tc->ca || !cloud_ca_is_teddycloud(tc->ca, tc->ca_len))
+    {
+        return CLOUD_TC_NO_CA;
+    }
+    active_backend = BACKEND_TEDDYCLOUD;
+    cloud_init_user_agent();
+    return CLOUD_TC_READY;
+}
+
 void cloud_init(void)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
 
-    esp_ota_get_partition_description(esp_ota_get_running_partition(), &running_app_info);
     cloud_init_user_agent();
 
     if (cloud_boxine_ca_keep() && settings_save_ini(SETTINGS_INI_PATH) != 0)
@@ -910,20 +959,7 @@ void cloud_init(void)
     const settings_t *s = settings_get();
     if (s->cloud_enabled)
     {
-        backends[BACKEND_TEDDYCLOUD] = (cloud_backend_t){.name = "teddyCloud", .host = s->cloud_host, .port = s->cloud_port};
-        if (cloud_load_cert(s->ca_path, &backends[BACKEND_TEDDYCLOUD].ca, &backends[BACKEND_TEDDYCLOUD].ca_len) != ESP_OK)
-        {
-            cloud_load_cert("/spiflash/cert/ca.der", &backends[BACKEND_TEDDYCLOUD].ca, &backends[BACKEND_TEDDYCLOUD].ca_len);
-        }
-        if (s->cloud_host_away[0])
-        {
-            /* the same server, so the same CA */
-            backends[BACKEND_AWAY] = backends[BACKEND_TEDDYCLOUD];
-            backends[BACKEND_AWAY].name = "teddyCloud (outside)";
-            backends[BACKEND_AWAY].host = s->cloud_host_away;
-            backends[BACKEND_AWAY].port = s->cloud_port_away;
-            backends[BACKEND_AWAY].sni = cloud_sni(s->cloud_host_away);
-        }
+        teddycloud_backends(s);
     }
     if (s->boxine_fallback && s->boxine_host[0])
     {

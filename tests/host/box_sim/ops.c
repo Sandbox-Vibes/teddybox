@@ -357,6 +357,10 @@ const dis_curve_t *discharge_curve(void)
 }
 const char *taskwatch_last_reason(void) { return ""; }
 time_t maint_last(char *result, size_t n) { snprintf(result, n, "-"); return 0; }
+/* ../reset_sim */
+bool factory_reset_pending(void) { return false; }
+bool factory_reset_run(void) { return false; }
+bool factory_reset_incomplete(bool *sd) { (void)sd; return false; }
 bool crashlog_delete(void) { return sim_unlink(CRASHLOG_PATH) == 0; }
 void __real_box_cmd_exec(ha_cmd_t cmd, int value, const char *who);
 void __wrap_box_cmd_exec(ha_cmd_t cmd, int value, const char *who)

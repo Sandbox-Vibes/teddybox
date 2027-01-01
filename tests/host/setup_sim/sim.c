@@ -464,6 +464,34 @@ static void request(void)
             saved_ok = true;
         }
         break;
+    case 107: /* the factory reset, noted for the next start */
+    {
+        if (sim_rnd(2)) /* teddyCloud is told first */
+        {
+            const bool before = reset_noted;
+            told = false;
+            if (ok(ask(HTTP_POST, "/api/cloudreset", "", (uint8_t *)"{\"send\":true}", 13, false)) != told)
+            {
+                BUG("teddyCloud told: %d", told);
+            }
+            if (reset_noted != before || (before && told))
+            {
+                BUG("a reset by telling teddyCloud, or told after it");
+            }
+        }
+        const bool all = sim_rnd(2);
+        snprintf(b, sizeof(b), "{\"sd\":%s}", all ? "true" : "false");
+        const bool done = ok(ask(HTTP_POST, "/api/reset", "", (uint8_t *)b, strlen(b), cut_off));
+        if (done && (!reset_noted || reset_sd != all))
+        {
+            BUG("the reset was not noted");
+        }
+        if (reset_noted && ok(ask(HTTP_POST, "/api/save", "", (uint8_t *)"{\"wifi_ssid\":\"home\"}", 20, false)))
+        {
+            BUG("settings saved after the reset was noted");
+        }
+        break;
+    }
     }
 }
 static pthread_t server;
@@ -536,7 +564,7 @@ static void one_round(void)
     cJSON_InitHooks(&(cJSON_Hooks){json_alloc, sim_free});
     settings_init();
     settings_load_ini();
-    wish = sim_rnd(7);
+    wish = sim_rnd(8);
     way = sim_rnd(3) ? H_NONE : 1 + sim_rnd(H_WAYS - 1);
     if (!wish && !way)
     {

@@ -91,6 +91,7 @@ issues (templates "Idea", "Test report").
 | Gestures | ears, slap, tilt; upside down both ears 10 s: restart | the same, plus as Hackiebox CFW: both ears briefly = off, upside-down slap = start over; see "Gestures" |
 | Sleep timer | — (the newer box generation / app only) | small ear held 2 s (30 min) or Home Assistant; quieter at the end, then off |
 | Certificate / flash backup | — | on the setup page (needs a press on the box) |
+| Factory reset | upside down on the charger, both ears 10 s; ends in its production firmware | on the setup page, SD card only if wanted; TeddyBox stays (not tested on a box yet) |
 | Own content without a server | — | TAF upload or audio files converted in the browser, per figure on the setup page, protected from updates |
 | Figure names | in the app | from teddyCloud or own names: setup page and Home Assistant |
 | Crash diagnostics | crash logs to the manufacturer | `tb_crash.txt` on the SD card, shown on the setup page; task watchdog |
@@ -214,7 +215,7 @@ at the box (the page asks for it, 60 s to press, then 10 minutes valid, only
 for the phone or PC that asked):
 
 - always: installing a firmware, downloading the backup, patching the
-  original firmware
+  original firmware, the factory reset
 - every change, if setup mode was started from Home Assistant or teddyCloud
   and not with the ear at the box; looking and "Check connection" are free
 
@@ -257,7 +258,7 @@ Four tabs:
 - **System**: firmware update, backup, hardware (see "Other board revisions
   and SD cards"), crash log (see "Crash dumps"), original firmware for
   teddyCloud (patch), diagnostics (decoder, CPU clock, read-ahead, memory
-  lines in the log, folded away), start the original firmware
+  lines in the log, folded away), start the original firmware, factory reset
 
 "Save and restart" is on every tab and saves the settings of all tabs.
 
@@ -403,6 +404,48 @@ The System tab can do that on the box:
 The original firmware with the patch has been checked in QEMU (image
 verifies, undo restores it byte for byte), not yet run against teddyCloud
 on a box.
+
+### Factory reset (setup page)
+
+For passing the box on, at the end of the System tab. TeddyBox stays
+installed and starts in setup mode afterwards. The page asks for the small
+ear first; **not tested on a box yet**, only on the PC and in QEMU.
+
+| | reset | with "Also empty the SD card" |
+|---|---|---|
+| WiFi networks (also those of the original firmware) | deleted | deleted |
+| `teddybox.ini` (teddyCloud's addresses, also the one for outside, Home Assistant login), teddyCloud's CA on the SD card, tokens (`TOKENS/`) | deleted | deleted |
+| logs, crash log and core dump, learned battery curve, last figure and position | deleted | deleted |
+| original firmware | factory language, first start, a patch for teddyCloud (see above) undone | the same |
+| figures, own content, figure names, backups, any other file | **stay** | deleted |
+| system sounds (`CONTENT/00000000` to `00000003`), `update/` | stay | stay |
+| box certificate and key, both firmwares, boot slot, region, battery thresholds | stay | stay |
+
+- Erased WiFi passwords and settings are also overwritten in the NVS, where
+  they could otherwise be read from a flash dump. Files on the SD card are
+  only deleted: special programs can recover parts of them. To rule that
+  out, pass the box on with another card.
+- A flash backup on the card (`teddybox_backup/`) holds the private key and
+  WiFi passwords. The page points it out before the card is emptied: it may
+  be the only copy.
+- With "Tell teddyCloud first" (off by default, offered if a teddyCloud is
+  set) the box reports the reset to teddyCloud before anything is deleted,
+  and to nobody else. teddyCloud passes it on to the manufacturer only if
+  that is switched on there (off by default); the box is not told. If
+  teddyCloud cannot be reached, the page asks whether to reset anyway.
+- If the patch of the original firmware cannot be undone, nothing is deleted
+  and the page asks whether to go on without that. While teddyCloud's CA is
+  in flash, the original one stays on the card (`teddybox/boxine-ca.der`).
+- The page only notes the reset and restarts; the work is done early in that
+  start (LED blue/orange). If the power fails, the next start does it again,
+  up to five times. What could not be deleted (a damaged card) is reported
+  on the page in setup mode, which then opens again until the box is set up.
+- The box stays in the manufacturer's account of the previous owner: only
+  they can remove it there, in the app.
+
+The original firmware's own reset is different: it also deletes the figures,
+switches to its production firmware and ends TeddyBox's turn (see
+`docs/original-firmware.md`).
 
 ## Configuration: `teddybox.ini` on the SD card
 
@@ -1585,6 +1628,14 @@ every single flash access of an update and of the start after it
 versions and the way to the original firmware and back (`./sim <seed>
 <starts>`). The box always has to start a complete version that worked or was
 just installed, and the original firmware must not change by a byte.
+
+`tests/host/reset_sim` runs the factory reset on ESP-IDF's own NVS and FatFs
+(needs `IDF_PATH`, else skipped): random cards and settings, the power goes
+away again and again. Afterwards everything that has to go must be gone, also
+from the erased parts of the NVS, and the rest unchanged (`./sim <seed>
+<rounds>`; `./sim -nvs <file>` with the 16 KB NVS partition of a box, which is
+only read). `NVS_IDF=` takes the NVS of another ESP-IDF, such as the 5.0.1 of
+the original firmware. The page's side of it: `tests/web/reset_ui.py`.
 
 QEMU tests (decoder, downloads, read-ahead, hash check, setup and figures
 pages, nightly update, a playback start after a failed pipeline start, ...):

@@ -546,30 +546,9 @@ esp_err_t ofw_patch_apply(const char *host, char *err, size_t errlen)
     return ESP_OK;
 }
 
-esp_err_t ofw_patch_undo(char *err, size_t errlen)
+/* the Boxine CA back into flash, if it was kept */
+static esp_err_t restore_ca(char *err, size_t errlen)
 {
-    patch_rec_t rec;
-    if (!rec_load(&rec))
-    {
-        set_err(err, errlen, "Not patched by TeddyBox");
-        return ESP_ERR_INVALID_STATE;
-    }
-    const esp_partition_t *part = bootsel_get_original();
-    if (!part)
-    {
-        set_err(err, errlen, "No original firmware found");
-        return ESP_ERR_NOT_FOUND;
-    }
-    esp_err_t r = write_names(part, &rec, false);
-    if (r != ESP_OK)
-    {
-        set_err(err, errlen, "Restoring the original firmware failed, see the log");
-        return r;
-    }
-    rec_store(NULL);
-    ESP_LOGW(TAG, "Server names in '%s' restored", part->label);
-
-    /* the Boxine CA back into flash, if it was kept */
     size_t bx_len = 0;
     uint8_t *bx = file_load(CLOUD_BOXINE_CA_FILE, &bx_len);
     if (!bx || cloud_ca_is_teddycloud(bx, bx_len))
@@ -603,5 +582,49 @@ esp_err_t ofw_patch_undo(char *err, size_t errlen)
         return ESP_FAIL;
     }
     ESP_LOGW(TAG, "Original CA back in flash");
+    return ESP_OK;
+}
+
+esp_err_t ofw_patch_undo(char *err, size_t errlen)
+{
+    patch_rec_t rec;
+    if (!rec_load(&rec))
+    {
+        set_err(err, errlen, "Not patched by TeddyBox");
+        return ESP_ERR_INVALID_STATE;
+    }
+    const esp_partition_t *part = bootsel_get_original();
+    if (!part)
+    {
+        set_err(err, errlen, "No original firmware found");
+        return ESP_ERR_NOT_FOUND;
+    }
+    esp_err_t r = write_names(part, &rec, false);
+    if (r != ESP_OK)
+    {
+        set_err(err, errlen, "Restoring the original firmware failed, see the log");
+        return r;
+    }
+    rec_store(NULL);
+    ESP_LOGW(TAG, "Server names in '%s' restored", part->label);
+    return restore_ca(err, errlen);
+}
+
+esp_err_t ofw_patch_reset(char *err, size_t errlen)
+{
+    patch_rec_t rec;
+    if (rec_load(&rec))
+    {
+        return ofw_patch_undo(err, errlen);
+    }
+    ofw_patch_status_t st;
+    ofw_patch_status(&st);
+    /* the original names, but teddyCloud's CA: an undo that ended after the
+       names. Without the names teddyCloud's own tool patched the box, that
+       is not undone here. */
+    if (st.flash_ca_teddycloud && st.names_found[0] > 0)
+    {
+        return restore_ca(err, errlen);
+    }
     return ESP_OK;
 }

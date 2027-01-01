@@ -11,6 +11,7 @@
 #include "portal_guard.h"
 #include "bootsel.h"
 #include "cloud_check.h"
+#include "cloud_reset.h"
 #include "discharge_rec.h"
 #include "fw_fetch.h"
 #include "ofw_patch.h"
@@ -207,6 +208,11 @@ bool cloud_check_get(cloud_check_item_t it[CC_COUNT], const char **key[])
     *key = k;
     return false;
 }
+/* ../test_cloud_reset.c checks the request itself */
+static bool told;
+bool cloud_reset_start(void) { told = true; return true; }
+cloud_reset_state_t cloud_reset_get(int *http) { *http = 0; return told ? CR_RUNNING : CR_IDLE; }
+const char *cloud_reset_state_name(cloud_reset_state_t st) { return st == CR_RUNNING ? "running" : "idle"; }
 static dis_curve_t curve;
 const dis_curve_t *discharge_curve(void) { return &curve; }
 const discharge_stats_t *discharge_last(void) { return NULL; }
@@ -226,6 +232,22 @@ bool ofw_patch_host_valid(const char *h) { return h[0] && strlen(h) <= OFW_HOST_
 esp_err_t ofw_patch_status(ofw_patch_status_t *st) { memset(st, 0, sizeof(*st)); return ESP_OK; }
 esp_err_t ofw_patch_apply(const char *h, char *err, size_t n) { snprintf(err, n, "%s", h); return ESP_FAIL; }
 esp_err_t ofw_patch_undo(char *err, size_t n) { (void)err, (void)n; return ESP_OK; }
+/* ../reset_sim checks the reset itself */
+static bool reset_noted, reset_sd, patch_stuck;
+void portal_restarted(void);
+void portal_home(bool home);
+esp_err_t ofw_patch_reset(char *err, size_t n)
+{
+    if (patch_stuck)
+    {
+        snprintf(err, n, "stuck");
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+esp_err_t factory_reset_request(bool sd) { reset_noted = true; reset_sd = sd; return ESP_OK; }
+bool factory_reset_incomplete(bool *sd) { if (sd) *sd = reset_sd; return reset_noted; }
+void factory_reset_dismiss(void) { reset_noted = false; }
 #ifndef SETUP_SIM
 const char *ota_check_header(const uint8_t *d, size_t len, size_t total, esp_app_desc_t *desc)
 {
@@ -368,6 +390,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     out_len = 0;
     json = strcmp(u->uri, "/") && !strstr(u->uri, ".js");
+    reset_noted = reset_sd = told = false;
+    portal_home(!(flags & 128));
+    patch_stuck = flags & 8;
     heap_mark();
     oom_nth = flags & 4 ? 0 : n_oom;
     sd_fault_permille = sd < 128 ? 0 : (sd - 127) * 4;
@@ -396,6 +421,27 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (clean && !strcmp(u->uri, "/api/save") && cJSON_IsTrue(cJSON_GetObjectItem(j, "ok")))
         {
             same_after_start();
+        }
+        if (told && (strcmp(u->uri, "/api/cloudreset") || u->method != HTTP_POST || flags & 128 ||
+                     !memmem(data, size, "send", 4) || (clean && !cJSON_IsTrue(cJSON_GetObjectItem(j, "ok")))))
+        {
+            BUG("%s told teddyCloud, nobody asked for that: %s", u->uri, out);
+        }
+        if (!strcmp(u->uri, "/api/reset") && reset_noted)
+        {
+            if (u->method != HTTP_POST || (clean && !cJSON_IsTrue(cJSON_GetObjectItem(j, "ok"))))
+            {
+                BUG("a reset was noted: %s", out);
+            }
+            if (!memmem(data, size, "sd", 2) || (patch_stuck && !memmem(data, size, "force", 5)))
+            {
+                BUG("a reset nobody asked for like that");
+            }
+            portal_restarted();
+        }
+        else if (reset_noted)
+        {
+            BUG("%s noted a reset", u->uri);
         }
         cJSON_Delete(j);
     }

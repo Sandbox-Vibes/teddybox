@@ -488,6 +488,22 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <p class="hint">Ohne diese Seite kommst du aus der TeddyBox so zur Original-Firmware: Box auf den Kopf, beide Ohren 20 Sekunden halten, bis die LED blau blinkt, dann loslassen. In der Original-Firmware bedeutet dieselbe Geste dagegen Neustart, auf dem Ladegerät sogar Zurücksetzen auf Werkszustand.</p>
 <button type="button" class="sec danger" id="ofwbtn">Original-Firmware starten</button>
 </section>
+
+<section class="plain" id="reset">
+<h2>Werksreset</h2>
+<div class="note" id="rsold" hidden><svg class="ic"><use href="#i-warn"/></svg><p>Der letzte Werksreset wurde nicht fertig. Bitte noch einmal starten; bleibt es dabei, die SD-Karte am PC prüfen oder leeren.</p></div>
+<p class="hint">Für die Weitergabe der Box: Alles Persönliche wird gelöscht, TeddyBox bleibt installiert und startet danach wieder mit dieser Einrichtung.</p>
+<p class="hint"><b>Immer gelöscht:</b> <span>WLAN, alle Einstellungen (auch teddyCloud und Home Assistant), Token, Protokolle, gelernte Akkukurve, zuletzt gespielte Figur. Die Original-Firmware bekommt Sprache und Ersteinrichtung wie im Auslieferungszustand, ein Patch für teddyCloud wird rückgängig gemacht.</span></p>
+<p class="hint"><b>Bleibt:</b> <span>Zertifikate der Box, beide Firmwares und ohne den Haken bei der SD-Karte auch Figuren, Figurennamen und Sicherungen auf der SD-Karte.</span></p>
+<label class="opt"><input class="chk" id="rssd" type="checkbox">
+<span><b>Auch die SD-Karte leeren</b><span class="hint">Löscht alle Figuren und Dateien, nur die Systemsounds bleiben. Dauert je nach Karte einige Minuten.</span></span></label>
+<label class="opt" id="rstcl" hidden><input class="chk" id="rstc" type="checkbox">
+<span><b>Vorher teddyCloud Bescheid geben</b><span class="hint">Meldet teddyCloud den Reset, solange die Box noch verbunden ist. An den Hersteller geht das nur, wenn teddyCloud es weitergibt. Das ist dort eine Einstellung und ab Werk aus, die Box erfährt es nicht.</span></span></label>
+<div class="note" id="rsbk" hidden><svg class="ic"><use href="#i-warn"/></svg><p><b>Auf der SD-Karte liegt eine Sicherung (teddybox_backup).</b> <span>Vielleicht ist es die einzige: erst an einen sicheren Ort kopieren. Sie enthält den privaten Schlüssel und WLAN-Passwörter, also nicht mit der Box weitergeben.</span></p></div>
+<p class="hint">Gelöschte Dateien lassen sich mit Spezialprogrammen teils wiederherstellen. Wer das ausschließen will, gibt die Box mit einer anderen SD-Karte weiter. Die Box im Konto des Herstellers entfernt nur der bisherige Besitzer in der App.</p>
+<p class="status" id="rsstatus"></p>
+<button type="button" class="sec danger" id="rsbtn">Auf Werkszustand zurücksetzen</button>
+</section>
 </div>
 </main>
 <div class="earbox" id="earbox" role="alertdialog" aria-labelledby="eartitle" hidden><div>
@@ -583,6 +599,33 @@ const EN={
 'Von TeddyBox gepatcht auf {h}. CA im Flash: {c}.':'Patched by TeddyBox to {h}. CA in flash: {c}.','Hersteller-Server in der Original-Firmware: {n}. CA im Flash: {c}.':'Manufacturer servers in the original firmware: {n}. CA in flash: {c}.',
 'teddyCloud':'teddyCloud','Hersteller (oder unbekannt)':'manufacturer (or unknown)','teddyCloud läuft nicht auf Port 443, das braucht die Original-Firmware.':'teddyCloud is not on port 443, the original firmware needs that.',
 'Erst oben „Sicherung freigeben“ und das kleine Ohr drücken.':'First “Release backup” above and press the small ear.','Schreibe … (nicht ausschalten)':'Writing … (do not switch off)','Fertig.':'Done.',
+'Werksreset':'Factory reset',
+'Für die Weitergabe der Box: Alles Persönliche wird gelöscht, TeddyBox bleibt installiert und startet danach wieder mit dieser Einrichtung.':'For passing the box on: everything personal is deleted, TeddyBox stays installed and starts with this setup again afterwards.',
+'Immer gelöscht:':'Always deleted:',
+'WLAN, alle Einstellungen (auch teddyCloud und Home Assistant), Token, Protokolle, gelernte Akkukurve, zuletzt gespielte Figur. Die Original-Firmware bekommt Sprache und Ersteinrichtung wie im Auslieferungszustand, ein Patch für teddyCloud wird rückgängig gemacht.':'WiFi, all settings (also teddyCloud and Home Assistant), tokens, logs, the learned battery curve, the figure played last. The original firmware gets its language and first setup back as delivered, a patch for teddyCloud is undone.',
+'Bleibt:':'Kept:',
+'Zertifikate der Box, beide Firmwares und ohne den Haken bei der SD-Karte auch Figuren, Figurennamen und Sicherungen auf der SD-Karte.':'The certificates of the box, both firmwares and, without the tick for the SD card, also the figures, their names and backups on the SD card.',
+'Auch die SD-Karte leeren':'Also empty the SD card',
+'Löscht alle Figuren und Dateien, nur die Systemsounds bleiben. Dauert je nach Karte einige Minuten.':'Deletes all figures and files, only the system sounds stay. Takes a few minutes, depending on the card.',
+'Auf der SD-Karte liegt eine Sicherung (teddybox_backup).':'There is a backup on the SD card (teddybox_backup).',
+'Vielleicht ist es die einzige: erst an einen sicheren Ort kopieren. Sie enthält den privaten Schlüssel und WLAN-Passwörter, also nicht mit der Box weitergeben.':'It may be the only one: copy it to a safe place first. It contains the private key and WiFi passwords, so do not pass it on with the box.',
+'Gelöschte Dateien lassen sich mit Spezialprogrammen teils wiederherstellen. Wer das ausschließen will, gibt die Box mit einer anderen SD-Karte weiter. Die Box im Konto des Herstellers entfernt nur der bisherige Besitzer in der App.':'Deleted files can partly be recovered with special programs. To rule that out, pass the box on with another SD card. Only the previous owner can remove the box from the manufacturer account, in the app.',
+'Auf Werkszustand zurücksetzen':'Reset to factory state',
+'Vorher teddyCloud Bescheid geben':'Tell teddyCloud first',
+'Meldet teddyCloud den Reset, solange die Box noch verbunden ist. An den Hersteller geht das nur, wenn teddyCloud es weitergibt. Das ist dort eine Einstellung und ab Werk aus, die Box erfährt es nicht.':'Reports the reset to teddyCloud while the box is still connected. The manufacturer only hears of it if teddyCloud passes it on. That is a setting there, off by default, and the box is not told.',
+'Gibt teddyCloud Bescheid …':'Telling teddyCloud …',
+'teddyCloud hat die Meldung nicht bekommen:\n{s}\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen?':'teddyCloud did not get the message:\n{s}\n\nNothing has been deleted yet. Reset anyway?',
+'teddyCloud hat auf die Meldung nicht geantwortet, vielleicht ist sie trotzdem angekommen.\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen?':'teddyCloud did not answer the message, it may have arrived all the same.\n\nNothing has been deleted yet. Reset anyway?',
+'teddyCloud hat die Meldung mit einem Fehler beantwortet (HTTP {s}).\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen?':'teddyCloud answered the message with an error (HTTP {s}).\n\nNothing has been deleted yet. Reset anyway?',
+'Es wurde nichts gelöscht.':'Nothing was deleted.','teddyCloud weiß Bescheid.':'teddyCloud has been told.',
+'Keine Adresse von teddyCloud gespeichert.':'No teddyCloud address saved.','Das hinterlegte CA-Zertifikat ist nicht das von teddyCloud.':'The CA certificate on the box is not teddyCloud\'s.',
+'Zertifikat oder Schlüssel der Box fehlt im Flash.':'The certificate or key of the box is missing in flash.','Keine Verbindung zu teddyCloud.':'No connection to teddyCloud.',
+'Der letzte Werksreset wurde nicht fertig. Bitte noch einmal starten; bleibt es dabei, die SD-Karte am PC prüfen oder leeren.':'The last factory reset was not completed. Please start it again; if that does not help, check or empty the SD card on a PC.',
+'Box jetzt zurücksetzen?\n\nWLAN, Einstellungen, Token und Protokolle werden gelöscht. Das lässt sich nicht rückgängig machen.':'Reset the box now?\n\nWiFi, settings, tokens and logs are deleted. This cannot be undone.',
+'Box jetzt zurücksetzen und die SD-Karte leeren?\n\nWLAN, Einstellungen und ALLE Figuren und Dateien auf der SD-Karte werden gelöscht. Das lässt sich nicht rückgängig machen.':'Reset the box now and empty the SD card?\n\nWiFi, settings and ALL figures and files on the SD card are deleted. This cannot be undone.',
+'Der teddyCloud-Patch der Original-Firmware ließ sich nicht rückgängig machen:\n{s}\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen? Die Original-Firmware bleibt dann gepatcht.':'The teddyCloud patch of the original firmware could not be undone:\n{s}\n\nNothing has been deleted yet. Reset anyway? The original firmware then stays patched.',
+'Setzt zurück … (nicht ausschalten)':'Resetting … (do not switch off)',
+'Die Box startet neu und löscht alles, die LED wechselt dabei zwischen Blau und Orange. Danach öffnet sie den Hotspot {s} für die Einrichtung.':'The box restarts and deletes everything, the LED changes between blue and orange meanwhile. Then it opens the hotspot {s} for the setup.',
 'TeddyBox einrichten':'Set up TeddyBox','Hotspot der Box':'Hotspot of the box','Bereiche':'Sections',
 'Verbindung':'Connection','Box':'Box','Figuren':'Figures','System':'System',
 'WLAN':'WiFi','Erneut suchen':'Scan again','Netz auswählen oder Namen eingeben. Netze aus der App des Herstellers werden automatisch übernommen.':'Pick a network or enter its name. Networks from the manufacturer\'s app are used automatically.',
@@ -694,9 +737,9 @@ function trPage(){
 }
 if(!DE)trPage();
 let cfg={};
-/* the small ear on the box: installing a firmware always needs it, every change
+/* the small ear on the box: installing a firmware and the factory reset always need it, every change
    if the setup was started from Home Assistant or teddyCloud (the box checks) */
-const EAR_FREE=['/api/backup/unlock','/api/cloudcheck'];
+const EAR_FREE=['/api/backup/unlock','/api/cloudcheck'],EAR_ALWAYS=['/api/firmware/fetch','/api/reset','/api/cloudreset'];
 let earWait=null;
 function ear(){return earWait||(earWait=earAsk().finally(()=>{earWait=null;$('earbox').hidden=true;}));}
 async function earAsk(){
@@ -719,7 +762,7 @@ async function earAsk(){
 const fetch0=window.fetch.bind(window);
 window.fetch=async(u,o)=>{
   const p=String(u).split('?')[0];
-  if(o&&o.method==='POST'&&!EAR_FREE.includes(p)&&(cfg.remote||p==='/api/firmware/fetch')){
+  if(o&&o.method==='POST'&&!EAR_FREE.includes(p)&&(cfg.remote||EAR_ALWAYS.includes(p))){
     try{await ear();}catch(e){return new Response(JSON.stringify({ok:false,error:e.message}),{status:403,headers:{'Content-Type':'application/json'}});}
   }
   return fetch0(u,o);
@@ -1064,7 +1107,7 @@ function showTab(name){
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===name));
   $('footnote').textContent=T(name==='net'?'Ohne Eingabe schaltet sich die Box nach 15 Minuten aus.':'Speichert die Einstellungen aller Tabs in teddybox.ini auf der SD-Karte.');
   if(name==='tonies'&&!tnLoaded)tnLoad();
-  if(name==='sys'){crLoad();opLoad();}
+  if(name==='sys'){crLoad();opLoad();rsLoad();}
   try{history.replaceState(null,'','#'+name);}catch(e){}
 }
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -1265,6 +1308,61 @@ async function opRun(body){
 }
 $('opapply').onclick=()=>opRun({action:'apply',host:$('ophost').value.trim()});
 $('opundo').onclick=()=>opRun({action:'undo'});
+/* factory reset */
+let rsBackup=false;
+function rsShow(){$('rsbk').hidden=!(rsBackup&&$('rssd').checked);}
+$('rssd').onchange=rsShow;
+async function rsLoad(){
+  let j;try{j=await (await fetch('/api/reset')).json();}catch(e){return;}
+  rsBackup=j.backup_on_sd;$('rstcl').hidden=!j.teddycloud;$('rsold').hidden=!j.incomplete;rsShow();
+  return j;
+}
+async function rsRun(sd,force){
+  $('rsbtn').disabled=true;setStatus($('rsstatus'),T('Setzt zurück … (nicht ausschalten)'));
+  let j;try{j=await (await fetch('/api/reset',{method:'POST',body:JSON.stringify({sd,force})})).json();}
+  catch(e){setStatus($('rsstatus'),T('Keine Antwort der Box.'),'err');$('rsbtn').disabled=false;return;}
+  if(j.ok){setStatus($('rsstatus'),(rsTold?T('teddyCloud weiß Bescheid.')+' ':'')+T('Die Box startet neu und löscht alles, die LED wechselt dabei zwischen Blau und Orange. Danach öffnet sie den Hotspot {s} für die Einrichtung.',{s:cfg.ap_ssid||'TeddyBox-…'}),'ok');$('save').disabled=true;return;}
+  $('rsbtn').disabled=false;setStatus($('rsstatus'),T('Fehler: {s}',{s:j.error}),'err');
+  if(j.patch&&!force&&confirm(T('Der teddyCloud-Patch der Original-Firmware ließ sich nicht rückgängig machen:\n{s}\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen? Die Original-Firmware bleibt dann gepatcht.',{s:j.error})))await rsRun(sd,true);
+}
+/* tells teddyCloud, before anything is deleted; true: go on with the reset */
+let rsTold=false;
+const RSTC={no_host:'Keine Adresse von teddyCloud gespeichert.',no_ca:'Das hinterlegte CA-Zertifikat ist nicht das von teddyCloud.',no_cert:'Zertifikat oder Schlüssel der Box fehlt im Flash.'};
+async function rsTell(){
+  if(rsTold)return true;
+  $('rsbtn').disabled=true;setStatus($('rsstatus'),T('Gibt teddyCloud Bescheid …'));
+  let j={},err='';
+  try{
+    const r=await (await fetch('/api/cloudreset',{method:'POST',body:JSON.stringify({send:true})})).json();
+    if(!r.ok)err=r.error;
+    else{
+      for(let i=0,bad=0;i<90&&bad<5;i++){
+        await new Promise(w=>setTimeout(w,1000));
+        try{j=await (await fetch('/api/cloudreset')).json();bad=0;}catch(e){bad++;continue;}
+        if(j.state!=='running')break;
+      }
+      rsTold=j.state==='ok';
+      /* no result: it may have been sent */
+      if(!j.state||j.state==='running')j.state='no_answer';
+    }
+  }catch(e){err=T('Keine Antwort der Box.');}
+  $('rsbtn').disabled=false;
+  if(rsTold)return true;
+  if(!err)err=T(RSTC[j.state]||'Keine Verbindung zu teddyCloud.');
+  if(confirm(j.state==='no_answer'?T('teddyCloud hat auf die Meldung nicht geantwortet, vielleicht ist sie trotzdem angekommen.\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen?')
+    :j.state==='refused'?T('teddyCloud hat die Meldung mit einem Fehler beantwortet (HTTP {s}).\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen?',{s:j.http})
+    :T('teddyCloud hat die Meldung nicht bekommen:\n{s}\n\nEs wurde noch nichts gelöscht. Trotzdem zurücksetzen?',{s:err})))return true;
+  setStatus($('rsstatus'),T('Es wurde nichts gelöscht.'),'err');
+  return false;
+}
+$('rsbtn').onclick=async()=>{
+  await rsLoad();
+  const sd=$('rssd').checked,tell=$('rstc').checked&&!$('rstcl').hidden;
+  if(!confirm(T(sd?'Box jetzt zurücksetzen und die SD-Karte leeren?\n\nWLAN, Einstellungen und ALLE Figuren und Dateien auf der SD-Karte werden gelöscht. Das lässt sich nicht rückgängig machen.':'Box jetzt zurücksetzen?\n\nWLAN, Einstellungen, Token und Protokolle werden gelöscht. Das lässt sich nicht rückgängig machen.')))return;
+  try{await ear();}catch(e){setStatus($('rsstatus'),T('Fehler: {s}',{s:e.message}),'err');return;}
+  if(tell&&!await rsTell())return;
+  await rsRun(sd,false);
+};
 /* crash log */
 async function crLoad(){
   try{const t=(await (await fetch('/api/crashlog')).text()).trim();
