@@ -104,9 +104,10 @@ void accel_handle_angle(float roll, float pitch, float tilt)
     static int winding = 0;
     static int wind_counter = 0;
     static int wind_off = 0;
-    /* mean angles of the last two steps: a box that was put down at an angle
-       does not move at all, a hand does */
-    static float sum_roll = 0, sum_pitch = 0, mean_roll = 0, mean_pitch = 0;
+    /* mean angles of a step against those some steps ago: a box that was put
+       down at an angle does not move at all. A hand can hold it within 0.3
+       degrees for seconds (log 32), but drifts away in the long run. */
+    static float sum_roll = 0, sum_pitch = 0, still_roll = 0, still_pitch = 0;
     static int wind_still = 0;
     since_stable = current_state == STATE_STABLE ? 0 : since_stable < 1000 ? since_stable + 1 : 1000;
 
@@ -135,13 +136,16 @@ void accel_handle_angle(float roll, float pitch, float tilt)
         }
         else if (++wind_counter >= ACCEL_SEEK_REPEAT && held)
         {
-            float last_roll = mean_roll, last_pitch = mean_pitch;
-            mean_roll = sum_roll / wind_counter;
-            mean_pitch = sum_pitch / wind_counter;
+            float mean_roll = sum_roll / wind_counter, mean_pitch = sum_pitch / wind_counter;
             sum_roll = sum_pitch = 0;
             wind_counter = 0;
-            bool still = fabsf(mean_roll - last_roll) < ACCEL_WIND_STILL && fabsf(mean_pitch - last_pitch) < ACCEL_WIND_STILL;
-            wind_still = still ? wind_still + 1 : 0;
+            wind_still++;
+            if (fabsf(mean_roll - still_roll) > ACCEL_WIND_STILL || fabsf(mean_pitch - still_pitch) > ACCEL_WIND_STILL)
+            {
+                still_roll = mean_roll;
+                still_pitch = mean_pitch;
+                wind_still = 0;
+            }
             ESP_LOGI(TAG, "Winding at roll %.1f pitch %.1f", mean_roll, mean_pitch);
             if (wind_still >= ACCEL_WIND_STILL_STEPS)
             {
@@ -239,7 +243,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
             wind_off = 0;
             wind_still = 0;
             sum_roll = sum_pitch = 0;
-            mean_roll = mean_pitch = 1000;
+            still_roll = still_pitch = 1000;
             wind_step(winding);
         }
         break;
