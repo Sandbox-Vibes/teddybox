@@ -14,7 +14,8 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 "Other board revisions and SD cards".
 
 > **Unofficial project.** TeddyBox is not affiliated with, endorsed or
-> supported by tonies GmbH (formerly Boxine GmbH). See "Disclaimer" below.
+> supported by tonies GmbH & Co. KG (formerly Boxine). See "Disclaimer"
+> below.
 
 ## Which box do I have?
 
@@ -78,7 +79,7 @@ issues (templates "Idea", "Test report").
 | Settings | manufacturer's app / cloud | setup page, `teddybox.ini` on the SD card, Home Assistant; max volume (speaker/headphones), LED and slap also from teddyCloud |
 | Live events (RTNL: figure, playback, volume, ears, slap, tilt, charger) | to the manufacturer (`rtnl.bxcl.de`), or to teddyCloud with a patched CA | to teddyCloud only (`rtnl`, on) |
 | Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
-| Playback rate | 16 kHz (read in the code), so nothing above 8 kHz | 48 kHz |
+| Playback rate | 16 kHz, so nothing above 8 kHz | 48 kHz |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
 | Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent); one volume for speaker and headphones, the original keeps one for each (#197) |
 | Sound when put on the charger | two rising tones | the same tones, while the box is on |
@@ -792,8 +793,7 @@ the fade. The timer is not kept when the box switches off before.
 
 ## Audio
 
-Output and volume work as in the original firmware (driver `CO3100.c`,
-read from the flash dump):
+Output and volume work as in the original firmware:
 
 - speaker: both channels mixed to mono (the class-D amplifier only gets the
   left DAC), driver gain 6 dB
@@ -816,17 +816,14 @@ read from the flash dump):
   DAC_MOD_CLK 6.144 MHz, DOSR 128. The values taken over earlier from
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:
   high tones came out as strong spurs below them, nothing above 10 kHz
-  reached the speaker. The original firmware uses the same former values, but
-  plays at 16 kHz, where they are within the limits.
-  See `docs/original-firmware.md`.
-- **Tones as on the original firmware** (`main/tones.c`), read from its code,
-  from the DAC's beep generator at the current volume, also over a running
-  story: louder, quieter (20 ms), twice at the end of the range; next and
-  previous chapter (slap, tilt); each step of winding; a figure's download is
-  complete while it plays; restart gesture accepted. Only for what is done on
-  the box, not for Home Assistant's buttons. The table is in
-  `docs/original-firmware.md`. Before, the ear tones lasted 7 instead of 20 ms
-  and came once at the end of the range. The two tones of the sleep timer are
+  reached the speaker. See `docs/original-firmware.md`.
+- **Tones as on the original firmware** (`main/tones.c`), from the DAC's beep
+  generator at the current volume, also over a running story: louder, quieter
+  (20 ms), twice at the end of the range; next and previous chapter (slap,
+  tilt); each step of winding; a figure's download is complete while it plays;
+  restart gesture accepted. Only for what is done on the box, not for Home
+  Assistant's buttons. Before, the ear tones lasted 7 instead of 20 ms and
+  came once at the end of the range. The two tones of the sleep timer are
   TeddyBox's own.
 - **Charger sound**: put on the charger while it is on, the box plays the
   original firmware's two tones (587 Hz for 95 ms, then 880 Hz for 1.5 s,
@@ -1571,19 +1568,20 @@ both need the plugin served by a local teddyCloud.
 
 ## Background
 
-`docs/original-firmware.md` collects what the flash dump of the original
-firmware shows (structure, cloud requests, NVS, SD layout) and what TeddyBox
-took over from it.
+`docs/original-firmware.md` describes what TeddyBox needs to run next to the
+original firmware (flash layout, NVS, teddyCloud protocol, SD card) and what
+it uses of it.
 
 ## Disclaimer
 
 TeddyBox is an independent, unofficial hobby project. It is not affiliated
-with, endorsed, sponsored or supported by tonies GmbH (formerly Boxine
-GmbH). "Toniebox", "Tonie", "tonies" and related names and logos are
-trademarks of tonies GmbH; all rights to them, to the original firmware and
-to the tonie content remain with tonies GmbH and the respective rights
-holders. The names are used here only to describe what the firmware works
-with; apart from that, this README uses neutral terms ("the box", "figure").
+with, endorsed, sponsored or supported by tonies GmbH & Co. KG (formerly
+Boxine). "Toniebox", "Tonie", "tonies" and related names and logos are
+trademarks of tonies GmbH & Co. KG; all rights to them, to the original
+firmware and to the tonie content remain with tonies GmbH & Co. KG and the
+respective rights holders. The names are used here only to describe what the
+firmware works with; apart from that, this README uses neutral terms ("the
+box", "figure").
 
 This repository contains no original firmware, no audio content of tonies
 and no keys or certificates of any box. The system sounds and the
