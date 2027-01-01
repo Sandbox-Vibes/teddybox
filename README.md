@@ -712,7 +712,7 @@ several boxes use the same gestures:
 | Gesture | Effect | as |
 |---|---|---|
 | ear briefly | volume up / down | original |
-| slap on the side | next / previous chapter | original |
+| slap on the side | next / previous chapter, stops at the first and the last one | original (there the last chapter is followed by the first, and the other way round) |
 | tilt (out of the upright position) | wind forward / back while tilted; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
 | both ears pressed, let go within 2 s | power off (figure position kept); `ears_poweroff = 0` or setup page switches it off. In setup mode it always works and leaves it without saving | Hackiebox CFW |
 | slap upside down, either side | start the figure over | Hackiebox CFW (original: one chapter) |
