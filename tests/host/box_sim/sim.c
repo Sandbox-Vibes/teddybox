@@ -550,7 +550,9 @@ void maint_token_save(uint64_t uid, const uint8_t token[32])
     token_saving = false;
 }
 void maint_clock_synced(time_t t) { (void)t; }
+#ifndef SIM_OPS /* ops.c: not while switching off */
 esp_err_t freshness_run(void) { return ESP_OK; }
+#endif
 #endif
 bool bootsel_get_original_desc(esp_app_desc_t *d) { (void)d; return false; }
 
