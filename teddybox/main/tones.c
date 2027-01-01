@@ -23,9 +23,9 @@ static const struct
     [TONES_CHARGER] = SEQ({0, 587, 95, 0}, {100, 880, 1470, TONES_FADE}),
     [TONES_DOWNLOADED] = SEQ({0, 659, 40, 0}, {150, 523, 1050, TONES_FADE}),
     [TONES_CONFIRM] = SEQ({0, 880, 70, 0}, {180, 440, 1200, TONES_FADE}),
-    /* clearly longer than the ear press just before */
-    [TONES_SLEEP_ON] = SEQ({0, 1000, 60, 0}),
-    [TONES_SLEEP_OFF] = SEQ({0, 300, 60, 0}),
+    /* the first notes of Brahms' lullaby, so that it explains itself */
+    [TONES_SLEEP_ON] = SEQ({0, 659, 150, 0}, {200, 659, 150, 0}, {200, 784, 900, TONES_FADE}),
+    [TONES_SLEEP_OFF] = SEQ({0, 784, 90, 0}, {120, 784, 90, 0}, {120, 523, 200, 0}),
 };
 
 void tones_start(tones_t *t, tones_id_t id, int64_t now_us)

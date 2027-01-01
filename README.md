@@ -815,8 +815,8 @@ for exists (a missing one shows nothing at all).
 ## Sleep timer
 
 Hold the **small ear alone for 2 seconds**: the sleep timer starts with 30
-minutes (long high beep); the volume step of the press is taken back. The
-same again switches it off (long low beep). From Home Assistant the number
+minutes (the first three notes of a lullaby); the volume step of the press is taken back. The
+same again switches it off (three short notes, the last one low). From Home Assistant the number
 "Sleep timer" sets any time from 5 to 240 minutes (0 = off) and shows the
 minutes left. Over the last third of the time (1 to 10 minutes) the volume
 goes down to nothing, then the box stops and switches off. The volume
@@ -855,8 +855,8 @@ Output and volume work as in the original firmware:
   tilt); each step of winding; a figure's download is complete while it plays;
   restart gesture accepted. Only for what is done on the box, not for Home
   Assistant's buttons. Before, the ear tones lasted 7 instead of 20 ms and
-  came once at the end of the range. The two tones of the sleep timer are
-  TeddyBox's own.
+  came once at the end of the range. The two melodies of the sleep timer
+  are TeddyBox's own.
 - **Charger sound**: put on the charger while it is on, the box plays the
   original firmware's two tones (587 Hz for 95 ms, then 880 Hz for 1.5 s,
   fading out) from the DAC's beep generator, at the current volume, also over

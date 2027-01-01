@@ -20,6 +20,9 @@ static const struct { tones_id_t id; int n; want_t t[4]; } orig[] = {
     {TONES_CHARGER, 2, {{0, 587, 95, 0, 0}, {100, 880, 1470, 0, 1}}},
     {TONES_DOWNLOADED, 2, {{0, 659, 40, 0, 0}, {150, 523, 1050, 0, 1}}},
     {TONES_CONFIRM, 2, {{0, 880, 70, 0, 0}, {180, 440, 1200, 0, 1}}},
+    /* TeddyBox's own */
+    {TONES_SLEEP_ON, 3, {{0, 659, 150, 0, 0}, {200, 659, 150, 0, 0}, {400, 784, 900, 0, 1}}},
+    {TONES_SLEEP_OFF, 3, {{0, 784, 90, 0, 0}, {120, 784, 90, 0, 0}, {240, 523, 200, 0, 0}}},
 };
 
 int main(void)
