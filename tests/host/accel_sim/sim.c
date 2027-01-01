@@ -6,13 +6,20 @@
 #include "accel.h"
 #include "lis3dh.h"
 #include "settings.h"
+#include "tones.h"
+#include "playback.h"
 
 int sim_verbose;
 static int seeks, chapters;
 int64_t esp_timer_get_time(void) { return 0; }
-void pb_seek(int b) { seeks += b > 0 ? 1 : -1; }
-void pb_seek_chapter(int d) { chapters += d; }
-void pb_set_chapter(int c) { (void)c; }
+/* a figure plays: 0 chapters = nothing or a system sound */
+static int count = 4;
+static bool waiting;
+esp_err_t pb_seek(int b) { seeks += b > 0 ? 1 : -1; return ESP_OK; }
+esp_err_t pb_seek_chapter(int d) { chapters += d; return ESP_OK; }
+esp_err_t pb_set_chapter(int c) { (void)c; return ESP_OK; }
+int pb_get_chapter_count(void) { return count; }
+bool pb_is_waiting(void) { return waiting; }
 void rtnl_event(int e) { (void)e; }
 static settings_t st = {3, 5, 0};
 const settings_t *settings_get(void) { return &st; }
@@ -70,6 +77,33 @@ int main(int argc, char **argv)
     hold(-15, 14, 5);
     hold(-22, 22, 100);
     check("slow deliberate tilt (0.5 s): seeks", seeks >= 3);
+    /* 7: the tones of the original (#214), one per jump and step */
+    tones_take(false);
+    hold(0, 0, 50);
+    check("upright: no tone", tones_take(false) == -1);
+    hold(-22, 22, ACCEL_STABLE_DELAY + 5);
+    check("wind forward: tone", tones_take(false) == TONES_WIND_FORWARD);
+    hold(-22, 22, ACCEL_SEEK_REPEAT + 1);
+    check("next step: tone again", tones_take(false) == TONES_WIND_FORWARD);
+    hold(0, 0, 50);
+    tones_take(false);
+    hold(22, -22, ACCEL_STABLE_DELAY + 5);
+    check("wind back: tone", tones_take(false) == TONES_WIND_BACK);
+    hold(0, 0, 50);
+    tones_take(false);
+    hold(-22, -22, 50);
+    check("next chapter: tone", tones_take(false) == TONES_CHAPTER_NEXT);
+    hold(0, 0, 50);
+    hold(22, 22, 50);
+    check("previous chapter: tone", tones_take(false) == TONES_CHAPTER_PREV);
+    count = 0;
+    hold(0, 0, 50);
+    hold(-22, -22, 50);
+    check("no figure or a system sound: no tone", tones_take(false) == -1);
+    waiting = true;
+    hold(0, 0, 50);
+    hold(-22, -22, 50);
+    check("figure waits for its download: tone", tones_take(false) == TONES_CHAPTER_NEXT);
     printf(fails ? "  accel_sim: %d failed\n" : "  accel_sim: all ok\n", fails);
     return fails != 0;
 }

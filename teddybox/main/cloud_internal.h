@@ -9,7 +9,8 @@
 #include "cloud_http.h"
 
 /*
- * Up to two backends: teddyCloud (preferred) and, only if boxine_fallback
+ * Up to three backends: teddyCloud at home (preferred), the same teddyCloud
+ * at its address for outside (cloud_host_away) and, only if boxine_fallback
  * is enabled, the Boxine cloud with the original CA from the assets
  * partition. The cloud task picks the first that answers /v1/time.
  */
@@ -23,16 +24,28 @@ typedef struct
     /* server name for SNI and certificate check, NULL = neither (teddyCloud's
        certificate is issued to "TeddyCloud Server", not to a host name) */
     const char *tls_name;
+    /* server name that is only sent, not checked (tls_mfl.h): Tailscale Funnel
+       and other TLS relays find teddyCloud by it */
+    const char *sni;
 } cloud_backend_t;
 
 #define BACKEND_TEDDYCLOUD 0
-#define BACKEND_BOXINE 1
+#define BACKEND_AWAY 1
+#define BACKEND_BOXINE 2
+#define BACKENDS 3
 /* while on Boxine, check every few minutes whether teddyCloud is back */
 #ifndef BACKEND_RETRY_PREFERRED_MS
 #define BACKEND_RETRY_PREFERRED_MS (5 * 60 * 1000)
 #endif
 
-extern cloud_backend_t backends[2];
+/* while on the address for outside: how often a plain TCP connection to the
+   address at home is tried, and how long it may take */
+#ifndef AWAY_PROBE_MS
+#define AWAY_PROBE_MS (60 * 1000)
+#endif
+#define HOME_PROBE_TIMEOUT_MS 2000
+
+extern cloud_backend_t backends[BACKENDS];
 extern volatile int active_backend;
 #define CLOUD_HOST (backends[active_backend].host)
 #define CLOUD_PORT (backends[active_backend].port)

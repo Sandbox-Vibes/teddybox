@@ -24,6 +24,9 @@
 #include "esp_tls.h"
 #include "tls_slot.h"
 #include "tls_write.h"
+#include "tls_mfl.h"
+#include "net_probe.h"
+#include "tls_connect.h"
 #include "mbedtls/x509_crt.h"
 #include "nvs_flash.h"
 
@@ -53,10 +56,19 @@
 #include "taf_verify.h"
 #include "rtnl.h"
 
-cloud_backend_t backends[2];
+cloud_backend_t backends[BACKENDS];
 volatile int active_backend = BACKEND_TEDDYCLOUD;
 /* teddyCloud answers (time sync worked) and is the backend in use */
 static volatile bool teddycloud_up = false;
+/* wifi_generation() when the backend was chosen */
+static volatile uint32_t backend_wifi = 0;
+
+/* with an address for outside the box is expected to change networks, the
+   address has to be chosen again in each */
+static bool network_checked(void)
+{
+    return !backends[BACKEND_AWAY].host || backend_wifi == wifi_generation();
+}
 /* WiFi up and a backend answered (time request): downloads can start */
 static volatile bool cloud_ready = false;
 static char user_agent[64];
@@ -99,7 +111,7 @@ uint8_t *cloud_header_buffer(void)
 esp_tls_t *cloud_connect_teddycloud(void)
 {
     /* never the Boxine cloud */
-    if (!teddycloud_up || !client_der)
+    if (!cloud_teddycloud_up() || !client_der)
     {
         return NULL;
     }
@@ -144,6 +156,17 @@ int cloud_taskwatch = -1;
 static int request_active = 0;
 
 static esp_err_t cloud_request_do(cloud_req_t *req);
+
+/* power off, see cloud_stop() */
+static bool cloud_stopping;
+/* entry server in use on the address for outside */
+static tls_connect_t away_addr;
+
+static bool request_unwanted(void *ctx)
+{
+    const cloud_req_t *req = ctx;
+    return __atomic_load_n(&cloud_stopping, __ATOMIC_SEQ_CST) || (req->abort && __atomic_load_n(req->abort, __ATOMIC_RELAXED));
+}
 
 /* RTNL gives the slot up within 100 ms; the connection check of the setup
    page takes a few seconds, a firmware download from GitHub minutes */
@@ -235,20 +258,26 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
         .clientkey_buf = private_der,
         .clientkey_bytes = private_der_len,
         .timeout_ms = 10000,
-        .common_name = backends[active_backend].tls_name,
-        .skip_common_name = backends[active_backend].tls_name == NULL};
+        .common_name = backends[active_backend].tls_name ? backends[active_backend].tls_name : backends[active_backend].sni,
+        .skip_common_name = !backends[active_backend].tls_name && !backends[active_backend].sni};
 
     uint8_t *receive_buffer = b->rx;
 
     /* the handshake is one of the two big memory peaks, see mempeak.h */
     bool peak = mempeak_enter("TLS handshake", 8000);
     readahead_squeeze(true);
-    esp_tls_t *tls = esp_tls_init();
-    if (tls && esp_tls_conn_http_new_sync(url, &cfg, tls) != 1)
+    bool away = active_backend == BACKEND_AWAY;
+    esp_tls_t *tls = away ? NULL : esp_tls_init();
+    tls_name_unchecked(backends[active_backend].sni != NULL);
+    int connected_ok = away  ? tls_connect_any(req->host, req->port, &cfg, &away_addr, request_unwanted, req, &tls)
+                       : tls ? esp_tls_conn_http_new_sync(url, &cfg, tls)
+                             : -1;
+    if (tls && connected_ok != 1)
     {
         esp_tls_conn_destroy(tls);
         tls = NULL;
     }
+    tls_name_unchecked(false);
     readahead_squeeze(false);
     mempeak_leave(peak);
     if (!tls)
@@ -285,6 +314,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
             bool abort = req->abort && __atomic_load_n(req->abort, __ATOMIC_RELAXED);
             if (++idle >= idle_max || abort)
             {
+                away_addr.next = away && !abort;
                 ESP_LOGE(TAG, "No data for %d s, %s", idle * CLOUD_READ_TIMEOUT_MS / 1000,
                          abort ? "not wanted any more" : "giving up the connection");
                 if (req->connection_closed_cbr)
@@ -306,6 +336,7 @@ static esp_err_t cloud_request_do(cloud_req_t *req)
         if (len < 0)
         {
             ESP_LOGE(TAG, "esp_tls_conn_read returned [-0x%02X](%s)", -len, esp_err_to_name(len));
+            away_addr.next = away;
             if (req->connection_closed_cbr)
             {
                 req->connection_closed_cbr(req->connection_closed_ctx);
@@ -485,6 +516,12 @@ esp_err_t cloud_post(const char *path, const uint8_t *body, size_t body_len, uin
 /* cloud request code, called from external code        */
 /********************************************************/
 
+const char *cloud_sni(const char *host)
+{
+    /* an IP address is no server name (RFC 6066) */
+    return host[strspn(host, "0123456789.")] ? host : NULL;
+}
+
 bool cloud_is_enabled(void)
 {
     return cloud_request_queue != NULL;
@@ -492,7 +529,9 @@ bool cloud_is_enabled(void)
 
 bool cloud_teddycloud_up(void)
 {
-    return teddycloud_up;
+    /* its web interface is plain HTTP: only in the network where teddyCloud was
+       verified by its certificate */
+    return teddycloud_up && network_checked();
 }
 
 bool cloud_backend_is_boxine(void)
@@ -502,7 +541,7 @@ bool cloud_backend_is_boxine(void)
 
 bool cloud_is_ready(void)
 {
-    return cloud_ready && wifi_is_connected();
+    return cloud_ready && wifi_is_connected() && network_checked();
 }
 
 /********************************************************/
@@ -546,7 +585,6 @@ esp_err_t cloud_load_cert(const char *path, uint8_t **ptr, size_t *length)
    which may use the SD card. Log 15: at a critical shutdown the background
    file check was stopped, which let the freshness check start; its opendir
    ran into the unmount and the box crashed (FatFs mutex deleted). */
-static bool cloud_stopping;
 static bool cloud_in_step;
 
 bool cloud_stop(uint32_t wait_ms)
@@ -574,6 +612,8 @@ static void cloud_task(void *ctx)
     TickType_t fc_last = 0;
     bool fc_played = false;
     TickType_t backend_since = 0;
+    /* on the address for outside: when to look for the one at home again */
+    uint32_t home_retry_ms = AWAY_PROBE_MS;
     cloud_taskwatch = taskwatch_add("cloud", 120000);
     while (true)
     {
@@ -596,9 +636,33 @@ static void cloud_task(void *ctx)
             continue;
         }
 
+        /* another network: choose the address again */
+        if (cloud_available && wifi_is_connected() && !network_checked())
+        {
+            cloud_available = false;
+            /* now, not after the new choice: that sets backend_wifi first */
+            teddycloud_up = false;
+            next_try = xTaskGetTickCount();
+        }
+        /* on the address for outside: back as soon as the one at home answers.
+           The plain TCP probe keeps the connection that works meanwhile */
+        else if (cloud_available && active_backend == BACKEND_AWAY)
+        {
+            if (!pb_is_playing() && !pb_settling() && xTaskGetTickCount() - backend_since >= pdMS_TO_TICKS(home_retry_ms))
+            {
+                backend_since = xTaskGetTickCount();
+                home_retry_ms = AWAY_PROBE_MS;
+                if (wifi_is_connected() &&
+                    net_probe(backends[BACKEND_TEDDYCLOUD].host, backends[BACKEND_TEDDYCLOUD].port, HOME_PROBE_TIMEOUT_MS))
+                {
+                    cloud_available = false;
+                    next_try = xTaskGetTickCount();
+                }
+            }
+        }
         /* on the fallback: try to get back to teddyCloud from time to time */
-        if (cloud_available && active_backend != BACKEND_TEDDYCLOUD && backends[BACKEND_TEDDYCLOUD].host &&
-            xTaskGetTickCount() - backend_since >= pdMS_TO_TICKS(BACKEND_RETRY_PREFERRED_MS))
+        else if (cloud_available && active_backend != BACKEND_TEDDYCLOUD && backends[BACKEND_TEDDYCLOUD].host &&
+                 xTaskGetTickCount() - backend_since >= pdMS_TO_TICKS(BACKEND_RETRY_PREFERRED_MS))
         {
             cloud_available = false;
             next_try = xTaskGetTickCount();
@@ -607,11 +671,24 @@ static void cloud_task(void *ctx)
         if (wifi_is_connected() && !cloud_available && (int32_t)(xTaskGetTickCount() - next_try) >= 0)
         {
             int previous = active_backend;
-            for (int b = 0; b < 2 && !cloud_available; b++)
+            uint32_t wifi = wifi_generation();
+            home_retry_ms = AWAY_PROBE_MS;
+            for (int b = 0; b < BACKENDS && !cloud_available; b++)
             {
                 if (!backends[b].host)
                 {
                     continue;
+                }
+                if (b == BACKEND_TEDDYCLOUD && backends[BACKEND_AWAY].host)
+                {
+                    /* in another network the TLS connection would wait 10 s */
+                    if (!net_probe(backends[b].host, backends[b].port, HOME_PROBE_TIMEOUT_MS))
+                    {
+                        ESP_LOGI(TAG, "No answer from %s, trying the address for outside", backends[b].host);
+                        continue;
+                    }
+                    /* another device with this address: no handshake with it every minute */
+                    home_retry_ms = BACKEND_RETRY_PREFERRED_MS;
                 }
                 active_backend = b;
                 ESP_LOGI(TAG, "Try to get time from %s (%s:%d)", backends[b].name, CLOUD_HOST, CLOUD_PORT);
@@ -620,11 +697,17 @@ static void cloud_task(void *ctx)
             if (cloud_available)
             {
                 backend_since = xTaskGetTickCount();
+                backend_wifi = wifi;
+                if (active_backend == BACKEND_AWAY)
+                {
+                    ESP_LOGI(TAG, "teddyCloud reached at its address for outside: content only, no remote control, figure names and live events");
+                }
                 if (active_backend == BACKEND_BOXINE)
                 {
                     ESP_LOGW(TAG, "Using the manufacturer cloud directly (fallback)");
                 }
-                if (active_backend != previous)
+                /* at home and outside it is the same teddyCloud */
+                if ((active_backend == BACKEND_BOXINE) != (previous == BACKEND_BOXINE))
                 {
                     /* other backend, other content versions: check freshness there too */
                     fc_done = false;
@@ -647,7 +730,7 @@ static void cloud_task(void *ctx)
         /* names, freshness and claim wait for a tonie start to settle (#148: at a start the
            names, the time request and RTNL ran next to the decoder start) */
         bool settling = pb_settling();
-        if (teddycloud_up && !settling)
+        if (cloud_teddycloud_up() && !settling)
         {
             /* names of the tonies from teddyCloud's web API (plain HTTP, short) */
             tonie_names_tc_step();
@@ -832,6 +915,15 @@ void cloud_init(void)
         {
             cloud_load_cert("/spiflash/cert/ca.der", &backends[BACKEND_TEDDYCLOUD].ca, &backends[BACKEND_TEDDYCLOUD].ca_len);
         }
+        if (s->cloud_host_away[0])
+        {
+            /* the same server, so the same CA */
+            backends[BACKEND_AWAY] = backends[BACKEND_TEDDYCLOUD];
+            backends[BACKEND_AWAY].name = "teddyCloud (outside)";
+            backends[BACKEND_AWAY].host = s->cloud_host_away;
+            backends[BACKEND_AWAY].port = s->cloud_port_away;
+            backends[BACKEND_AWAY].sni = cloud_sni(s->cloud_host_away);
+        }
     }
     if (s->boxine_fallback && s->boxine_host[0])
     {
@@ -871,6 +963,10 @@ void cloud_init(void)
     ESP_LOGI(TAG, "Cloud: teddyCloud %s, manufacturer-cloud fallback %s, user agent '%s'",
              backends[BACKEND_TEDDYCLOUD].host ? backends[BACKEND_TEDDYCLOUD].host : "-",
              backends[BACKEND_BOXINE].host ? backends[BACKEND_BOXINE].host : "off", user_agent);
+    if (backends[BACKEND_AWAY].host)
+    {
+        ESP_LOGI(TAG, "teddyCloud outside the home network: %s:%u", backends[BACKEND_AWAY].host, backends[BACKEND_AWAY].port);
+    }
     cloud_load_cert("/spiflash/cert/client.der", &client_der, &client_der_len);
     cloud_load_cert("/spiflash/cert/private.der", &private_der, &private_der_len);
 

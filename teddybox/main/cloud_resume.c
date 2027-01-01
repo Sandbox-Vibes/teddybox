@@ -17,8 +17,7 @@ static const char *TAG = "Cloud";
 #define CLOUD_RESUME_TRIES 6
 static const uint8_t resume_delay_s[CLOUD_RESUME_TRIES] = {2, 4, 8, 15, 30, 30};
 /* without WiFi no attempt is counted: after a router restart the box is
-   back after 2-3 minutes (known networks, then the WPS window), longer than
-   all attempts together (#194). Limited, so a box whose WiFi stays away
+   back after 2-3 minutes, longer than all attempts together (#194). Limited, so a box whose WiFi stays away
    does not wait silently at the end of the partial file until the battery
    is empty. */
 #define CLOUD_RESUME_WIFI_WAIT_S 600

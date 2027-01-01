@@ -4,7 +4,9 @@
  * Credentials are shared with the original firmware: NVS namespace "TB_WIFI",
  * blobs SSID0..SSID6 / PW0..PW6 (not zero terminated) and u8 INDEX = slot
  * that was written last + 1. So a box that was set up with the Tonies app
- * connects right away. If nothing works, WPS push button mode is started.
+ * connects right away. WPS push button mode only runs on a box without any
+ * stored network: with it on, whoever is near could take the box into a
+ * network of his, which was then stored and tried first from then on.
  */
 #include <string.h>
 #include <stdio.h>
@@ -15,6 +17,7 @@
 #include "esp_log.h"
 #include "esp_wps.h"
 #include "esp_event.h"
+#include "esp_timer.h"
 #include "nvs_flash.h"
 
 #include "wifi.h"
@@ -39,6 +42,12 @@ static bool wps_pending_save = false;
 static bool wps_active = false;
 
 static volatile bool connected = false;
+static volatile uint32_t generation = 0;
+
+/* all known networks failed: they are tried again after this pause */
+#define RETRY_PAUSE_US (30 * 1000000LL)
+ESP_EVENT_DEFINE_BASE(TB_WIFI_EVENT);
+static esp_timer_handle_t retry_timer;
 
 static void wps_start(void)
 {
@@ -71,6 +80,24 @@ static bool connect_next(void)
     retry_num = 0;
     esp_wifi_connect();
     return true;
+}
+
+/* the list belongs to the event task */
+static void retry_timer_cb(void *arg)
+{
+    if (esp_event_post(TB_WIFI_EVENT, 0, NULL, 0, 0) != ESP_OK)
+    {
+        esp_timer_start_once(retry_timer, 1000000); /* its queue is full */
+    }
+}
+
+static void retry_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
+{
+    if (!connected && !wps_active)
+    {
+        creds_idx = 0;
+        connect_next();
+    }
 }
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
@@ -106,9 +133,15 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         }
         else if (!connect_next())
         {
-            /* all known networks failed: start over after WPS attempt */
-            creds_idx = 0;
-            wps_start();
+            if (creds_num > 0)
+            {
+                ESP_LOGI(TAG, "No known network, trying again in %d s", (int)(RETRY_PAUSE_US / 1000000));
+                esp_timer_start_once(retry_timer, RETRY_PAUSE_US);
+            }
+            else
+            {
+                wps_start();
+            }
         }
         break;
 
@@ -137,24 +170,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 
     case WIFI_EVENT_STA_WPS_ER_FAILED:
     case WIFI_EVENT_STA_WPS_ER_TIMEOUT:
-        if (creds_num > 0)
-        {
-            /* known networks: try them again after each WPS window (2 min).
-               It was WPS for good: log 21, the home network went away for
-               a moment at 03:00, the box tried the other stored network,
-               went to WPS and never tried the home network again, without
-               WiFi for the 2 h until the battery was empty. */
-            ESP_LOGI(TAG, "WPS failed/timeout, trying the known networks again");
-            esp_wifi_wps_disable();
-            wps_active = false;
-            creds_idx = 0;
-            connect_next();
-        }
-        else
-        {
-            ESP_LOGI(TAG, "WPS failed/timeout, retrying");
-            wps_restart();
-        }
+    case WIFI_EVENT_STA_WPS_ER_PBC_OVERLAP: /* two routers in WPS mode */
+        /* only without a stored network, see above */
+        ESP_LOGI(TAG, "WPS failed/timeout, retrying");
+        wps_restart();
         break;
 
     default:
@@ -166,10 +185,16 @@ static void got_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t
 {
     ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
     ESP_LOGI(TAG, "IP Address: " IPSTR, IP2STR(&event->ip_info.ip));
+    generation = generation + 1;
     connected = true;
     /* a later drop retries this network first, not with the retries an
        earlier connect attempt used up (same event task as the WiFi events) */
     retry_num = 0;
+}
+
+uint32_t wifi_generation(void)
+{
+    return generation;
 }
 
 bool wifi_is_connected()
@@ -214,7 +239,7 @@ static int read_nvs(wifi_config_t *out, int max, bool log)
         {
             continue;
         }
-        len = sizeof(c->sta.password) - 1;
+        len = sizeof(c->sta.password); /* 64 hex digits (the key itself) fill it, without a NUL */
         slot_key(key, sizeof(key), "PW", slot);
         if (nvs_get_blob(h, key, c->sta.password, &len) != ESP_OK)
         {
@@ -377,6 +402,9 @@ void wifi_init(void)
     /* credentials live in TB_WIFI, keep the driver from writing its own copy */
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 
+    const esp_timer_create_args_t timer = {.callback = retry_timer_cb, .name = "wifi retry"};
+    ESP_ERROR_CHECK(esp_timer_create(&timer, &retry_timer));
+    ESP_ERROR_CHECK(esp_event_handler_register(TB_WIFI_EVENT, 0, &retry_event_handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &got_ip_event_handler, NULL));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));

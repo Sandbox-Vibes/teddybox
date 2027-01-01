@@ -13,8 +13,34 @@
  * (-Wl,--wrap=mbedtls_ssl_conf_ca_chain in main/CMakeLists.txt).
  * mbedtls_ssl_setup() itself can not be used, IDF already wraps it for the
  * dynamic buffers.
+ *
+ * tls_name_unchecked() uses the same place: esp-tls either sends the server
+ * name and checks the certificate against it, or does neither. Relays such as
+ * Tailscale Funnel need the name, but teddyCloud's certificate is issued to
+ * "TeddyCloud Server". So the name is sent and only its mismatch is accepted;
+ * the certificate must still be signed by teddyCloud's CA.
  */
 #include "mbedtls/ssl.h"
+#include "tls_mfl.h"
+
+/* belongs to the connecting task, esp-tls builds the config in it */
+static __thread bool name_unchecked;
+
+void tls_name_unchecked(bool on)
+{
+    name_unchecked = on;
+}
+
+static int accept_name(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
+{
+    (void)ctx;
+    (void)crt;
+    if (depth == 0)
+    {
+        *flags &= ~(uint32_t)MBEDTLS_X509_BADCERT_CN_MISMATCH;
+    }
+    return 0;
+}
 
 void __real_mbedtls_ssl_conf_ca_chain(mbedtls_ssl_config *conf, mbedtls_x509_crt *ca_chain, mbedtls_x509_crl *ca_crl);
 
@@ -27,5 +53,9 @@ void __wrap_mbedtls_ssl_conf_ca_chain(mbedtls_ssl_config *conf, mbedtls_x509_crt
            smaller but teddyCloud's certificate message (2.6 KB) would then have
            to be split over two records, which mbedTLS 2.x does not support */
         mbedtls_ssl_conf_max_frag_len(conf, MBEDTLS_SSL_MAX_FRAG_LEN_4096);
+        if (name_unchecked)
+        {
+            mbedtls_ssl_conf_verify(conf, accept_name, NULL);
+        }
     }
 }

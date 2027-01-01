@@ -22,8 +22,10 @@ void setup_portal_touch(void);
 #define SETUP_LED_PATTERN "fadeblink blue-green slow"
 
 /* runs until settings were saved (then restarts) or nobody used it for
- * SETUP_PORTAL_IDLE_TIMEOUT_MS (then returns, the caller powers off) */
-void setup_portal_run(void);
+ * SETUP_PORTAL_IDLE_TIMEOUT_MS (then returns, the caller powers off).
+ * remote: started from Home Assistant or teddyCloud, not with the ear; then
+ * changes need the small ear (portal_guard.h) */
+void setup_portal_run(bool remote);
 
 /* registers the setup page and API on a running server, used by setup_portal_run and tests */
 esp_err_t setup_portal_register(httpd_handle_t server);

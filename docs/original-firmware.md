@@ -1,219 +1,83 @@
-# What the original firmware tells us
+# Working next to the original firmware
 
-Findings from the flash dump of one box (ESP32-S3, 8 MB flash), original
-firmware `toniebox-esp32-eu` v5.235.0 built with ESP-IDF v5.0.1. No keys,
-passwords, network names or device identifiers are reproduced here.
-
-The original firmware has almost no readable log texts (its own logger), so
-constants like buffer sizes or timings cannot be read from strings. Some of
-them were read from the disassembly, see "Read from the disassembly".
+What TeddyBox needs to know about the original firmware to run next to it on
+the same box (ESP32-S3, 8 MB flash) and to use the same settings, files and
+teddyCloud protocol. Seen on boxes with `toniebox-esp32-eu` v5.235.0 to
+v5.237.0. No keys, passwords, network names or device identifiers are
+reproduced here.
 
 ## Flash layout
 
-| Partition | Offset | Size | Content in the dump |
+| Partition | Offset | Size | Use |
 |---|---|---|---|
 | phy_init | 0xa000 | 4K | RF calibration |
 | nvs | 0xb000 | 16K | settings, WiFi (see below) |
-| assets | 0xf000 | 1408K | FAT: `CERT/` (ca, client, private .der), `FW/sfx.bin` (system sounds, 882 KB), `WWW/` (setup page, the directory entry is damaged in this dump) |
-| otadata | 0x16f000 | 8K | |
-| ota_0 | 0x180000 | 2176K | `toniebox-esp32-pd` v5.235.0 (production firmware, see below) |
-| ota_1 | 0x3a0000 | 2176K | `toniebox-esp32-eu` v5.235.0 |
-| ota_2 | 0x5c0000 | 2176K | `toniebox-esp32-eu` v5.235.0 (identical to ota_1) |
-| coredump | 0x7e0000 | 128K | empty: the original never crashed on this box |
+| assets | 0xf000 | 1408K | FAT: certificates of the box and system sounds |
+| otadata | 0x16f000 | 8K | boot selection |
+| ota_0 | 0x180000 | 2176K | app slot |
+| ota_1 | 0x3a0000 | 2176K | app slot |
+| ota_2 | 0x5c0000 | 2176K | app slot |
+| coredump | 0x7e0000 | 128K | crash dump |
 
-The bootloader is the manufacturer's own (IDF 5.0.1); settings of our bootloader build
-have no effect.
+One slot holds the production app (`toniebox-esp32-pd`), one the normal app
+(`toniebox-esp32-eu`), one is free. Which is which differs between boxes, see
+`TB_OTA` below. The bootloader is the manufacturer's own, settings of our
+bootloader build have no effect.
 
 ## NVS (namespaces and keys)
 
-- `TB_META`: `VERSION`, `FACTORY_RESET`, `FIRST_BOOT_EU`, `SLEEP_ACTIVE`,
-  `HW_REVISION` (6 byte blob, all zero on this box), `CHECKRIDE_PD`
 - `TB_SETTINGS`: `BAT_CRITICAL` 3600, `BAT_LOW_LEVEL_D` 3670,
-  `BAT_LOW_LEVEL_U` 3700 (mV), `LANG_ID`, `FAC_LANG_ID`, `REGION` "EU".
-  v5.235.0 (production) and v5.235.0/v5.236.0 (EU) read and write both
-  languages as u32. A box can also have older entries of the same names as
-  u8, with another value; NVS finds each by its type as long as they are in
-  different pages
-- `TB_OTA`: slot roles `EU` = ota_2, `PD` = ota_0, `HWTEST` = ota_0,
-  `FREE` = ota_1, plus SHA1s and timestamps (`PD_TIME`, `WEB_HTML_TIME`,
-  `SFX_TIME`)
-- `TB_FILES`: `KEY_TIME`, `CERT_TIME`
-- `TB_WIFI`: `INDEX`, `SSID0/1`, `PW0/1` (two stored networks)
-- `nvs.net80211`: IDF WiFi driver data
+  `BAT_LOW_LEVEL_U` 3700 (mV), `LANG_ID`, `FAC_LANG_ID`
+- `TB_OTA`: slot roles `EU`, `PD` and `FREE`
+- `TB_WIFI`: `INDEX`, `SSID0`, `PW0` and so on (stored networks)
 
-The original writes `SLEEP_ACTIVE` to NVS on every sleep/wake (dozens of
-erased entries); TeddyBox avoids NVS writes.
+## teddyCloud protocol
 
-## The production firmware (`toniebox-esp32-pd`, ota_0)
+- `/v1/time`, `/v1/freshness-check`, `/v2/content/`, `/v1/claim/<ruid>`, and
+  RTNL for the live events
+- The names in the original app that the teddyCloud patch replaces are
+  `prod.de.tbs.toys` and `rtnl.bxcl.de`.
+- `/v1/claim/<ruid>` is sent when a figure is placed; teddyCloud marks the
+  figure "claimed" and keeps its cloud auth.
 
-Factory firmware: registers the box and writes figures (`/v1/pd/register`,
-`/v1/pd/tagging`, `/v1/pd/tagging/secret`, `/v1/pd/content/`,
-`/v1/pd/pass`, `/v1/certificate`, host `fcs.tbs.toys`), hardware test mode
-(`HWTEST`, `MSG_TEST_MODE`), uses `ISO15693_WriteSingleBlock`. Not useful
-for TeddyBox and never to be contacted. On a box running TeddyBox in ota_0
-it is overwritten; the dump is then the only copy.
+## Updates of the original firmware
 
-Internal message names (only readable in the pd build):
-`MSG_INIT`, `MSG_BATTERY_LOW`, `MSG_POWER_NEAR_EMPTY`,
-`MSG_ENTER/EXIT_LOW_BATTERY_MODE`, `MSG_ENTER/EXIT_OFFLINE_MODE`,
-`MSG_CHARGER_REMOVED_POWER_EMPTY/OK`, `MSG_DOWNLOAD_FINISHED`,
-`MSG_AP_MODE_EXIT`, `MSG_PULSE_BRIGHTNESS`, `MSG_LONG_ERROR`,
-`LEDSTATE_MAT_RECONNECTING`, `MAT_BATTERY_LOW/OK`; "SD task has been stuck
-for more than %lu ms".
+An update goes into the slot that is free in `TB_OTA`, and `EU` and `FREE`
+swap their roles. On a box with TeddyBox in the free slot, it overwrites
+TeddyBox. The original firmware marks itself as valid afterwards, so booting
+it "on probation" to get back to TeddyBox automatically is not reliable.
 
-## Structure of the original (`toniebox-esp32-eu`)
+## Factory reset of the original firmware
 
-Source files named in the binary:
+Upside down on the charger, both ears 10 s. It erases the stored WiFi and the
+figures' files on the SD card, sets `LANG_ID` back to `FAC_LANG_ID` and
+`TB_WIFI/INDEX` to 0. Certificates, battery thresholds and the firmware slots
+stay. NVS only marks the WiFi entries as erased: the old bytes stay readable
+in a flash dump.
 
-- tasks: `main`, `tb_task`, `tb_task_coop`, `tb_supervisor`, `hmi_task`
-  (ears), `led_task`, `nfc_task`, `sd_task`, `dl_task`, `rtnl_task`
-- buffers: `dl2sd_double_buffer` (download → SD), `sd2pl_double_buffer`
-  (SD → player), `pl2iis_double_buffer` (player → I2S). SD access runs in its
-  own task, decoupled from decoding by double buffers.
-- audio: `CO3100.c` (DAC3100), `pcm_handler.c`, `sfx.c`, and a bundled
-  libopus with **only the CELT part** (`celt/*.c` + `src/opus_decoder.c`, no
-  SILK): the figures' audio files are CELT only.
-- sensors: `mems.c` with **`LIS3DH.c` and `MMA8451.c`**: there are box
-  variants with an MMA8451 accelerometer (TeddyBox supports LIS3DH only).
-- NFC: `trf7962a.c`, `iso15693.c`, `nxp_icode_slix.c`
-- network: `net.c`, `netman.c`, `wifi.c`, `tbs.c`, `ota_tbs.c`,
-  `http_client.c`, `tcpclient.c`; setup hotspot name `Toniebox-%02X%02X`,
-  setup page `/assets/www/index.html` with `/toniebox.js`
+The next start is the slot in `TB_OTA/PD`. If TeddyBox is in that slot, it
+starts instead, without stored WiFi and without the figures' files.
 
-## Cloud requests of the original
+## Hardware and audio files
 
-`/v1/time`, `/v1/freshness-check`, `/v1/content/`, `/v2/content/`,
-`/v1/claim/`, `/v1/log`, `/v1/ota/%d?cv=%lu`, header `X-Toniebox: %s`;
-hosts `prod.de.tbs.toys`, `rtnl.bxcl.de` (RTNL live log). teddyCloud
-implements all of them (`handleCloudClaim`, `handleCloudLog`, RTNL decoding).
+- There are boxes with an LIS3DH and boxes with an MMA8451 accelerometer.
+  TeddyBox supports the LIS3DH only.
+- The figures' audio files use only the CELT part of Opus.
+- The battery is measured on ADC1 channel 8 (GPIO9). TeddyBox uses 6 dB
+  attenuation: the range reaches the 4.7 V seen on the station.
 
-`/v1/claim/<ruid>` is sent when a figure is placed; teddyCloud marks the figure
-"claimed" and keeps its cloud auth. TeddyBox did not send it before.
+## SD card
 
-There is no request for the account: nothing for household, registration,
-pairing or reset. The setup page only takes WiFi (network list as
-`{"security":..,"name":..}`, form fields `__SL_P_US*` in the style of the
-CC3200 SimpleLink page). The box is linked to a household between the Tonies
-app and the cloud, not by the box (issue #172).
-
-## v5.236.0 and self-updates (second dump, 2026-12)
-
-A second dump (patched for teddyCloud, no TeddyBox installed)
-shows the original firmware after an update of its own:
-
-- ota_0 `toniebox-esp32-pd` v5.235.0, ota_1 `toniebox-esp32-eu`
-  **v5.236.0**, ota_2 `toniebox-esp32-eu` v5.235.0; all built with
-  ESP-IDF v5.0.1. Same cloud paths in both EU versions.
-- The update went into the slot that was free before: NVS now has
-  `TB_OTA/EU = ota_1`, `FREE = ota_2`. On a box with TeddyBox in the free
-  slot, an update of the original firmware overwrites TeddyBox.
-- The newest otadata entry (seq 0x11, ota_1) is `VALID`. Only the running
-  app writes that state, so the original firmware confirms itself after an
-  update (its binary contains the state names `PENDING_VERIFY`,
-  `UNDEFINED`). When it does that is not known; booting it "on probation"
-  to get back to TeddyBox automatically is therefore not reliable.
-- `FACTORY_RESET` in `TB_META` only appears in the PD app, not in the EU
-  app: it is a production flag, not the factory reset by ear gesture. For
-  what that reset changes, see "Factory reset" below.
-- `HW_REVISION` is not all zero in this dump.
-
-## Read from the disassembly (v5.236.0, 2026-12-23)
-
-Static reading of `toniebox-esp32-eu` v5.236.0 from an unpatched dump;
-nothing here was measured or tried on the box.
-
-**Ears and position (`hmi_task.c`)**, the times are in the code:
-
-| Condition | Result in the code |
-|---|---|
-| one ear held 3 s | an event of its own, once per press |
-| both ears held 5 s, box not upside down | one event |
-| both ears held 10 s, box upside down | one of two events, chosen by the level of an input |
-
-The two 10 s events were followed: without the charger it is a restart, on
-the charger the factory reset (next section). Interpretation, not followed:
-5 s is the WiFi setup / offline mode. The meaning of the 3 s event is not
-known.
-
-**Factory reset** (upside down, on the charger, both ears 10 s), in this order:
-
-1. The boot slot is set to the one named by `TB_OTA/PD` (`ota_0` as
-   delivered, the production firmware). If that fails, the reset stops here.
-2. `TB_WIFI`: `SSID0`-`SSID6` and `PW0`-`PW6` are erased, `INDEX` is set to 0.
-3. SD card: everything in `content/` is deleted, except folders whose name is
-   a hex number from `00000000` to `00000003` (the languages of the system
-   sounds), then everything in `trashcan/`. This ends after 10 minutes at
-   the latest.
-4. The settings kept in RTC memory (volume and others) are cleared.
-5. `TB_META/FIRST_BOOT_EU` is set to 1, then the box switches off.
-
-The reset routine does not touch the region and the battery thresholds in
-`TB_SETTINGS`, the certificates in the assets partition, the firmware slots
-themselves, or other folders on the SD card. Whether a message goes to the
-server before was not checked; nothing in the known requests refers to the
-household.
-
-The next start is therefore the production firmware, not the EU firmware.
-What it does then (probably WiFi setup and loading the EU firmware again) was
-not followed. It uses the host `fcs.tbs.toys`. With TeddyBox in the slot
-`TB_OTA/PD` points to, TeddyBox would start instead, without stored WiFi and
-without the figures' files.
-
-Measured on a box with v5.237.0 (issue #172, NVS and `otadata` before and
-after the reset; the box had only the original firmware):
-
-- `TB_SETTINGS/LANG_ID` went back to the value of `FAC_LANG_ID`. This was not
-  seen in the disassembly of v5.236.0.
-- `TB_META/FIRST_BOOT_EU` went from 0 to 1 and `TB_WIFI/INDEX` from 1 to 0,
-  as in the steps above.
-- One `otadata` entry went from seq 0x1b to 0x1e, which selects `ota_2`. On that box
-  the production firmware is in `ota_2`, which fits step 1.
-
-**Audio (`CO3100.c`, `pcm_handler.c`, `pl_task.c`)**
-
-- DAC clock registers: see "DAC3100 clocks" below. Processing block PRB_P25.
-- The 16 volume steps for speaker and headphones are identical to
-  `vol_table_spk` and `vol_table_hp` in `dac3100.c`.
-- Speaker and headphones each have their own current step and their own
-  maximum step. An ear press changes only the output in use, switching the
-  output applies the stored step of the new one. Both start at step 8 (0 to
-  15) and are kept in RTC memory during sleep. TeddyBox has one volume for
-  both so far (#197).
-- Ear press sounds come from the DAC's beep generator, 20 ms each: 500 Hz
-  down, 800 Hz up, twice 300 Hz at the lowest step, twice 1000 Hz at the
-  highest.
-- **Charger sound** (same in v5.235.0): not a file but two tones from the
-  beep generator, rising: 587 Hz (D5) for 95 ms, then 880 Hz (A5) for
-  1470 ms, started 100 ms after the first. The first tone is constant, the
-  second fades out: the beep level is lowered in single steps down to the
-  minimum over its length. Played when the charger is connected, after the
-  input was stable for 1000 ms; no sound when it is removed. In one state of
-  the main task (not identified) it is put off until later. Not compared by
-  ear or with a recording yet (#112).
-- I2S: master, BCLK GPIO 11, WS 12, data 10, no MCLK, 2 DMA descriptors of
-  320 frames, set up at 16 kHz first.
-- The buffer between player and I2S holds at most 18432 bytes, about 96 ms at
-  48 kHz stereo. A decode step of more than 30 ms is logged.
-
-**Not looked at:** sleep times, NFC polling, WiFi retries, the charging
-logic, the charger sound of a box that is off, and the steps of a
-self-update.
-
-## SD card layout of the original
-
-- `content/<dir>/<file>.tmp`: downloads go to a `.tmp` file that is renamed
+- `content/<dir>/<file>.tmp`: a download goes to a `.tmp` file that is renamed
   when complete, so a partial download never looks like a figure
-- `trashcan/`: removed content
-- `badblock`: list of bad SD blocks
-- `update/sfx.bin`: system sounds update from the SD card
-- `PM1.LOG`, `PM2.LOG`: logs of the original firmware
+- `content/00000000` to `00000003`: the system sounds, one folder per language
 
 ## Used in TeddyBox
 
 - battery thresholds and language from NVS (read only)
 - LIS3DH click configuration (slap) and the system sounds from the assets
 - certificates from the assets
-- `.tmp` downloads (since this analysis)
+- `.tmp` downloads
 - `/v1/claim` implemented but off by default (`claim = 1`): teddyCloud
   forwards claims to the manufacturer cloud when its cloud access is on, which
   would report every placed figure; Home Assistant shows the figure anyway
@@ -230,9 +94,3 @@ test tone file showed strong spurs below high tones (12.5 kHz -> 10.3 kHz,
 16 kHz -> 6.8 kHz, 6.3-10 kHz with a spur 2.4 kHz below) while the decoded
 PCM was clean. Now R=2, J=32, NDAC 2, MDAC 8, DOSR 128 (98.3 / 49.152 / 6.144
 MHz at 48 kHz).
-
-The original firmware (v5.236.0, `CO3100.c`) writes exactly the former values
-(registers 5/6/7/8/11/12/13/14 = 0x96, 0x20, 0, 0, 0x84, 0x86, 1, 0), so at
-48 kHz it runs the chip outside the data sheet limits itself. The spurs were
-only recorded with TeddyBox, not with the original. No reason to go back.
-

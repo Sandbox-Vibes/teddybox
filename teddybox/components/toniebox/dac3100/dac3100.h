@@ -223,11 +223,10 @@ int dac3100_volume_step(int percent, int dir);
 /* DAC digital volume of that step for the current output, 0.5 dB units */
 int dac3100_volume_half_db(int percent);
 
-esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length);
-esp_err_t dac3100_beep(uint16_t index, uint32_t length);
-/* a tone at the volume's beep level; returns its number for dac3100_tone_fade,
-   which lowers the level while it runs (false: another beep has started) */
-uint32_t dac3100_tone(uint32_t freq_hz, uint32_t ms);
+/* a tone at the volume's beep level (soft: at that of three volume steps
+   lower); returns its number for dac3100_tone_fade, which lowers the level
+   while it runs (false: another tone has started) */
+uint32_t dac3100_tone(uint32_t freq_hz, uint32_t ms, bool soft);
 bool dac3100_tone_fade(uint32_t tone, uint32_t elapsed_ms, uint32_t total_ms);
 esp_err_t dac3100_dump_reg(enum PAGE page, uint8_t reg);
 uint8_t dac3100_headset_detected(void);

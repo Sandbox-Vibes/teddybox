@@ -35,7 +35,7 @@ BOX = "a1b2c3d43a7f"
 W, H = 390, 860
 
 CONFIG = {
-    "wifi_ssid": "HomeNet", "cloud_host": "teddycloud.local", "cloud_port": 443, "tc_web_port": 80, "ca_custom": True,
+    "wifi_ssid": "HomeNet", "cloud_host": "teddycloud.local", "cloud_port": 443, "cloud_host_away": "", "cloud_port_away": 443, "tc_web_port": 80, "ca_custom": True,
     "ca": {"name": "TeddyCloud Root CA", "until": "2045-01-01", "flash": False, "teddycloud": True},
     "boxine_ca": {"name": "Manufacturer CA", "until": "2040-12-31", "flash": True, "teddycloud": False},
     "mqtt_host": "", "mqtt_port": 1883, "mqtt_user": "", "mqtt_pass_set": False,

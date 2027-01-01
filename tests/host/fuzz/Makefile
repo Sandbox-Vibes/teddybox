@@ -12,7 +12,7 @@ CJSON := $(IDF)/components/json/cJSON
 CC := clang
 FLAGS := -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -I$(MAIN) -I../stub
 FUZZ_SECONDS ?= 60
-NAMES := mdns http ha_command freshness ogg tonie_names settings celt taf_read charge $(if $(wildcard $(CJSON)/cJSON.c),portal tc_json)
+NAMES := mdns http ha_command freshness ogg tonie_names settings celt taf_read charge nfc $(if $(wildcard $(CJSON)/cJSON.c),portal tc_json)
 
 all: $(addprefix fuzz_,$(NAMES))
 
@@ -48,12 +48,18 @@ taf_read_copy.c: $(MAIN)/playback.c
 fuzz_taf_read: fuzz_taf_read.c taf_read_copy.c $(MAIN)/ogg_pos.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c
 	$(CC) $(FLAGS) -fno-sanitize=function,shift -Wno-format -I../stub_rtos -I$(MAIN)/proto -I$(MAIN)/proto/proto $(filter-out taf_read_copy.c,$^) -o $@
 
+# the reader task and the driver of the reader chip
+TRF := ../../../teddybox/components/trf7962a
+fuzz_nfc: fuzz_nfc.c $(MAIN)/nfc.c $(TRF)/src/trf7962a.c $(TRF)/include/trf7962a.h $(wildcard stub_nfc/*.h stub_nfc/*/*.h)
+	cp $(MAIN)/nfc.c nfc_copy.c
+	$(CC) -Istub_nfc -I$(TRF)/include -I../nfc_sim/stub $(FLAGS) -w -include esp_timer.h fuzz_nfc.c $(TRF)/src/trf7962a.c -o $@
+
 # the setup page's API with the SD card and the heap of box_sim
 portal_copy.c: $(MAIN)/setup_portal.c
 	sed '/^\/\* answers every DNS A query/,$$d' $< > $@
 	echo 'void portal_restarted(void) { reset_requested = false; }' >> $@
 PORTAL_FLAGS := $(FLAGS) -DCJSON_NESTING_LIMIT=16 -fno-sanitize=function,shift -w -D_GNU_SOURCE -Istub_portal -I$(CJSON) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I../../../teddybox/components/toniebox/dac3100 -I../stub_board
-fuzz_portal: fuzz_portal.c portal_copy.c $(MAIN)/tonies_portal.c $(MAIN)/tonie_names.c $(MAIN)/safe_file.c $(MAIN)/settings.c $(CJSON)/cJSON.c $(MAIN)/discharge_model.c ../../../teddybox/components/toniebox/dac3100/speaker_eq.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c ../box_sim/sd.c ../box_sim/heap.c $(wildcard stub_portal/*.h)
+fuzz_portal: fuzz_portal.c portal_copy.c $(MAIN)/portal_guard.c $(MAIN)/tonies_portal.c $(MAIN)/tonie_names.c $(MAIN)/safe_file.c $(MAIN)/settings.c $(CJSON)/cJSON.c $(MAIN)/discharge_model.c ../../../teddybox/components/toniebox/dac3100/speaker_eq.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c ../box_sim/sd.c ../box_sim/heap.c $(wildcard stub_portal/*.h)
 	@mkdir -p build_portal
 	for f in $(filter %.c,$^); do case $$f in fuzz_portal.c|../box_sim/*|*/cJSON.c) i=;; *) i="-include ../box_sim/sim_io.h";; esac; \
 	  $(CC) $(PORTAL_FLAGS) $$i -c $$f -o build_portal/$$(basename $$f .c).o || exit 1; done
@@ -72,5 +78,5 @@ run-%: fuzz_%
 	@! ls crash-* leak-* timeout-* oom-* 2>/dev/null | grep -q .
 
 clean:
-	rm -f $(addprefix fuzz_,$(NAMES)) taf_read_copy.c portal_copy.c
+	rm -f $(addprefix fuzz_,$(NAMES)) taf_read_copy.c portal_copy.c nfc_copy.c
 	rm -rf build_portal

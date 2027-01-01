@@ -68,9 +68,8 @@ static void dac_give(const bool *taken)
 #define DAC_LOCK() __attribute__((cleanup(dac_give))) const bool dac_taken = dac_take()
 
 /*
- * Output and volume handling as in the original firmware (main/audio/CO3100.c
- * of v5.235.0, read from the flash dump): 16 volume steps per output, set as
- * DAC digital volume in 0.5 dB units, speaker gets (L+R)/2, the unused output
+ * Output and volume handling as in the original firmware: 16 volume steps per
+ * output, set as DAC digital volume in 0.5 dB units, speaker gets (L+R)/2, the unused output
  * is powered down. No biquads and no DRC are programmed there either.
  */
 static const int8_t vol_table_spk[DAC3100_VOL_STEPS] = {-40, -37, -34, -31, -28, -25, -22, -18, -15, -12, -9, -6, -3, 0, 3, 5};
@@ -87,49 +86,13 @@ static dac3100_output_t cur_output = DAC3100_OUT_NONE;
 static int cur_volume = 50;
 static bool cur_muted = true;
 static uint8_t beep_level = 0x3F;
+static uint8_t beep_level_soft = 0x3F; /* of three volume steps lower */
 static uint32_t beep_count; /* started beeps, to notice that another one took over */
 static speaker_eq_t cur_eq = SPEAKER_EQ_DEFAULT;
 static uint8_t cur_data_path = 0x14; /* DACs off */
 
 /* Opus always decodes to 48 kHz, that is all the box ever plays */
 #define SPEAKER_EQ_FS 48000.0
-
-uint16_t ofwButtonFreqTable[5][4][2] = {
-    {
-        // 16000
-        {0x278A, 0x79BD}, //+
-        {0x30F9, 0x763F}, //++
-        {0x18F5, 0x7D87}, //-
-        {0x0F0A, 0x7F1A}  //--
-    },
-    {
-        // 22050
-        {0x1CEA, 0x7CB1}, //+
-        {0x23F9, 0x7AD5}, //++
-        {0x122A, 0x7EB2}, //-
-        {0x0AED, 0x7F87}  //--
-    },
-    {
-        // 32000
-        {0x1404, 0x7E6D}, //+
-        {0x18F7, 0x7D8A}, //++
-        {0x0C8A, 0x7F61}, //-
-        {0x0788, 0x7FC7}  //--
-    },
-    {
-        // 44100
-        {0x0E8D, 0x7F2B}, //+
-        {0x122C, 0x7EB4}, //++
-        {0x091B, 0x7FAC}, //-
-        {0x0578, 0x7FE2}  //--
-    },
-    {
-        // 48000
-        {0x0D60, 0x7F4D}, //+
-        {0x10B4, 0x7EE7}, //++
-        {0x085E, 0x7FB9}, //-
-        {0x0506, 0x7FE6}  //--
-    }};
 
 audio_hal_func_t AUDIO_CODEC_DAC3100_DEFAULT_HANDLE = {
     .audio_codec_initialize = dac3100_init,
@@ -252,7 +215,7 @@ uint8_t dac3100_overflow_flags(void)
     return val & (DAC3100_OVF_LEFT | DAC3100_OVF_RIGHT | DAC3100_OVF_SHIFTER);
 }
 
-esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length)
+static void dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length, uint8_t level)
 {
     DAC_LOCK();
     beep_count++;
@@ -269,18 +232,16 @@ esp_err_t dac3100_beep_generate(uint16_t sin, uint16_t cos, uint32_t length)
     dac3100_write_reg(BEEP_COS_LSB, cos);
 
     dac3100_write_reg(BEEP_R_GEN, 0x80);              /* right beep volume follows left */
-    dac3100_write_reg(BEEP_L_GEN, 0x80 | beep_level); /* start */
-
-    return ESP_OK;
+    dac3100_write_reg(BEEP_L_GEN, 0x80 | level); /* start */
 }
 
-uint32_t dac3100_tone(uint32_t freq_hz, uint32_t ms)
+uint32_t dac3100_tone(uint32_t freq_hz, uint32_t ms, bool soft)
 {
     DAC_LOCK();
     /* sin/cos of 2 pi f / fs in Q15, length in samples */
     float w = 2.0f * (float)M_PI * freq_hz / (float)SPEAKER_EQ_FS;
     dac3100_beep_generate((uint16_t)lroundf(sinf(w) * 32767.0f), (uint16_t)lroundf(cosf(w) * 32767.0f),
-                          (uint32_t)SPEAKER_EQ_FS / 1000 * ms);
+                          (uint32_t)SPEAKER_EQ_FS / 1000 * ms, soft ? beep_level_soft : beep_level);
     return beep_count;
 }
 
@@ -297,13 +258,6 @@ bool dac3100_tone_fade(uint32_t tone, uint32_t elapsed_ms, uint32_t total_ms)
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
     dac3100_write_reg(BEEP_L_GEN, 0x80 | level);
     return true;
-}
-
-esp_err_t dac3100_beep(uint16_t index, uint32_t length)
-{
-    uint16_t(*pBeep)[2] = ofwButtonFreqTable[4];
-
-    return dac3100_beep_generate(pBeep[index][0], pBeep[index][1], length);
 }
 
 esp_err_t dac3100_init(audio_hal_codec_config_t *cfg)
@@ -491,14 +445,20 @@ int dac3100_volume_half_db(int percent)
     return step_half_db(table, dac3100_volume_index(percent));
 }
 
+/* beep level follows the volume, as in the original (1 dB units, 2 = 0 dB) */
+static uint8_t beep_level_for(int half_db)
+{
+    return half_db < -43 ? 45 : (half_db >= 1 ? 0 : 2 - half_db);
+}
+
 static void dac3100_apply_volume(void)
 {
     const int8_t *table = cur_output == DAC3100_OUT_HEADPHONE ? vol_table_hp : vol_table_spk;
     int idx = dac3100_volume_index(cur_volume);
     int8_t v = step_half_db(table, idx);
 
-    /* beep level follows the volume, as in the original (1 dB units, 2 = 0 dB) */
-    beep_level = v < -43 ? 45 : (v >= 1 ? 0 : 2 - v);
+    beep_level = beep_level_for(v);
+    beep_level_soft = beep_level_for(step_half_db(table, idx > 3 ? idx - 3 : 0));
 
     dac3100_write_reg(PAGE_CONTROL, SERIAL_IO);
     dac3100_write_reg(DAC_VOL_L_CTRL, (uint8_t)v);

@@ -20,6 +20,7 @@
 #include "mbedtls/x509_crt.h"
 
 #include "setup_portal.h"
+#include "portal_guard.h"
 #include "bootsel.h"
 #include "tonies_portal.h"
 #include "backup.h"
@@ -156,6 +157,8 @@ static esp_err_t page_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     /* stored gzip compressed (CMakeLists.txt): every browser takes that */
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    /* not inside another page, which could guide the clicks */
+    httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
     return httpd_resp_send(req, (const char *)setup_html_start, setup_html_end - setup_html_start);
 }
 
@@ -301,7 +304,9 @@ static esp_err_t cloudcheck_post(httpd_req_t *req)
     const char *host = j ? cJSON_GetStringValue(cJSON_GetObjectItem(j, "host")) : NULL;
     cJSON *port = j ? cJSON_GetObjectItem(j, "port") : NULL;
     const settings_t *s = settings_get();
-    bool ok = cloud_check_start(host ? host : s->cloud_host, cJSON_IsNumber(port) ? (uint16_t)port->valueint : s->cloud_port);
+    bool away = j && cJSON_IsTrue(cJSON_GetObjectItem(j, "away"));
+    bool ok = cloud_check_start(host ? host : away ? s->cloud_host_away : s->cloud_host,
+                                cJSON_IsNumber(port) ? (uint16_t)port->valueint : away ? s->cloud_port_away : s->cloud_port, away);
     cJSON_Delete(j);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, ok ? "{\"ok\":true}" : "{\"ok\":false}");
@@ -345,6 +350,8 @@ static esp_err_t config_handler(httpd_req_t *req)
     cJSON_AddStringToObject(j, "wifi_ssid", ssid);
     cJSON_AddStringToObject(j, "cloud_host", s->cloud_host);
     cJSON_AddNumberToObject(j, "cloud_port", s->cloud_port);
+    cJSON_AddStringToObject(j, "cloud_host_away", s->cloud_host_away);
+    cJSON_AddNumberToObject(j, "cloud_port_away", s->cloud_port_away);
     cJSON_AddNumberToObject(j, "tc_web_port", s->tc_web_port);
     cJSON_AddBoolToObject(j, "ca_custom", !strcmp(s->ca_path, CA_FILE) && stat(CA_FILE, &st) == 0);
     /* the CA files in use, also the one in flash */
@@ -410,6 +417,7 @@ static esp_err_t config_handler(httpd_req_t *req)
     snprintf(buf, sizeof(buf), "TeddyBox-%02X%02X", mac[4], mac[5]);
     cJSON_AddStringToObject(j, "ap_ssid", buf);
     cJSON_AddStringToObject(j, "net_mode", in_home_net ? "lan" : "ap");
+    cJSON_AddBoolToObject(j, "remote", portal_remote());
     cJSON_AddStringToObject(j, "update_repo", TEDDYBOX_REPO);
     if (in_home_net)
     {
@@ -702,6 +710,7 @@ static esp_err_t save_handler(httpd_req_t *req)
     /* cut to the size of its field, a password would just not work */
     const struct { const char *key; size_t size; } fields[] = {
         {"wifi_ssid", sizeof(ssid)}, {"wifi_pass", sizeof(wpass)}, {"cloud_host", sizeof(s->cloud_host)},
+        {"cloud_host_away", sizeof(s->cloud_host_away)},
         {"mqtt_host", sizeof(s->mqtt_host)}, {"mqtt_user", sizeof(s->mqtt_user)}, {"mqtt_pass", sizeof(s->mqtt_pass)},
         {"mqtt_topic", sizeof(s->mqtt_topic)}, {"ha_discovery_prefix", sizeof(s->ha_discovery_prefix)}, {"timezone", sizeof(s->timezone)}};
     for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
@@ -720,7 +729,11 @@ static esp_err_t save_handler(httpd_req_t *req)
     char chost[sizeof(s->cloud_host)] = "", mhost[sizeof(s->mqtt_host)] = "";
     get_str(o, "cloud_host", chost, sizeof(chost));
     get_str(o, "mqtt_host", mhost, sizeof(mhost));
-    if (!valid_host(chost) || !valid_host(mhost))
+    /* an older page does not send it: keep it */
+    char ahost[sizeof(s->cloud_host_away)];
+    memcpy(ahost, s->cloud_host_away, sizeof(ahost));
+    bool has_away = get_str(o, "cloud_host_away", ahost, sizeof(ahost));
+    if (!valid_host(chost) || !valid_host(mhost) || (has_away && !valid_host(ahost)))
     {
         cJSON_Delete(o);
         return send_result(req, false, L("Invalid address, only an IP or host name without http:// and path", "Ungültige Adresse, bitte nur IP oder Hostnamen ohne http:// und Pfad"));
@@ -739,6 +752,19 @@ static esp_err_t save_handler(httpd_req_t *req)
     {
         cJSON_Delete(o);
         return send_result(req, false, L("Invalid time zone", "Ungültige Zeitzone"));
+    }
+    /* the stored password only goes to the broker it was entered for: anybody
+       who can open the page could have it sent to an address of his */
+    const char *mp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "mqtt_pass"));
+    const char *mu = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "mqtt_user"));
+    int mport = s->mqtt_port;
+    get_int(o, "mqtt_port", 1, 65535, &mport);
+    if (mhost[0] && s->mqtt_pass[0] && !(mp && mp[0]) && (mu ? mu[0] : s->mqtt_user[0]) &&
+        (strcasecmp(mhost, s->mqtt_host) || mport != s->mqtt_port))
+    {
+        cJSON_Delete(o);
+        return send_result(req, false, L("New MQTT server: please enter the MQTT password again",
+                                         "Neuer MQTT-Server: bitte das MQTT-Passwort noch einmal eingeben"));
     }
     /* same network and no new password: keep what is stored */
     if (ssid[0] && (strcmp(ssid, last) || wpass[0]))
@@ -760,6 +786,11 @@ static esp_err_t save_handler(httpd_req_t *req)
         s->tc_web_port = v;
     }
     s->cloud_enabled = s->cloud_host[0] != 0;
+    memcpy(s->cloud_host_away, ahost, sizeof(ahost));
+    if (get_int(o, "cloud_port_away", 1, 65535, &v))
+    {
+        s->cloud_port_away = v;
+    }
 
     memcpy(s->mqtt_host, mhost, sizeof(mhost));
     if (get_int(o, "mqtt_port", 1, 65535, &v))
@@ -1092,14 +1123,14 @@ static esp_err_t ofwpatch_get(httpd_req_t *req)
     cJSON_AddBoolToObject(j, "port_ok", s->cloud_port == 443);
     /* suggestion: the teddyCloud address, if short enough */
     cJSON_AddStringToObject(j, "suggest", ofw_patch_host_valid(s->cloud_host) ? s->cloud_host : "");
-    cJSON_AddBoolToObject(j, "unlocked", backup_unlocked());
+    cJSON_AddBoolToObject(j, "unlocked", backup_unlocked(req));
     return send_json(req, j);
 }
 
 static esp_err_t ofwpatch_post(httpd_req_t *req)
 {
     touch();
-    if (!backup_unlocked())
+    if (!backup_unlocked(req))
     {
         return send_result(req, false, L("Release first: \"Release backup\" and press the small ear",
                                          "Erst freigeben: „Sicherung freigeben“ und das kleine Ohr drücken"));
@@ -1140,7 +1171,7 @@ static esp_err_t reset_get(httpd_req_t *req)
     cJSON_AddBoolToObject(j, "incomplete", factory_reset_incomplete(&sd));
     cJSON_AddBoolToObject(j, "incomplete_sd", sd);
     cJSON_AddBoolToObject(j, "backup_on_sd", stat("/sdcard/teddybox_backup", &st) == 0);
-    cJSON_AddBoolToObject(j, "unlocked", backup_unlocked());
+    cJSON_AddBoolToObject(j, "unlocked", backup_unlocked(req));
     return send_json(req, j);
 }
 
@@ -1154,7 +1185,7 @@ static esp_err_t reset_post(httpd_req_t *req)
     {
         return ESP_OK;
     }
-    if (!backup_unlocked())
+    if (!backup_unlocked(req))
     {
         return send_result(req, false, L("Release first: \"Release backup\" and press the small ear",
                                          "Erst freigeben: „Sicherung freigeben“ und das kleine Ohr drücken"));
@@ -1216,7 +1247,7 @@ esp_err_t setup_portal_register(httpd_handle_t server)
     };
     for (int i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {
-        esp_err_t err = httpd_register_uri_handler(server, &uris[i]);
+        esp_err_t err = portal_register(server, &uris[i]);
         if (err != ESP_OK)
         {
             return err;
@@ -1417,7 +1448,7 @@ static bool connect_home_net(void)
     return false;
 }
 
-void setup_portal_run(void)
+void setup_portal_run(bool remote)
 {
     esp_log_level_set(TAG, ESP_LOG_INFO);
     charge_awake(); /* WiFi loads the battery: no readings for "full" */
@@ -1458,6 +1489,7 @@ void setup_portal_run(void)
     hc.max_open_sockets = 5;       /* phones open many connections */
     hc.lru_purge_enable = true;
     hc.max_uri_handlers = 40 + SDLOG_URIS;      /* setup + backup + tonies (+ TAF encoder) + crash log + online update + OFW patch + check + reset */
+    portal_guard_init(remote, mdns_host, in_home_net ? lan_ip : AP_IP, &saved);
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &hc) != ESP_OK || setup_portal_register(server) != ESP_OK)
     {
@@ -1570,5 +1602,8 @@ void setup_portal_run(void)
     ESP_LOGI(TAG, "Settings saved, restarting");
     /* let the response reach the phone */
     vTaskDelay(pdMS_TO_TICKS(1500));
+    /* an upload can still run next to an online update that is done: it ends
+       first, the restart must not cut off a write to the card */
+    httpd_stop(server);
     esp_restart();
 }

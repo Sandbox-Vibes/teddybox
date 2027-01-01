@@ -320,6 +320,7 @@ static uint8_t *make_taf(size_t *len, uint32_t id)
     *len = n;
     return p;
 }
+static size_t came; /* so much of the body of the last request arrived before the connection broke */
 static cJSON *ask(int method, const char *uri, const char *query, const uint8_t *body, size_t len, bool cut_off)
 {
     const httpd_uri_t *u = NULL;
@@ -332,11 +333,11 @@ static cJSON *ask(int method, const char *uri, const char *query, const uint8_t 
         BUG("no %s", uri);
     }
     in = body;
-    in_len = cut_off ? sim_rnd(len + 1) : len;
+    in_len = came = cut_off ? sim_rnd(len + 1) : len;
     piece = 1 + sim_rnd(8000);
     timeouts = sim_rnd(4) == 0;
     out_len = 0;
-    httpd_req_t req = {.content_len = len, .query = query};
+    httpd_req_t req = {.content_len = len, .query = query, .uri = u->uri, .method = u->method, .user_ctx = u->user_ctx, .host = "192.168.1.9"};
     NOTE("%s?%s (%zu bytes%s)", uri, query, len, cut_off ? ", cut off" : "");
     serving = true;
     last_used = esp_timer_get_time();
@@ -396,7 +397,10 @@ static void request(void)
     case 7:
         snprintf(q, sizeof(q), "uid=E00403500000000%d", uid);
         snprintf(b, sizeof(b), "Figure %u", sim_rnd(1000));
-        ok(ask(HTTP_POST, "/api/tonie/alias", q, (uint8_t *)b, strlen(b), cut_off));
+        if (ok(ask(HTTP_POST, "/api/tonie/alias", q, (uint8_t *)b, strlen(b), cut_off)) && came < strlen(b))
+        {
+            BUG("saved a name of which only %zu of %zu bytes arrived", came, strlen(b));
+        }
         break;
     case 8:
         cJSON_Delete(ask(HTTP_GET, "/api/scan", "", (uint8_t *)"net", 3, false));
@@ -565,7 +569,7 @@ static void one_round(void)
         way = H_AWAY; /* an update that fails does not end the setup mode */
         pthread_create(&t, NULL, hands, NULL);
     }
-    setup_portal_run();
+    setup_portal_run(sim_rnd(2));
     if (going)
     {
         pthread_exit(NULL);

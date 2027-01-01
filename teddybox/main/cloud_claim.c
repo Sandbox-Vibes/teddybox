@@ -131,7 +131,7 @@ void cloud_claim_step(bool cloud_available)
         return;
     }
     TickType_t age = xTaskGetTickCount() - claim.since;
-    if (age >= pdMS_TO_TICKS(CLAIM_GIVE_UP_MS) || active_backend != BACKEND_TEDDYCLOUD)
+    if (age >= pdMS_TO_TICKS(CLAIM_GIVE_UP_MS) || active_backend == BACKEND_BOXINE)
     {
         claim.pending = false;
     }

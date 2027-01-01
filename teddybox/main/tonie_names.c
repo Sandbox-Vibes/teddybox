@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,12 +20,15 @@ bool tonie_names_close(void)
     return __atomic_load_n(&reading, __ATOMIC_SEQ_CST) == 0;
 }
 
-int tonie_names_load(const char *path, tonie_name_t *a, int max)
+/* -1: there may be names, but they cannot be read now (no memory, too many
+   open files, card error) */
+static int load(const char *path, tonie_name_t *a, int max)
 {
+    errno = 0;
     FILE *f = fopen(path, "r");
     if (!f)
     {
-        return 0;
+        return errno == ENOENT ? 0 : -1;
     }
     int n = 0;
     char line[TONIE_NAME_LEN + 24];
@@ -49,8 +53,15 @@ int tonie_names_load(const char *path, tonie_name_t *a, int max)
         tonie_names_clean(a[n].name, sizeof(a[n].name));
         n++;
     }
+    bool bad = ferror(f);
     fclose(f);
-    return n;
+    return bad ? -1 : n;
+}
+
+int tonie_names_load(const char *path, tonie_name_t *a, int max)
+{
+    int n = load(path, a, max);
+    return n < 0 ? 0 : n;
 }
 
 const char *tonie_names_find(const tonie_name_t *a, int n, uint64_t uid)
@@ -110,7 +121,13 @@ bool tonie_names_set(const char *path, uint64_t uid, const char *name)
     {
         return false;
     }
-    int n = tonie_names_load(path, a, TONIE_NAMES_MAX);
+    int n = load(path, a, TONIE_NAMES_MAX);
+    if (n < 0)
+    {
+        /* writing now would leave only this one name in the file */
+        free(a);
+        return false;
+    }
     int i = 0;
     while (i < n && a[i].uid != uid)
     {
@@ -155,6 +172,10 @@ bool tonie_names_set(const char *path, uint64_t uid, const char *name)
         ok = fclose(f) == 0 && ok;
     }
     free(a);
+    if (f && !ok)
+    {
+        unlink(tmp); /* incomplete (card full): the next start would take it over */
+    }
     if (ok)
     {
         ok = safe_file_replace(tmp, path);

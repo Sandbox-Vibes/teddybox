@@ -35,7 +35,7 @@ static cloud_check_item_t it[CC_COUNT];
 
 static void run(const char *host, uint16_t port)
 {
-    check("check starts", cloud_check_start(host, port));
+    check("check starts", cloud_check_start(host, port, false));
     for (int i = 0; i < 600 && cloud_check_get(it, NULL); i++)
     {
         vTaskDelay(pdMS_TO_TICKS(100));

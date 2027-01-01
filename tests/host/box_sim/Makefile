@@ -1,7 +1,7 @@
 # the box's playback and cloud code as a whole on the PC, see sim.c
 MAIN := ../../../teddybox/main
 TB := ../../../teddybox/components/toniebox
-FW := $(addprefix $(MAIN)/,playback.c pb_pipe_own.c audio_pipe.c readahead.c taf_verify.c mempeak.c ogg_pos.c cloud.c cloud_download.c cloud_resume.c cloud_claim.c cloud_http.c cloud_time.c tls_slot.c tls_write.c proto/protobuf-c.c proto/proto/toniebox.pb.taf-header.pb-c.c)
+FW := $(addprefix $(MAIN)/,playback.c tones.c pb_pipe_own.c audio_pipe.c readahead.c taf_verify.c mempeak.c ogg_pos.c cloud.c cloud_download.c cloud_resume.c cloud_claim.c cloud_http.c cloud_time.c tls_slot.c tls_write.c tls_connect.c proto/protobuf-c.c proto/proto/toniebox.pb.taf-header.pb-c.c)
 SIM := sim.c sd.c heap.c rtos.c
 FLAGS := $(XFLAGS) -g -O1 -Wall -Wno-format -Wno-unused-function -Wno-unused-but-set-variable -D_GNU_SOURCE -Istub -I../stub_board -I../stub_pipe -I../stub_rtos/ -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I$(TB)/dac3100 -I$(TB)/toniebox_esp32_v1.6.C -I../hw_sim/stub -idirafter ../stub
 HDR := $(wildcard *.h stub/*.h stub/*/*.h $(MAIN)/*.h ../stub_board/*.h ../stub_board/*/*.h)
@@ -10,6 +10,8 @@ ROUNDS ?= 20
 
 test: sim ops
 	./sim -cases
+	./sim -away
+	./sim -entries
 	./sim $(SEED) $(ROUNDS)
 	./ops -cases
 	./ops $(SEED) $(or $(STARTS),6)

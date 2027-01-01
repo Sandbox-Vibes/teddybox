@@ -138,6 +138,8 @@ details.more .body{padding:0 18px 18px;display:flex;flex-direction:column;gap:14
 .note p{margin:0;font-size:13px;line-height:1.45}
 .wait{border:1.5px dashed var(--dash);border-radius:14px;padding:16px;display:flex;align-items:center;gap:14px;background:var(--soft2)}
 .wait[hidden]{display:none}
+.earbox{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.55)}
+.earbox>div{max-width:420px;width:100%;padding:16px;border-radius:18px;background:var(--card);display:flex;flex-direction:column;gap:12px}
 .ring{width:52px;height:52px;border-radius:50%;border:4px solid var(--soft);border-top-color:var(--accent);border-right-color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;flex-shrink:0}
 .wait>span{display:flex;flex-direction:column;gap:3px}.wait b{font-size:15px}
 .files{display:flex;flex-direction:column;gap:8px}
@@ -184,6 +186,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </nav>
 </header>
 <main>
+<div class="note" id="remotenote" hidden><svg class="ic"><use href="#i-warn"/></svg><p>Diese Einrichtung wurde aus der Ferne gestartet (Home Assistant oder teddyCloud). Änderungen musst du deshalb einmal mit dem kleinen Ohr an der Box bestätigen.</p></div>
 
 <div class="tab" id="tab-net">
 <div class="chips">
@@ -224,6 +227,15 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 <button class="sec" id="ccbtn" type="button">Verbindung prüfen</button>
 <p class="hint" id="cchint">Prüft Zertifikat und Schlüssel der Box, die CA und – wenn diese Seite im Heimnetz geöffnet ist – die Verbindung zu teddyCloud mit der eingegebenen Adresse.</p>
 <ul class="cc" id="cclist" hidden></ul>
+<div class="g2" style="margin-top:14px">
+<div class="f"><label class="lb" for="ahost">Adresse für unterwegs</label>
+<input class="in" id="ahost" autocapitalize="none" spellcheck="false" placeholder="name.example.ts.net"></div>
+<div class="f"><label class="lb" for="aport">Port unterwegs</label><input class="in" id="aport" type="number" min="1" max="65535"></div>
+</div>
+<p class="hint">Nur nötig, wenn die Box ihre Figuren auch außerhalb deines Heimnetzes laden soll: deine teddyCloud, wie sie aus dem Internet erreichbar ist, z. B. über Tailscale Funnel oder eine Portfreigabe. Die Box fragt immer zuerst die Adresse oben und nimmt diese hier nur, wenn dort nichts antwortet. Leer = aus.</p>
+<p class="hint">Unterwegs lädt die Box nur Inhalte. Fernsteuerung und Figurennamen gibt es nur im Heimnetz. Was du vorher in teddyCloud einstellen solltest, steht in der README unter „Figures from teddyCloud away from home“.</p>
+<button class="sec" id="acbtn" type="button">Adresse für unterwegs prüfen</button>
+<ul class="cc" id="aclist" hidden></ul>
 <div class="checks" style="margin-top:14px">
 <label class="opt"><input class="chk" id="tcremote" type="checkbox">
 <span><b>Fernsteuerung über das TeddyBox-Plugin</b><span class="hint">Status, Befehle und Absturzprotokoll über die Bibliothek von teddyCloud (braucht den Web-Port).</span></span></label>
@@ -492,6 +504,10 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </section>
 </div>
 </main>
+<div class="earbox" id="earbox" role="alertdialog" aria-labelledby="eartitle" hidden><div>
+<div class="wait"><div class="ring" id="earcount">60 s</div>
+<span><b id="eartitle">Jetzt das kleine Ohr drücken</b><span class="hint">So bestätigst du an der Box, dass die Änderung von dir kommt. Die LED blinkt blau.</span></span></div>
+<button class="sec" id="earcancel" type="button">Abbrechen</button></div></div>
 
 <div class="foot" id="savebar">
 <p class="status" id="status" style="text-align:center"></p>
@@ -604,6 +620,9 @@ const EN={
 'WLAN':'WiFi','Erneut suchen':'Scan again','Netz auswählen oder Namen eingeben. Netze aus der App des Herstellers werden automatisch übernommen.':'Pick a network or enter its name. Networks from the manufacturer\'s app are used automatically.',
 'Suche Netze …':'Searching for networks …','Gefundene Netze':'Networks found','Netzname (SSID)':'Network name (SSID)','Passwort':'Password','Passwort anzeigen':'Show password','Passwort verbergen':'Hide password',
 'Leer lassen, wenn die Box nur Inhalte von der SD-Karte spielen soll.':'Leave empty if the box should only play content from the SD card.',
+'Adresse für unterwegs':'Address away from home','Port unterwegs':'Port away','Adresse für unterwegs prüfen':'Check the address away from home',
+'Nur nötig, wenn die Box ihre Figuren auch außerhalb deines Heimnetzes laden soll: deine teddyCloud, wie sie aus dem Internet erreichbar ist, z. B. über Tailscale Funnel oder eine Portfreigabe. Die Box fragt immer zuerst die Adresse oben und nimmt diese hier nur, wenn dort nichts antwortet. Leer = aus.':'Only needed if the box should also load its figures outside your home network: your teddyCloud as it is reached from the internet, e.g. through Tailscale Funnel or port forwarding. The box always asks the address above first and only uses this one if nothing answers there. Empty = off.',
+'Unterwegs lädt die Box nur Inhalte. Fernsteuerung und Figurennamen gibt es nur im Heimnetz. Was du vorher in teddyCloud einstellen solltest, steht in der README unter „Figures from teddyCloud away from home“.':'Away from home the box only loads content. Remote control and figure names work in the home network only. What to set in teddyCloud first is described in the README under “Figures from teddyCloud away from home”.',
 'Adresse (IP oder Name)':'Address (IP or name)','Port':'Port','Web-Port':'Web port',
 'Über den Web-Port (Weboberfläche von teddyCloud, meist 80) holt die Box die Namen der Figuren. 0 = nicht fragen.':'The box gets the names of the figures over the web port (teddyCloud\'s web interface, usually 80). 0 = don\'t ask.',
 'CA-Zertifikat von teddyCloud':'teddyCloud CA certificate','Datei wählen':'Choose file','certs/server/ca.der · DER oder PEM':'certs/server/ca.der · DER or PEM',
@@ -675,6 +694,9 @@ const EN={
 'Gespeichert. Die Box startet neu und verbindet sich mit „{s}“. Du kannst diese Seite schließen.':'Saved. The box restarts and connects to "{s}". You can close this page.',
 'Speichern fehlgeschlagen.':'Saving failed.','Keine Antwort der Box.':'No answer from the box.','Keine Verbindung zur Box.':'No connection to the box.',
 'Freigegeben für 10 Minuten. Das Flash-Abbild ({n} MB) dauert 1–3 Minuten.':'Released for 10 minutes. The flash image ({n} MB) takes 1–3 minutes.',
+'Ein anderes Gerät wartet gerade auf das Ohr. Nicht drücken, wenn du das nicht warst.':'Another device is waiting for the ear right now. Do not press it if that was not you.','Abgebrochen.':'Cancelled.','Abbrechen':'Cancel',
+'So bestätigst du an der Box, dass die Änderung von dir kommt. Die LED blinkt blau.':'This confirms at the box that the change comes from you. The LED blinks blue.',
+'Diese Einrichtung wurde aus der Ferne gestartet (Home Assistant oder teddyCloud). Änderungen musst du deshalb einmal mit dem kleinen Ohr an der Box bestätigen.':'This setup was started from afar (Home Assistant or teddyCloud). Changes therefore have to be confirmed once with the small ear on the box.',
 'Kein Ohr gedrückt. Bitte noch einmal versuchen.':'No ear pressed. Please try again.','Schreibe auf die SD-Karte … (1–2 Minuten)':'Writing to the SD card … (1–2 minutes)',
 'Gesichert in {s} auf der SD-Karte. Wer die Karte hat, hat den Schlüssel der Box.':'Saved in {s} on the SD card. Whoever has the card has the key of the box.',
 'Sichern auf die SD-Karte fehlgeschlagen.':'Saving to the SD card failed.',
@@ -704,6 +726,36 @@ function trPage(){
 }
 if(!DE)trPage();
 let cfg={};
+/* the small ear on the box: installing a firmware always needs it, every change
+   if the setup was started from Home Assistant or teddyCloud (the box checks) */
+const EAR_FREE=['/api/backup/unlock','/api/cloudcheck'];
+let earWait=null;
+function ear(){return earWait||(earWait=earAsk().finally(()=>{earWait=null;$('earbox').hidden=true;}));}
+async function earAsk(){
+  const st=async()=>(await fetch0('/api/backup/status',{cache:'no-store'})).json();
+  if((await st()).unlocked)return;
+  $('earbox').hidden=false;$('earcount').textContent='60 s';
+  let stop=false;$('earcancel').onclick=()=>{stop=true;};
+  await fetch0('/api/backup/unlock',{method:'POST'});
+  const until=Date.now()+60000;
+  for(;;){
+    const s=await st();
+    if(s.unlocked)return;
+    if(s.other)throw new Error(T('Ein anderes Gerät wartet gerade auf das Ohr. Nicht drücken, wenn du das nicht warst.'));
+    if(stop)throw new Error(T('Abgebrochen.'));
+    if(!s.waiting)throw new Error(T('Kein Ohr gedrückt. Bitte noch einmal versuchen.'));
+    $('earcount').textContent=Math.max(0,Math.ceil((until-Date.now())/1000))+' s';
+    await new Promise(r=>setTimeout(r,700));
+  }
+}
+const fetch0=window.fetch.bind(window);
+window.fetch=async(u,o)=>{
+  const p=String(u).split('?')[0];
+  if(o&&o.method==='POST'&&!EAR_FREE.includes(p)&&(cfg.remote||p==='/api/firmware/fetch')){
+    try{await ear();}catch(e){return new Response(JSON.stringify({ok:false,error:e.message}),{status:403,headers:{'Content-Type':'application/json'}});}
+  }
+  return fetch0(u,o);
+};
 function setStatus(el,msg,cls){el.textContent=msg;el.className='status '+(cls||'');}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function ic(n,s){return '<svg class="ic'+(s?' s':'')+'"><use href="#i-'+n+'"/></svg>';}
@@ -757,8 +809,10 @@ async function load(){
     $('ssid').value=cfg.wifi_ssid||'';
     if(cfg.wifi_ssid)$('wpass').placeholder=T('unverändert lassen');
     $('chost').value=cfg.cloud_host||'';$('cport').value=cfg.cloud_port||443;$('cwport').value=cfg.tc_web_port??80;
+    $('ahost').value=cfg.cloud_host_away||'';$('aport').value=cfg.cloud_port_away||443;
 
     $('mhost').value=cfg.mqtt_host||'';$('mport').value=cfg.mqtt_port||1883;$('muser').value=cfg.mqtt_user||'';
+    $('remotenote').hidden=!cfg.remote;
     if(cfg.mqtt_pass_set)$('mpass').placeholder=T('unverändert lassen');
     $('lang').value=String(cfg.lang_id??1);$('tlang').value=cfg.text_lang==='de'?'de':'en';$('vmax').value=cfg.volume_max||100;$('vmaxh').value=cfg.volume_max_hdp||100;{const m=String(cfg.volume_min_db??-20),o=$('vmin');if(![...o.options].some(x=>x.value===m))o.add(new Option(m+' dB',m));o.value=m;}
     $('tcset').checked=cfg.tc_box_settings!==false;$('idle').value=cfg.idle_timeout||60;
@@ -815,8 +869,8 @@ const CC_DE={certs_missing:'{0} fehlt im Flash (/spiflash/cert/): ohne sie nimmt
   time_status:'HTTP {0} statt der Zeit: ist das der Box-Port von teddyCloud (443), nicht der Web-Port?',none:'–'};
 let ccLast=null; /* {host,port,fail} of the last finished check */
 function ccText(it){const t=DE?CC_DE[it.c]:null;if(!t)return it.msg;return t.replace(/\{(\d)\}/g,(_,i)=>(it.a||[])[+i]??'');}
-function ccShow(r){
-  const ul=$('cclist');ul.hidden=false;ul.innerHTML='';
+function ccShow(r,ul=$('cclist')){
+  ul.hidden=false;ul.innerHTML='';
   for(const it of r.items){
     if(it.st==='pending')continue;
     const li=document.createElement('li');li.className=it.st;
@@ -825,23 +879,34 @@ function ccShow(r){
     d.append(b,document.createTextNode(ccText(it)));li.append(m,d);ul.append(li);
   }
 }
+async function ccPoll(body,ul){
+  await fetch('/api/cloudcheck',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  let r;
+  for(let i=0;i<90;i++){
+    await new Promise(f=>setTimeout(f,i?700:300));
+    r=await (await fetch('/api/cloudcheck')).json();
+    ccShow(r,ul);
+    if(!r.running)break;
+  }
+  return r;
+}
 async function ccRun(){
   const host=$('chost').value.trim(),port=+$('cport').value||443;
   $('ccbtn').disabled=true;$('cclist').hidden=false;$('cclist').textContent=T('Prüfe …');
   try{
-    await fetch('/api/cloudcheck',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,port})});
-    let r;
-    for(let i=0;i<90;i++){
-      await new Promise(f=>setTimeout(f,i?700:300));
-      r=await (await fetch('/api/cloudcheck')).json();
-      ccShow(r);
-      if(!r.running)break;
-    }
+    const r=await ccPoll({host,port},$('cclist'));
     ccLast={host,port,fail:r.items.some(x=>x.st==='fail'),tested:r.items.some(x=>x.k==='time'&&x.st==='ok')};
   }catch(e){$('cclist').textContent=T('Keine Antwort der Box.');}
   $('ccbtn').disabled=false;
 }
 $('ccbtn').onclick=ccRun;
+/* the same for the address away from home, its result does not hold back saving */
+$('acbtn').onclick=async()=>{
+  const host=$('ahost').value.trim(),port=+$('aport').value||443,ul=$('aclist');
+  $('acbtn').disabled=$('ccbtn').disabled=true;ul.hidden=false;ul.textContent=T('Prüfe …');
+  try{await ccPoll({host,port,away:true},ul);}catch(e){ul.textContent=T('Keine Antwort der Box.');}
+  $('acbtn').disabled=$('ccbtn').disabled=false;
+};
 /* battery curve: export (to build a learned curve into the firmware as the base), reset for a new battery */
 $('bcexp').onclick=async()=>{
   try{
@@ -960,9 +1025,11 @@ $('olbtn').onclick=async()=>{
   setTimeout(poll,1000);
 };
 $('fwfile').onchange=()=>{const f=$('fwfile').files[0];$('fwname').textContent=f?f.name:T('teddybox.bin wählen');};
-$('fwbtn').onclick=()=>{
+$('fwbtn').onclick=async()=>{
   const f=$('fwfile').files[0];
   if(!f){setStatus($('fwstatus'),T('Bitte eine Datei auswählen.'),'err');return;}
+  $('fwbtn').disabled=true;
+  try{await ear();}catch(e){$('fwbtn').disabled=false;setStatus($('fwstatus'),T('Fehler: {s}',{s:e.message}),'err');return;}
   const x=new XMLHttpRequest();
   x.open('POST','/api/firmware'+($('pdok').checked?'?pd=1':''));
   x.upload.onprogress=e=>{if(e.lengthComputable)setStatus($('fwstatus'),T('Lade hoch … {p} %',{p:Math.round(e.loaded*100/e.total)}));};
@@ -990,6 +1057,7 @@ $('save').onclick=async()=>{
    if(host&&!same&&changed&&cfg.net_mode==='lan'&&!confirm(T('Die neue teddyCloud-Adresse ist noch nicht geprüft („Verbindung prüfen“). Trotzdem speichern?'))){showTab('net');return;}}
   const body={wifi_ssid:$('ssid').value.trim(),wifi_pass:$('wpass').value,
     cloud_host:$('chost').value.trim(),cloud_port:+$('cport').value||443,tc_web_port:$('cwport').value===''?80:+$('cwport').value,
+    cloud_host_away:$('ahost').value.trim(),cloud_port_away:+$('aport').value||443,
     mqtt_host:$('mhost').value.trim(),mqtt_port:+$('mport').value||1883,mqtt_user:$('muser').value.trim(),mqtt_pass:$('mpass').value,
     lang_id:+$('lang').value,volume_max:+$('vmax').value||100,volume_max_hdp:+$('vmaxh').value||100,volume_min_db:+$('vmin').value,tc_box_settings:$('tcset').checked,idle_timeout:+$('idle').value||60,
     speaker_eq:$('speq').value||'full',led_brightness:+$('led').value,slap:+$('slap').value,slap_reverse:$('slaprev').checked,tilt:+$('tilt').value,
@@ -1011,6 +1079,7 @@ async function bkPoll(){
   if(s.unlocked){$('bkwait').hidden=true;$('bkunlock').hidden=true;$('bkfiles').classList.remove('locked');
     setStatus($('bkstatus'),T('Freigegeben für 10 Minuten. Das Flash-Abbild ({n} MB) dauert 1–3 Minuten.',{n:Math.round(s.flash_size/1048576)}),'ok');
     $('bksize').textContent=(cfg.box_id?'toniebox-'+cfg.box_id+'-flash.bin · ':'')+Math.round(s.flash_size/1048576)+' MB';return;}
+  if(s.other){$('bkwait').hidden=true;$('bkunlock').disabled=false;setStatus($('bkstatus'),T('Ein anderes Gerät wartet gerade auf das Ohr. Nicht drücken, wenn du das nicht warst.'),'err');return;}
   if(s.waiting){$('bkwait').hidden=false;$('bkcount').textContent=Math.max(0,Math.ceil((bkUntil-Date.now())/1000))+' s';setTimeout(bkPoll,1000);return;}
   $('bkwait').hidden=true;setStatus($('bkstatus'),T('Kein Ohr gedrückt. Bitte noch einmal versuchen.'),'err');$('bkunlock').disabled=false;
 }
@@ -1124,13 +1193,13 @@ $('tnfile').onchange=()=>{
   tnShow();
 };
 function tnSend(uid,blob,onp){
-  return new Promise((res,rej)=>{
+  return (cfg.remote?ear():Promise.resolve()).then(()=>new Promise((res,rej)=>{
     const x=new XMLHttpRequest();x.open('POST','/api/tonie/upload?uid='+uid);
     x.upload.onprogress=e=>{if(e.lengthComputable)onp(e.loaded/e.total);};
     x.onload=()=>{try{res(JSON.parse(x.responseText));}catch(e){res({});}};
     x.onerror=()=>rej(new Error(T('Upload abgebrochen.')));
     x.send(blob);
-  });
+  }));
 }
 function auWorker(){
   return new Promise((res,rej)=>{

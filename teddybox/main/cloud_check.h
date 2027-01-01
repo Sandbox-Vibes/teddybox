@@ -32,7 +32,8 @@ typedef struct
     char msg[240];   /* English text, for the log and as a fallback */
 } cloud_check_item_t;
 
-/* starts the check with this teddyCloud address (in its own task); true if it runs */
-bool cloud_check_start(const char *host, uint16_t port);
+/* starts the check with this teddyCloud address (in its own task); true if it runs.
+   away: the address for outside, the server name is sent as cloud.c does */
+bool cloud_check_start(const char *host, uint16_t port, bool away);
 /* copies the current results; returns true while the check still runs */
 bool cloud_check_get(cloud_check_item_t out[CC_COUNT], const char **key_out[]);

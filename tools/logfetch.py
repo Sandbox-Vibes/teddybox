@@ -57,7 +57,11 @@ def fetch(host, outdir, delete):
     print("saved %s (%d KB)" % (path, len(data) // 1024))
     if delete:
         if len(data) >= info["size"]:
-            ok = json.loads(get("http://%s/api/log/delete" % host, data=b"")).get("ok")
+            try:
+                ok = json.loads(get("http://%s/api/log/delete" % host, data=b"")).get("ok")
+            except urllib.error.HTTPError as e:  # setup started from afar: needs the small ear
+                print("refused by the box (%d)" % e.code)
+                ok = False
             print("log on the box %s" % ("emptied" if ok else "NOT emptied"))
         else:
             print("not emptied: received less than the box reported")
