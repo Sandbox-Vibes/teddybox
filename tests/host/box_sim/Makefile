@@ -1,7 +1,7 @@
 # the box's playback and cloud code as a whole on the PC, see sim.c
 MAIN := ../../../teddybox/main
 TB := ../../../teddybox/components/toniebox
-FW := $(addprefix $(MAIN)/,playback.c pb_pipe_own.c audio_pipe.c readahead.c taf_verify.c mempeak.c ogg_pos.c cloud.c cloud_download.c cloud_resume.c cloud_claim.c cloud_http.c cloud_time.c tls_slot.c tls_write.c proto/protobuf-c.c proto/proto/toniebox.pb.taf-header.pb-c.c)
+FW := $(addprefix $(MAIN)/,playback.c tones.c pb_pipe_own.c audio_pipe.c readahead.c taf_verify.c mempeak.c ogg_pos.c cloud.c cloud_download.c cloud_resume.c cloud_claim.c cloud_http.c cloud_time.c tls_slot.c tls_write.c proto/protobuf-c.c proto/proto/toniebox.pb.taf-header.pb-c.c)
 SIM := sim.c sd.c heap.c rtos.c
 FLAGS := $(XFLAGS) -g -O1 -Wall -Wno-format -Wno-unused-function -Wno-unused-but-set-variable -D_GNU_SOURCE -Istub -I../stub_board -I../stub_pipe -I../stub_rtos/ -I$(MAIN) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I$(TB)/dac3100 -I$(TB)/toniebox_esp32_v1.6.C -I../hw_sim/stub -idirafter ../stub
 HDR := $(wildcard *.h stub/*.h stub/*/*.h $(MAIN)/*.h ../stub_board/*.h ../stub_board/*/*.h)
@@ -47,13 +47,14 @@ OPS_FW := $(FW) $(addprefix $(MAIN)/,main.c nfc.c accel.c ear_gestures.c sleep_t
 P := build_ops
 OPS_FLAGS := -DSIM_OPS -Istub_ops -I$(I2C)/lis3dh/include -I$(I2C)/trf7962a/include 
 OPS_SIM := ops.o sd.o heap.o rtos.o
+OPS_LINK := -Wl,--wrap=cloud_stop -Wl,--wrap=pb_shutdown
 IDF := $(or $(IDF_PATH),$(wildcard ../../../esp-idf))
 MQTT := $(IDF)/components/mqtt/esp-mqtt
 ifneq ($(wildcard $(MQTT)/mqtt_client.c),)
 OPS_FW += $(addprefix $(MAIN)/,mqtt_ha.c mqtt_ha_payload.c box_state.c battery_pct.c discharge_model.c) $(MQTT)/mqtt_client.c $(addprefix $(MQTT)/lib/,mqtt_msg.c mqtt_outbox.c platform_esp32_idf.c)
 OPS_FW += $(addprefix $(MAIN)/,tc_remote.c rtnl.c rtnl_encode.c tonie_names.c tonie_names_tc.c safe_file.c) $(IDF)/components/json/cJSON/cJSON.c
 OPS_SIM += broker.o web.o
-OPS_LINK := -Wl,--wrap=box_cmd_exec
+OPS_LINK += -Wl,--wrap=box_cmd_exec
 OPS_FLAGS := -DSIM_MQTT -DESP_PLATFORM -Istub_web -Istub_mqtt $(OPS_FLAGS) -I$(IDF)/components/json/cJSON -idirafter $(MQTT)/include -idirafter $(MQTT)/lib/include -idirafter $(IDF)/components/tcp_transport/include
 endif
 VPATH += $(sort $(dir $(OPS_FW)))

@@ -8,6 +8,7 @@
 #include "portal_stub.h"
 #include <cJSON.h>
 #include "backup.h"
+#include "portal_guard.h"
 #include "bootsel.h"
 #include "cloud_check.h"
 #include "discharge_rec.h"
@@ -81,6 +82,16 @@ int httpd_req_recv(httpd_req_t *r, char *buf, size_t len)
     in += n;
     in_len -= n;
     return n; /* 0: the connection is closed */
+}
+esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *field, char *val, size_t size)
+{
+    const char *v = !strcmp(field, "Host") ? r->host : r->origin;
+    if (!v)
+    {
+        return ESP_ERR_NOT_FOUND;
+    }
+    snprintf(val, size, "%s", v);
+    return strlen(v) < size ? ESP_OK : ESP_FAIL;
 }
 /* as ESP-IDF's: the value is cut to the buffer (an error, but filled) */
 esp_err_t httpd_req_get_url_query_str(httpd_req_t *r, char *buf, size_t len)
@@ -203,7 +214,8 @@ void discharge_reset(void) {}
 void discharge_learned(int *c, int *p) { *c = *p = 0; }
 void audio_board_hw_status(bool *sd, bool *dac, bool *accel, bool *nfc) { *sd = *dac = *accel = *nfc = true; }
 const char *audio_board_accel_part(void) { return "LIS3DH"; }
-bool backup_unlocked(void) { return true; }
+bool ear_released = true;
+bool backup_unlocked(httpd_req_t *r) { (void)r; return ear_released; }
 esp_err_t backup_register(httpd_handle_t s) { (void)s; return ESP_OK; }
 esp_err_t crashlog_register(httpd_handle_t s, void (*t)(void)) { (void)s, (void)t; return ESP_OK; }
 #ifndef SETUP_SIM
@@ -338,11 +350,18 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         size -= nl + 1 - data;
         data = nl + 1;
     }
+    /* the names a request may carry; a good one ends as a home network does */
+    if (portal_host_ok(query, "teddybox-abab") && query[strspn(query, "0123456789.:")] && strncasecmp(query, "teddybox-abab", 13))
+    {
+        BUG("host name '%s' accepted", query);
+    }
+    portal_origin_ok(query, "192.168.1.9");
+    portal_needs_ear(query, flags & 1, flags & 2);
     in = data;
     in_len = size;
     piece = flags & 1 ? 1 + (flags >> 4) : 100000;
     timeouts = flags & 2;
-    httpd_req_t req = {.content_len = size, .query = query};
+    httpd_req_t req = {.content_len = size, .query = query, .uri = u->uri, .method = u->method, .user_ctx = u->user_ctx, .host = "192.168.1.9"};
     if (flags & 4)
     {
         req.content_len += 1 + n_oom * 40; /* the connection ends early */

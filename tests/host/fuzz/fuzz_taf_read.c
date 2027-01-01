@@ -243,7 +243,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         fault_every = mode2 & 32 ? 3 + byte() : 0;
         static uint8_t buf[2048];
         bool ended = false;
-        for (int i = 0; i < 3000 && !ended; i++)
+        for (int i = 0; i < 6000 && !ended; i++)
         {
             if (in_len)
             {

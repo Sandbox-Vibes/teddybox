@@ -19,10 +19,12 @@
 #include "esp_mac.h"
 #include "esp_rom_crc.h"
 #include "esp_http_server.h"
+#include "lwip/sockets.h"
 
 #include "board.h"
 #include "ledman.h"
 #include "backup.h"
+#include "portal_guard.h"
 #include "backup_zip.h"
 #include "setup_portal.h"
 
@@ -41,6 +43,9 @@ static const char *const cert_files[] = {"ca.der", "client.der", "private.der"};
 static portMUX_TYPE bk_lock = portMUX_INITIALIZER_UNLOCKED;
 static int64_t wait_until = 0;
 static int64_t unlocked_until = 0;
+/* the device that asked for it: the release is not for everybody in the
+   network. Web server task only; it stays while the unlock task waits. */
+static uint8_t owner[16];
 
 static int64_t bk_get(const int64_t *v)
 {
@@ -57,14 +62,47 @@ static void bk_set(int64_t *v, int64_t value)
     taskEXIT_CRITICAL(&bk_lock);
 }
 
-static bool unlocked(void)
+static bool peer_of(httpd_req_t *req, uint8_t ip[16])
 {
-    return esp_timer_get_time() < bk_get(&unlocked_until);
+    struct sockaddr_storage a;
+    socklen_t len = sizeof(a);
+    memset(ip, 0, 16);
+    if (getpeername(httpd_req_to_sockfd(req), (struct sockaddr *)&a, &len) != 0)
+    {
+        return false;
+    }
+#if LWIP_IPV6
+    if (a.ss_family == AF_INET6)
+    {
+        memcpy(ip, &((struct sockaddr_in6 *)&a)->sin6_addr, 16);
+        return true;
+    }
+#endif
+    memcpy(ip, &((struct sockaddr_in *)&a)->sin_addr, 4);
+    return true;
 }
 
-bool backup_unlocked(void)
+static bool is_owner(httpd_req_t *req)
 {
-    return unlocked();
+    uint8_t ip[16];
+#ifdef TEDDYBOX_QEMU_TEST
+    static const uint8_t any[16];
+    if (!memcmp(owner, any, 16))
+    {
+        return true; /* backup_test_unlock() */
+    }
+#endif
+    return peer_of(req, ip) && !memcmp(ip, owner, 16);
+}
+
+static bool waiting(void)
+{
+    return esp_timer_get_time() < bk_get(&wait_until);
+}
+
+bool backup_unlocked(httpd_req_t *req)
+{
+    return esp_timer_get_time() < bk_get(&unlocked_until) && is_owner(req);
 }
 
 static void box_id(char *out, size_t size)
@@ -99,18 +137,23 @@ static void unlock_task(void *arg)
 
 static esp_err_t send_status(httpd_req_t *req)
 {
-    char json[96];
-    int64_t now = esp_timer_get_time();
-    snprintf(json, sizeof(json), "{\"unlocked\":%s,\"waiting\":%s,\"flash_size\":%lu}", unlocked() ? "true" : "false",
-             now < bk_get(&wait_until) ? "true" : "false", (unsigned long)backup_flash_size());
+    char json[112];
+    bool wait = waiting(), mine = is_owner(req);
+    /* other: another device waits for the ear, whoever sees that must not press it */
+    snprintf(json, sizeof(json), "{\"unlocked\":%s,\"waiting\":%s,\"other\":%s,\"flash_size\":%lu}",
+             backup_unlocked(req) ? "true" : "false", wait && mine ? "true" : "false", wait && !mine ? "true" : "false",
+             (unsigned long)backup_flash_size());
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
 }
 
 static esp_err_t unlock_handler(httpd_req_t *req)
 {
-    if (!unlocked() && esp_timer_get_time() >= bk_get(&wait_until))
+    uint8_t ip[16];
+    if (!backup_unlocked(req) && !waiting() && peer_of(req, ip))
     {
+        bk_set(&unlocked_until, 0); /* one device at a time */
+        memcpy(owner, ip, sizeof(owner));
         bk_set(&wait_until, esp_timer_get_time() + UNLOCK_WAIT_US);
         ESP_LOGI(TAG, "Waiting for the small ear");
         if (xTaskCreate(unlock_task, "[TB] backup", 2560, NULL, 5, NULL) != pdPASS)
@@ -174,7 +217,7 @@ static int read_certs(uint8_t *bufs[3], size_t sizes[3])
 
 static esp_err_t certs_handler(httpd_req_t *req)
 {
-    if (!unlocked())
+    if (!backup_unlocked(req))
     {
         return refuse(req);
     }
@@ -215,7 +258,7 @@ static esp_err_t certs_handler(httpd_req_t *req)
 
 static esp_err_t flash_handler(httpd_req_t *req)
 {
-    if (!unlocked())
+    if (!backup_unlocked(req))
     {
         return refuse(req);
     }
@@ -268,7 +311,7 @@ static bool write_file(const char *path, const uint8_t *data, size_t len)
 /* certificates and flash into /sdcard/teddybox_backup/<mac>/ */
 static esp_err_t sd_handler(httpd_req_t *req)
 {
-    if (!unlocked())
+    if (!backup_unlocked(req))
     {
         return refuse(req);
     }
@@ -334,7 +377,7 @@ esp_err_t backup_register(httpd_handle_t server)
     };
     for (int i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {
-        esp_err_t err = httpd_register_uri_handler(server, &uris[i]);
+        esp_err_t err = portal_register(server, &uris[i]);
         if (err != ESP_OK)
         {
             return err;

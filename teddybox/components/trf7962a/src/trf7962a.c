@@ -43,7 +43,12 @@ esp_err_t trf7962a_get_reg(trf7962a_t ctx, uint8_t reg, uint8_t *data, int count
     ret = spi_device_polling_transmit(ctx->spi_handle_write, &command_trans);
     if (ret != ESP_OK)
     {
+        /* the driver needs memory for unaligned buffers and has none left */
+        gpio_set_level(ctx->ss_gpio, 1);
+        ctx->spi_failed = true;
+        memset(data, 0, count);
         ESP_LOGE(TAG, "Failed: %d", ret);
+        return ret;
     }
 
     /* 12 hours of annoying trial and error to find out that:
@@ -66,6 +71,8 @@ esp_err_t trf7962a_get_reg(trf7962a_t ctx, uint8_t reg, uint8_t *data, int count
     ret = spi_device_polling_transmit(ctx->spi_handle_read, &data_trans);
     if (ret != ESP_OK)
     {
+        ctx->spi_failed = true;
+        memset(data, 0, count);
         ESP_LOGE(TAG, "Failed: %d", ret);
     }
     gpio_set_level(ctx->ss_gpio, 1);
@@ -108,7 +115,11 @@ esp_err_t trf7962a_set_mask(trf7962a_t ctx, uint8_t reg, uint8_t mask, uint8_t b
 
     if (mask)
     {
-        trf7962a_get_reg(ctx, reg, &val, 1);
+        esp_err_t ret = trf7962a_get_reg(ctx, reg, &val, 1);
+        if (ret != ESP_OK)
+        {
+            return ret; /* the other bits are not known: leave the register */
+        }
         val &= mask;
     }
     val |= bits_to_set;
@@ -144,7 +155,7 @@ esp_err_t trf7962a_command(trf7962a_t ctx, uint8_t cmd)
 static uint8_t trf7962a_irq_status(trf7962a_t ctx)
 {
     /* TRF7960 quirk here. sloa140b.pdf 1.2: we must read a dummy byte after reading IRQ status */
-    uint8_t status[2];
+    uint8_t status[2] = {0};
     trf7962a_get_reg(ctx, REG_IRQ_STATUS, status, 2);
 
     return status[0];
@@ -152,7 +163,7 @@ static uint8_t trf7962a_irq_status(trf7962a_t ctx)
 
 static uint8_t trf7962a_fifo_status(trf7962a_t ctx)
 {
-    uint8_t status;
+    uint8_t status = 0;
     trf7962a_get_reg(ctx, REG_FIFO_STATUS, &status, 1);
 
     return status;
@@ -185,11 +196,11 @@ esp_err_t trf7962a_read_fifo(trf7962a_t ctx, uint8_t *data, uint8_t length)
     /* TRF7960 quirk here. sloa140b.pdf 1.6: when the last bit of the read command is 1, two zero bytes
        will follow. prevent this by reading an even address and throwing away the dummy byte.
      */
-    trf7962a_get_reg(ctx, REG_TX_LENGTH_BYTE_2, tmp, length + 1);
+    esp_err_t ret = trf7962a_get_reg(ctx, REG_TX_LENGTH_BYTE_2, tmp, length + 1);
 
     memcpy(data, &tmp[1], length);
 
-    return ESP_OK;
+    return ret;
 }
 
 int32_t trf7962a_write_fifo(trf7962a_t ctx, bool initiate, uint8_t *data, uint16_t length)
@@ -218,6 +229,10 @@ int32_t trf7962a_write_fifo(trf7962a_t ctx, bool initiate, uint8_t *data, uint16
 
         trf7962a_get_reg(ctx, REG_FIFO_STATUS, &val, 1);
         fifo_avail = TRF7962A_FIFO_SIZE - (val & 0x0F);
+        if (fifo_avail <= 0)
+        {
+            return ctx->spi_failed ? -1 : 0; /* still full */
+        }
         // ESP_LOGI(TAG, " - continue with %d byte available, FIFO: 0x%02X", fifo_avail, val);
 
         /* only write to FIFO buffer */
@@ -257,8 +272,14 @@ esp_err_t trf7962a_write_packet(trf7962a_t ctx, uint8_t *data, uint8_t length)
     trf7962a_command(ctx, CMD_IDLING);
     trf7962a_command(ctx, CMD_RESET_FIFO);
 
+    int64_t t_before_us = esp_timer_get_time();
     while (sent < length)
     {
+        if (ctx->spi_failed || esp_timer_get_time() - t_before_us > 50000)
+        {
+            ESP_LOGE(TAG, "Tx failed after %u bytes", (unsigned)sent);
+            return ESP_FAIL;
+        }
         int32_t ret = trf7962a_write_fifo(ctx, sent == 0, &data[sent], length - sent);
 
         if (ret < 0)
@@ -269,11 +290,16 @@ esp_err_t trf7962a_write_packet(trf7962a_t ctx, uint8_t *data, uint8_t length)
         sent += ret;
     }
 
-    int64_t t_before_us = esp_timer_get_time();
+    t_before_us = esp_timer_get_time();
     while (true)
     {
         trf7962a_irq_check(ctx);
 
+        if (ctx->spi_failed)
+        {
+            ret = ESP_FAIL;
+            break;
+        }
         if (ctx->irq_status & 0x1F)
         {
             ESP_LOGE(TAG, "Tx failed (reason 0x%02X)", ctx->irq_status & 0x1F);
@@ -330,6 +356,11 @@ esp_err_t trf7962a_read_packet(trf7962a_t ctx, uint8_t *data, uint8_t *length)
         }
 
         trf7962a_irq_check(ctx);
+        if (ctx->spi_failed)
+        {
+            ret = ESP_FAIL;
+            break;
+        }
         if (ctx->irq_status & 0x1F)
         {
             /* a second tag next to the figure gives one about every 500 ms
@@ -408,16 +439,27 @@ bool trf7962a_heard(trf7962a_t ctx)
 esp_err_t trf7962a_xmit(trf7962a_t ctx, uint8_t *tx_data, uint8_t tx_length, uint8_t *rx_data, uint8_t *rx_length)
 {
     ctx->heard = false;
+    ctx->spi_failed = false;
+    *rx_length = 0;
     if (!ctx->valid)
     {
         return ESP_FAIL;
     }
     ESP_LOGD(TAG, "Tx %d bytes", tx_length);
-    if (trf7962a_write_packet(ctx, tx_data, tx_length) != ESP_OK)
+    esp_err_t ret = trf7962a_write_packet(ctx, tx_data, tx_length);
+    if (ret == ESP_OK)
     {
+        ret = trf7962a_read_packet(ctx, rx_data, rx_length);
+    }
+    if (ctx->spi_failed)
+    {
+        /* no memory for the SPI transfer: whether a tag is there is not
+           known. Not silence, else the playing tonie would be stopped */
+        ctx->heard = true;
+        *rx_length = 0;
         return ESP_FAIL;
     }
-    if (trf7962a_read_packet(ctx, rx_data, rx_length) != ESP_OK)
+    if (ret != ESP_OK)
     {
         return ESP_FAIL;
     }
@@ -441,7 +483,12 @@ void trf7962a_field(trf7962a_t ctx, bool enabled)
     {
         return;
     }
-    trf7962a_set_mask(ctx, REG_CHIP_STATUS_CONTROL, ~0x20, enabled ? 0x20 : 0);
+    if (trf7962a_set_mask(ctx, REG_CHIP_STATUS_CONTROL, ~0x20, enabled ? 0x20 : 0) != ESP_OK)
+    {
+        /* not readable now: the value of the init sequence. A field that
+           stays off looks like an empty reader */
+        trf7962a_set_reg(ctx, REG_CHIP_STATUS_CONTROL, enabled ? 0x21 : 0x01);
+    }
 }
 
 void trf7962a_init_regs(trf7962a_t ctx)
@@ -465,7 +512,7 @@ esp_err_t trf7962a_reset(trf7962a_t ctx)
     trf7962a_init_regs(ctx);
     trf7962a_irq_reset(ctx);
 
-    uint8_t val;
+    uint8_t val = 0;
     trf7962a_get_reg(ctx, REG_CHIP_STATUS_CONTROL, &val, 1);
     if (val != 0x21)
     {
@@ -477,8 +524,7 @@ esp_err_t trf7962a_reset(trf7962a_t ctx)
        trf7962a_command): software init must reset that register again */
     trf7962a_command(ctx, CMD_SOFT_INIT);
     trf7962a_command(ctx, CMD_IDLING);
-    trf7962a_get_reg(ctx, REG_CHIP_STATUS_CONTROL, &val, 1);
-    if (val == 0x21)
+    if (trf7962a_get_reg(ctx, REG_CHIP_STATUS_CONTROL, &val, 1) != ESP_OK || val == 0x21)
     {
         ESP_LOGE(TAG, "Direct command SOFT_INIT had no effect, SPI commands do not work");
         return ESP_FAIL;

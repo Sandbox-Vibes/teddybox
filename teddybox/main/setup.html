@@ -138,6 +138,8 @@ details.more .body{padding:0 18px 18px;display:flex;flex-direction:column;gap:14
 .note p{margin:0;font-size:13px;line-height:1.45}
 .wait{border:1.5px dashed var(--dash);border-radius:14px;padding:16px;display:flex;align-items:center;gap:14px;background:var(--soft2)}
 .wait[hidden]{display:none}
+.earbox{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.55)}
+.earbox>div{max-width:420px;width:100%;padding:16px;border-radius:18px;background:var(--card);display:flex;flex-direction:column;gap:12px}
 .ring{width:52px;height:52px;border-radius:50%;border:4px solid var(--soft);border-top-color:var(--accent);border-right-color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;flex-shrink:0}
 .wait>span{display:flex;flex-direction:column;gap:3px}.wait b{font-size:15px}
 .files{display:flex;flex-direction:column;gap:8px}
@@ -184,6 +186,7 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </nav>
 </header>
 <main>
+<div class="note" id="remotenote" hidden><svg class="ic"><use href="#i-warn"/></svg><p>Diese Einrichtung wurde aus der Ferne gestartet (Home Assistant oder teddyCloud). Änderungen musst du deshalb einmal mit dem kleinen Ohr an der Box bestätigen.</p></div>
 
 <div class="tab" id="tab-net">
 <div class="chips">
@@ -478,6 +481,10 @@ pre{margin:0;padding:12px 14px;border-radius:12px;background:var(--pre);color:va
 </section>
 </div>
 </main>
+<div class="earbox" id="earbox" role="alertdialog" aria-labelledby="eartitle" hidden><div>
+<div class="wait"><div class="ring" id="earcount">60 s</div>
+<span><b id="eartitle">Jetzt das kleine Ohr drücken</b><span class="hint">So bestätigst du an der Box, dass die Änderung von dir kommt. Die LED blinkt blau.</span></span></div>
+<button class="sec" id="earcancel" type="button">Abbrechen</button></div></div>
 
 <div class="foot" id="savebar">
 <p class="status" id="status" style="text-align:center"></p>
@@ -643,6 +650,9 @@ const EN={
 'Gespeichert. Die Box startet neu und verbindet sich mit „{s}“. Du kannst diese Seite schließen.':'Saved. The box restarts and connects to "{s}". You can close this page.',
 'Speichern fehlgeschlagen.':'Saving failed.','Keine Antwort der Box.':'No answer from the box.','Keine Verbindung zur Box.':'No connection to the box.',
 'Freigegeben für 10 Minuten. Das Flash-Abbild ({n} MB) dauert 1–3 Minuten.':'Released for 10 minutes. The flash image ({n} MB) takes 1–3 minutes.',
+'Ein anderes Gerät wartet gerade auf das Ohr. Nicht drücken, wenn du das nicht warst.':'Another device is waiting for the ear right now. Do not press it if that was not you.','Abgebrochen.':'Cancelled.','Abbrechen':'Cancel',
+'So bestätigst du an der Box, dass die Änderung von dir kommt. Die LED blinkt blau.':'This confirms at the box that the change comes from you. The LED blinks blue.',
+'Diese Einrichtung wurde aus der Ferne gestartet (Home Assistant oder teddyCloud). Änderungen musst du deshalb einmal mit dem kleinen Ohr an der Box bestätigen.':'This setup was started from afar (Home Assistant or teddyCloud). Changes therefore have to be confirmed once with the small ear on the box.',
 'Kein Ohr gedrückt. Bitte noch einmal versuchen.':'No ear pressed. Please try again.','Schreibe auf die SD-Karte … (1–2 Minuten)':'Writing to the SD card … (1–2 minutes)',
 'Gesichert in {s} auf der SD-Karte. Wer die Karte hat, hat den Schlüssel der Box.':'Saved in {s} on the SD card. Whoever has the card has the key of the box.',
 'Sichern auf die SD-Karte fehlgeschlagen.':'Saving to the SD card failed.',
@@ -672,6 +682,36 @@ function trPage(){
 }
 if(!DE)trPage();
 let cfg={};
+/* the small ear on the box: installing a firmware always needs it, every change
+   if the setup was started from Home Assistant or teddyCloud (the box checks) */
+const EAR_FREE=['/api/backup/unlock','/api/cloudcheck'];
+let earWait=null;
+function ear(){return earWait||(earWait=earAsk().finally(()=>{earWait=null;$('earbox').hidden=true;}));}
+async function earAsk(){
+  const st=async()=>(await fetch0('/api/backup/status',{cache:'no-store'})).json();
+  if((await st()).unlocked)return;
+  $('earbox').hidden=false;$('earcount').textContent='60 s';
+  let stop=false;$('earcancel').onclick=()=>{stop=true;};
+  await fetch0('/api/backup/unlock',{method:'POST'});
+  const until=Date.now()+60000;
+  for(;;){
+    const s=await st();
+    if(s.unlocked)return;
+    if(s.other)throw new Error(T('Ein anderes Gerät wartet gerade auf das Ohr. Nicht drücken, wenn du das nicht warst.'));
+    if(stop)throw new Error(T('Abgebrochen.'));
+    if(!s.waiting)throw new Error(T('Kein Ohr gedrückt. Bitte noch einmal versuchen.'));
+    $('earcount').textContent=Math.max(0,Math.ceil((until-Date.now())/1000))+' s';
+    await new Promise(r=>setTimeout(r,700));
+  }
+}
+const fetch0=window.fetch.bind(window);
+window.fetch=async(u,o)=>{
+  const p=String(u).split('?')[0];
+  if(o&&o.method==='POST'&&!EAR_FREE.includes(p)&&(cfg.remote||p==='/api/firmware/fetch')){
+    try{await ear();}catch(e){return new Response(JSON.stringify({ok:false,error:e.message}),{status:403,headers:{'Content-Type':'application/json'}});}
+  }
+  return fetch0(u,o);
+};
 function setStatus(el,msg,cls){el.textContent=msg;el.className='status '+(cls||'');}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function ic(n,s){return '<svg class="ic'+(s?' s':'')+'"><use href="#i-'+n+'"/></svg>';}
@@ -727,6 +767,7 @@ async function load(){
     $('chost').value=cfg.cloud_host||'';$('cport').value=cfg.cloud_port||443;$('cwport').value=cfg.tc_web_port??80;
 
     $('mhost').value=cfg.mqtt_host||'';$('mport').value=cfg.mqtt_port||1883;$('muser').value=cfg.mqtt_user||'';
+    $('remotenote').hidden=!cfg.remote;
     if(cfg.mqtt_pass_set)$('mpass').placeholder=T('unverändert lassen');
     $('lang').value=String(cfg.lang_id??1);$('tlang').value=cfg.text_lang==='de'?'de':'en';$('vmax').value=cfg.volume_max||100;$('vmaxh').value=cfg.volume_max_hdp||100;{const m=String(cfg.volume_min_db??-20),o=$('vmin');if(![...o.options].some(x=>x.value===m))o.add(new Option(m+' dB',m));o.value=m;}
     $('tcset').checked=cfg.tc_box_settings!==false;$('idle').value=cfg.idle_timeout||60;
@@ -928,9 +969,11 @@ $('olbtn').onclick=async()=>{
   setTimeout(poll,1000);
 };
 $('fwfile').onchange=()=>{const f=$('fwfile').files[0];$('fwname').textContent=f?f.name:T('teddybox.bin wählen');};
-$('fwbtn').onclick=()=>{
+$('fwbtn').onclick=async()=>{
   const f=$('fwfile').files[0];
   if(!f){setStatus($('fwstatus'),T('Bitte eine Datei auswählen.'),'err');return;}
+  $('fwbtn').disabled=true;
+  try{await ear();}catch(e){$('fwbtn').disabled=false;setStatus($('fwstatus'),T('Fehler: {s}',{s:e.message}),'err');return;}
   const x=new XMLHttpRequest();
   x.open('POST','/api/firmware'+($('pdok').checked?'?pd=1':''));
   x.upload.onprogress=e=>{if(e.lengthComputable)setStatus($('fwstatus'),T('Lade hoch … {p} %',{p:Math.round(e.loaded*100/e.total)}));};
@@ -979,6 +1022,7 @@ async function bkPoll(){
   if(s.unlocked){$('bkwait').hidden=true;$('bkunlock').hidden=true;$('bkfiles').classList.remove('locked');
     setStatus($('bkstatus'),T('Freigegeben für 10 Minuten. Das Flash-Abbild ({n} MB) dauert 1–3 Minuten.',{n:Math.round(s.flash_size/1048576)}),'ok');
     $('bksize').textContent=(cfg.box_id?'toniebox-'+cfg.box_id+'-flash.bin · ':'')+Math.round(s.flash_size/1048576)+' MB';return;}
+  if(s.other){$('bkwait').hidden=true;$('bkunlock').disabled=false;setStatus($('bkstatus'),T('Ein anderes Gerät wartet gerade auf das Ohr. Nicht drücken, wenn du das nicht warst.'),'err');return;}
   if(s.waiting){$('bkwait').hidden=false;$('bkcount').textContent=Math.max(0,Math.ceil((bkUntil-Date.now())/1000))+' s';setTimeout(bkPoll,1000);return;}
   $('bkwait').hidden=true;setStatus($('bkstatus'),T('Kein Ohr gedrückt. Bitte noch einmal versuchen.'),'err');$('bkunlock').disabled=false;
 }
@@ -1092,13 +1136,13 @@ $('tnfile').onchange=()=>{
   tnShow();
 };
 function tnSend(uid,blob,onp){
-  return new Promise((res,rej)=>{
+  return (cfg.remote?ear():Promise.resolve()).then(()=>new Promise((res,rej)=>{
     const x=new XMLHttpRequest();x.open('POST','/api/tonie/upload?uid='+uid);
     x.upload.onprogress=e=>{if(e.lengthComputable)onp(e.loaded/e.total);};
     x.onload=()=>{try{res(JSON.parse(x.responseText));}catch(e){res({});}};
     x.onerror=()=>rej(new Error(T('Upload abgebrochen.')));
     x.send(blob);
-  });
+  }));
 }
 function auWorker(){
   return new Promise((res,rej)=>{

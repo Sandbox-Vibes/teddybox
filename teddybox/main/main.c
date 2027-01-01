@@ -50,6 +50,7 @@
 #include "sfx.h"
 #include "battery.h"
 #include "charger_sound.h"
+#include "tones.h"
 #include "bootsel.h"
 #include "control.h"
 #include "rtnl.h"
@@ -547,6 +548,10 @@ static void apply_board_settings(void)
    writing (log 6, 17 Dec: check started right before the restart). */
 static void storage_stop(void)
 {
+    /* both asked before the first wait: with the tonie stopped a freshness
+       check started, and the restart by ears waited for it (log 30, 1 Jan) */
+    pb_shutdown(0);
+    cloud_stop(0);
     /* until the stop is done, not only until playback ended: a finished
        download is renamed from .tmp to the tonie file during the stop
        (log 15 Dec: power off right after "Check file '...tmp'"). Nothing
@@ -597,34 +602,50 @@ static void storage_stop(void)
     }
 }
 
-/* the main loop's 100 ms; while the charger sound plays in steps of 20 ms for
-   its second tone and the fade */
-static void loop_wait(charger_sound_t *c)
+static tones_t tones;
+/* when the driver is muted again after a tone, 0 = not planned */
+static int64_t remute_time;
+
+/* only from the main loop; other tasks: tones_request() */
+static void tone_play(tones_id_t id)
+{
+    int64_t now = esp_timer_get_time();
+    dac3100_set_mute(false);
+    tones_start(&tones, id, now);
+    remute_time = now + (tones_length_ms(id) + 100) * 1000LL;
+}
+
+static void tones_run(void)
 {
     static uint32_t tone;
-    for (int i = 0; i < 5; i++)
+    int id = tones_take(remute_time != 0);
+    if (id >= 0)
     {
-        if (!charger_sound_active(c))
-        {
-            vTaskDelay(pdMS_TO_TICKS(100 - i * 20));
-            return;
-        }
-        vTaskDelay(pdMS_TO_TICKS(20));
-        /* the charger state itself is only looked at by the loop */
-        switch (charger_sound_step(c, esp_timer_get_time(), c->last))
-        {
-        case CHARGER_SOUND_TONE2:
-            tone = dac3100_tone(CHARGER_SOUND_F2_HZ, CHARGER_SOUND_T2_MS);
-            break;
-        case CHARGER_SOUND_FADE:
-            if (!dac3100_tone_fade(tone, c->fade_ms, CHARGER_SOUND_T2_MS))
-            {
-                charger_sound_stop(c); /* an ear beep took over */
-            }
-            break;
-        default:
-            break;
-        }
+        tone_play(id);
+    }
+    switch (tones_step(&tones, esp_timer_get_time()))
+    {
+    case TONES_ACT_START:
+        tone = dac3100_tone(tones.tone->hz, tones.tone->ms, tones.tone->flags & TONES_SOFT);
+        break;
+    case TONES_ACT_FADE:
+        dac3100_tone_fade(tone, tones.fade_ms, tones.tone->ms);
+        break;
+    default:
+        break;
+    }
+}
+
+/* the main loop's 100 ms; it starts the tones asked for and, while some play,
+   looks every 10 ms */
+static void loop_wait(void)
+{
+    int64_t until = esp_timer_get_time() + 100000;
+    tones_run();
+    while (esp_timer_get_time() < until)
+    {
+        vTaskDelay(pdMS_TO_TICKS(tones_active(&tones) ? 10 : 20));
+        tones_run();
     }
 }
 
@@ -747,7 +768,7 @@ void app_main(void)
     ledman_init();
 
     /* big ear held while switching on: open the setup page */
-    bool setup_requested = false;
+    bool setup_requested = false, setup_remote = false;
     if (audio_board_ear_big())
     {
         int held = 0;
@@ -761,6 +782,7 @@ void app_main(void)
     /* or the Home Assistant button "Start setup" before the restart */
     if (setup_request_magic == SETUP_REQUEST_MAGIC && esp_reset_reason() == ESP_RST_SW)
     {
+        setup_remote = !setup_requested;
         setup_requested = true;
     }
     setup_request_magic = 0;
@@ -877,7 +899,7 @@ void app_main(void)
         dac3100_set_mute(false);
         pb_play_default(CONTENT_DEFAULT_INSTALLATION);
         /* returns only if nobody used it, restarts after saving */
-        setup_portal_run();
+        setup_portal_run(setup_remote);
         goto shutdown;
     }
 
@@ -926,7 +948,6 @@ void app_main(void)
     /* updates come through the setup page, see ota.h */
 
     int64_t last_activity_time = esp_timer_get_time();
-    int64_t remute_time = 0;
     /* small ear held alone: sleep timer on/off */
     int64_t small_ear_since = 0;
     uint32_t small_ear_volume = 0;
@@ -947,7 +968,7 @@ void app_main(void)
     int tw_main = taskwatch_add("main loop", 30000);
     while (1)
     {
-        loop_wait(&charger_sound);
+        loop_wait();
         taskwatch_feed(tw_main);
         charge_tick();
         discharge_tick();
@@ -964,18 +985,15 @@ void app_main(void)
         bool ear_big = audio_board_ear_big();
         bool ear_small = audio_board_ear_small();
 
-        if (charger_sound_step(&charger_sound, cur_time, battery_is_charging()) == CHARGER_SOUND_TONE1)
+        if (charger_sound_step(&charger_sound, cur_time, battery_is_charging()))
         {
             ESP_LOGI(TAG, "Charger connected, sound");
-            dac3100_set_mute(false);
-            dac3100_tone(CHARGER_SOUND_F1_HZ, CHARGER_SOUND_T1_MS);
-            remute_time = cur_time + (CHARGER_SOUND_TOTAL_MS + 100) * 1000LL;
+            tone_play(TONES_CHARGER);
         }
 
         if (ear_big && !ear_big_prev)
         {
             rtnl_event(RTNL3_EAR_BIG);
-            dac3100_set_mute(false);
             int vol_up = dac3100_volume_step(rtc_storage.volume, 1);
             if (vol_up >= 0 && vol_up <= ctrl_volume_max())
             {
@@ -983,14 +1001,13 @@ void app_main(void)
                 rtc_storage.volume = vol_up;
                 audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
                 rtnl_volume(rtc_storage.volume);
-                dac3100_beep(0, 0x140);
+                tone_play(TONES_VOLUME_UP);
             }
             else
             {
                 ESP_LOGI(TAG, "Volume up (limit)");
-                dac3100_beep(1, 0x140);
+                tone_play(TONES_VOLUME_MAX);
             }
-            remute_time = cur_time + 800;
         }
 
         if (ear_small && !ear_small_prev)
@@ -999,7 +1016,6 @@ void app_main(void)
             small_ear_volume = rtc_storage.volume;
             small_ear_used = false;
             rtnl_event(RTNL3_EAR_SMALL);
-            dac3100_set_mute(false);
             int vol_down = dac3100_volume_step(rtc_storage.volume, -1);
             if (vol_down >= 0)
             {
@@ -1007,14 +1023,13 @@ void app_main(void)
                 rtc_storage.volume = vol_down;
                 audio_hal_set_volume(audio_board_get_hal(), rtc_storage.volume);
                 rtnl_volume(rtc_storage.volume);
-                dac3100_beep(2, 0x140);
+                tone_play(TONES_VOLUME_DOWN);
             }
             else
             {
                 ESP_LOGI(TAG, "Volume down (limit)");
-                dac3100_beep(3, 0x140);
+                tone_play(TONES_VOLUME_MIN);
             }
-            remute_time = cur_time + 800;
         }
 
         /* hold the small ear alone for 2 s: sleep timer on (30 min) or off;
@@ -1037,18 +1052,16 @@ void app_main(void)
         {
             bool was_active = sleep_timer_active(&sleep_timer);
             sleep_timer_set(&sleep_timer, cur_time, sleep_req);
-            dac3100_set_mute(false);
             if (sleep_req)
             {
                 ESP_LOGI(TAG, "Sleep timer: %d min", sleep_timer_remaining_min(&sleep_timer, cur_time));
-                dac3100_beep(1, 0x400);
+                tone_play(TONES_SLEEP_ON);
             }
             else if (was_active)
             {
                 ESP_LOGI(TAG, "Sleep timer off");
-                dac3100_beep(3, 0x400);
+                tone_play(TONES_SLEEP_OFF);
             }
-            remute_time = cur_time + 1000000;
             if (sleep_fade_volume >= 0)
             {
                 /* fade stopped (timer off or restarted): full volume again */
@@ -1221,9 +1234,7 @@ void app_main(void)
                 {
                     ledman_change("fadeblink blue");
                 }
-                dac3100_set_mute(false);
-                dac3100_beep(1, 0x400);
-                remute_time = cur_time + 1000000;
+                tone_play(TONES_CONFIRM);
             }
             else if (ears_sig == EG_CANCELLED)
             {
@@ -1342,6 +1353,10 @@ shutdown:
         /* after the mute: with a broker that does not answer this takes
            seconds, in which the box seemed to ignore the ears */
         pb_shutdown(0);
+        /* no new cloud step either: with the tonie stopped a freshness check
+           started here and held up the power off, about 10 s over a slow
+           connection (log 27, 1 Jan). storage_stop() waits for its end. */
+        cloud_stop(0);
         tc_remote_shutdown();
         mqtt_ha_shutdown();
     }

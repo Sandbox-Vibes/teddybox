@@ -135,6 +135,41 @@ bool audio_board_charger_present(void) { return charging; }
 void audio_board_set_charge_display(bool on) { (void)on; }
 void audio_board_set_battery_test(bool on) { (void)on; }
 void audio_board_set_timer_wakeup(uint64_t us) { (void)us; }
+/* main.c plans the night first when it switches off. A freshness check that
+   starts after that holds it up (log 27, 1 Jan), except in the step that runs
+   already (a connection is open). freshness_min = 0: one is always due. */
+static _Atomic int64_t off_since;
+void maint_schedule_next(void)
+{
+    off_since = connection ? 0 : esp_timer_get_time();
+}
+esp_err_t freshness_run(void)
+{
+    if (off_since && esp_timer_get_time() - off_since > 300000)
+    {
+        BUG("freshness check started while switching off");
+    }
+    return ESP_OK;
+}
+/* every way out of main.c (power off, the restarts) asks the cloud task to
+   stop before it waits for the playback: in that wait a freshness check
+   started and held up the restart by ears (log 30, 1 Jan) */
+static _Atomic bool cloud_asked;
+bool __real_cloud_stop(uint32_t wait_ms);
+bool __wrap_cloud_stop(uint32_t wait_ms)
+{
+    cloud_asked = true;
+    return __real_cloud_stop(wait_ms);
+}
+bool __real_pb_shutdown(int wait_ms);
+bool __wrap_pb_shutdown(int wait_ms)
+{
+    if (wait_ms && !cloud_asked)
+    {
+        BUG("waits for the playback before the cloud task is stopped");
+    }
+    return __real_pb_shutdown(wait_ms);
+}
 bool audio_board_sleep_check(bool stay, bool must) { (void)stay, (void)must; return false; }
 void audio_board_sleep_again(void) { BUG("sleep"); }
 bool audio_board_battery_test_started(void) { return false; }
@@ -312,6 +347,8 @@ esp_err_t i2c_bus_read_bytes(i2c_bus_handle_t bus, int addr, uint8_t *reg, int r
     return ESP_OK;
 }
 static bool silent(void) { return dac3100_get_output() == DAC3100_OUT_SPEAKER ? dac[1][42] == 0 : !(dac[1][40] & 4); }
+/* length of the last tone of the beep generator */
+static int tone_ms(void) { return (dac[0][73] << 16 | dac[0][74] << 8 | dac[0][75]) / 48; }
 static int dac_half_db(void) { return (int8_t)dac[0][65]; }
 
 /* --- the parts that do not matter here */
@@ -371,7 +408,7 @@ bool tonie_names_recover(void) { return false; }
 bool tonie_names_close(void) { return true; }
 #endif
 void tonie_seen_add(uint64_t uid) { (void)uid; }
-void setup_portal_run(void) { setup_ran = true; sim_sleep(3000); expected = OFF; }
+void setup_portal_run(bool remote) { (void)remote; setup_ran = true; sim_sleep(3000); expected = OFF; }
 void battery_init(void) {}
 void battery_poll(void) {}
 uint32_t battery_get_mv(void) { return 3500; }
@@ -420,7 +457,6 @@ void maint_guard_start(void) {}
 void maint_stage(const char *s) { (void)s; }
 void maint_run_end(void) {}
 void maint_log_status(void) {}
-void maint_schedule_next(void) {}
 void memdiag_init(void) {}
 void memdiag_enable(bool on) { (void)on; }
 void memdiag_log_tasks(void) {}
@@ -740,6 +776,7 @@ static int check(void)
     volume_is(53, "volume up");
     press(&ear_small, 250);
     volume_is(47, "volume down");
+    WAIT(tone_ms() == 20, 1000, "tone of the ear");
     WAIT(silent(), 1000, "muted after the ears");
 
     if (HAVE_MQTT)
@@ -794,6 +831,7 @@ static int check(void)
     {
         slap(1);
         WAIT(pb_get_chapter() > 0 || !pb_is_playing(), 1500, "chapter after the slap");
+        WAIT(tone_ms() == 85 || !pb_is_playing(), 1500, "tone of the chapter");
     }
     return i;
 }
@@ -1512,6 +1550,7 @@ int main(int argc, char **argv)
     settings.ears_poweroff = true;
     settings.led_brightness = 3;
     settings.cpu_mhz = 160;
+    settings.freshness_min = 0;
     snprintf(settings.mqtt_host, sizeof(settings.mqtt_host), "homeassistant");
     snprintf(settings.ha_discovery_prefix, sizeof(settings.ha_discovery_prefix), "homeassistant");
     snprintf(settings.timezone, sizeof(settings.timezone), "CET-1CEST,M3.5.0,M10.5.0/3");

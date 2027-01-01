@@ -16,6 +16,7 @@
 #include "board.h"
 #include "playback.h"
 #include "rtnl.h"
+#include "tones.h"
 
 static const char *TAG = "[ACC]";
 
@@ -66,6 +67,23 @@ bool accel_within(float val, float target, float limit)
     return false;
 }
 
+/* the original's tones for chapters and winding, only when there is something
+   to jump in: a figure that plays or waits for its download, no system sound */
+static void jump_tone(esp_err_t jumped, tones_id_t id)
+{
+    if (jumped == ESP_OK && (pb_get_chapter_count() > 0 || pb_is_waiting()))
+    {
+        tones_request(id);
+    }
+}
+
+/* one step of winding, +1 forward or -1 back */
+static void wind_step(int dir)
+{
+    ESP_LOGI(TAG, "emit SEEK %c", dir > 0 ? '+' : '-');
+    jump_tone(pb_seek(dir * ACCEL_SEEK_BLOCKS), dir > 0 ? TONES_WIND_FORWARD : TONES_WIND_BACK);
+}
+
 void accel_handle_angle(float roll, float pitch, float tilt)
 {
     static float target_roll = 0;
@@ -80,12 +98,66 @@ void accel_handle_angle(float roll, float pitch, float tilt)
        out of the upright position, carrying the box and putting it down at an
        angle takes longer */
     static int since_stable = 1000;
+    /* +1/-1 while winding: once started it goes on as long as the box stays
+       tilted to that side, also steeper than the window of the gesture. A hand
+       does not hold the angle, and every wobble out of the window ended it. */
+    static int winding = 0;
+    static int wind_counter = 0;
+    static int wind_off = 0;
+    /* mean angles of a step against those some steps ago: a box that was put
+       down at an angle does not move at all. A hand can hold it within 0.3
+       degrees for seconds (log 32), but drifts away in the long run. */
+    static float sum_roll = 0, sum_pitch = 0, still_roll = 0, still_pitch = 0;
+    static int wind_still = 0;
     since_stable = current_state == STATE_STABLE ? 0 : since_stable < 1000 ? since_stable + 1 : 1000;
 
     if (!accel_within(roll, target_roll, target_limit) || !accel_within(pitch, target_pitch, target_limit))
     {
         current_state = STATE_UNKNOWN;
         state_counter = 0;
+    }
+
+    if (winding)
+    {
+        float r = roll * -winding, p = pitch * winding;
+        /* height of the box's axis as in the original (there 0.2 g to 0.9 g):
+           lying on its side is roll 90, pitch 45, height 0. Without the limit
+           a box put down after winding wound on to the end (log 31) */
+        float height = cosf(roll * M_PI / 180) * cosf(pitch * M_PI / 180);
+        bool held = r > tilt / 3 && p > tilt / 3 && height > ACCEL_WIND_MIN_HEIGHT;
+        sum_roll += roll;
+        sum_pitch += pitch;
+        wind_off = held ? 0 : wind_off + 1;
+        if (wind_off > ACCEL_WIND_TOLERANCE || current_state == STATE_STABLE)
+        {
+            ESP_LOGI(TAG, "Winding ends");
+            winding = 0;
+            tilt_gesture = false;
+        }
+        else if (++wind_counter >= ACCEL_SEEK_REPEAT && held)
+        {
+            float mean_roll = sum_roll / wind_counter, mean_pitch = sum_pitch / wind_counter;
+            sum_roll = sum_pitch = 0;
+            wind_counter = 0;
+            wind_still++;
+            if (fabsf(mean_roll - still_roll) > ACCEL_WIND_STILL || fabsf(mean_pitch - still_pitch) > ACCEL_WIND_STILL)
+            {
+                still_roll = mean_roll;
+                still_pitch = mean_pitch;
+                wind_still = 0;
+            }
+            ESP_LOGI(TAG, "Winding at roll %.1f pitch %.1f", mean_roll, mean_pitch);
+            if (wind_still >= ACCEL_WIND_STILL_STEPS)
+            {
+                ESP_LOGI(TAG, "Winding ends, the box lies still");
+                winding = 0;
+                tilt_gesture = false;
+            }
+            else
+            {
+                wind_step(winding);
+            }
+        }
     }
 
     switch (current_state)
@@ -128,7 +200,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
             if (current_state == STATE_TILTED_MAYBE)
             {
                 tilt_gesture = was_stable && since_stable <= ACCEL_GESTURE_SAMPLES;
-                if (!tilt_gesture)
+                if (!tilt_gesture && !winding)
                 {
                     ESP_LOGI(TAG, "Tilted without being upright before: no gesture");
                 }
@@ -150,7 +222,7 @@ void accel_handle_angle(float roll, float pitch, float tilt)
                 was_stable = false;
                 ESP_LOGI(TAG, "emit CHAPTER -");
                 rtnl_event(RTNL3_TILT_BACKWARD);
-                pb_seek_chapter(-1);
+                jump_tone(pb_seek_chapter(-1), TONES_CHAPTER_PREV);
             }
         }
         if (roll < 0 && pitch < 0)
@@ -160,36 +232,19 @@ void accel_handle_angle(float roll, float pitch, float tilt)
                 was_stable = false;
                 ESP_LOGI(TAG, "emit CHAPTER +");
                 rtnl_event(RTNL3_TILT_FORWARD);
-                pb_seek_chapter(1);
+                jump_tone(pb_seek_chapter(1), TONES_CHAPTER_NEXT);
             }
         }
-        if (roll < 0 && pitch > 0 && tilt_gesture)
+        if (tilt_gesture && !winding && roll * pitch < 0)
         {
-            if (state_counter++ == 0)
-            {
-                was_stable = false;
-                ESP_LOGI(TAG, "emit SEEK +");
-                pb_seek(ACCEL_SEEK_BLOCKS);
-            }
-            /* repeat action */
-            if (state_counter > ACCEL_SEEK_REPEAT)
-            {
-                state_counter = 0;
-            }
-        }
-        if (roll > 0 && pitch < 0 && tilt_gesture)
-        {
-            if (state_counter++ == 0)
-            {
-                was_stable = false;
-                ESP_LOGI(TAG, "emit SEEK -");
-                pb_seek(-ACCEL_SEEK_BLOCKS);
-            }
-            /* repeat action */
-            if (state_counter > ACCEL_SEEK_REPEAT)
-            {
-                state_counter = 0;
-            }
+            was_stable = false;
+            winding = roll < 0 ? 1 : -1;
+            wind_counter = 0;
+            wind_off = 0;
+            wind_still = 0;
+            sum_roll = sum_pitch = 0;
+            still_roll = still_pitch = 1000;
+            wind_step(winding);
         }
         break;
 
@@ -311,7 +366,7 @@ void accel_wait(int ms)
             /* upside down, either side: start over (as Hackiebox CFW) */
             ESP_LOGI(TAG, "emit START OVER (slap upside down)");
             rtnl_event(RTNL3_KNOCK_BACKWARD);
-            pb_set_chapter(0);
+            jump_tone(pb_set_chapter(0), TONES_CHAPTER_PREV);
             return;
         }
         if (s->slap_reverse)
@@ -320,7 +375,7 @@ void accel_wait(int ms)
         }
         ESP_LOGI(TAG, "emit CHAPTER %s (slap)", dir > 0 ? "+" : "-");
         rtnl_event(dir > 0 ? RTNL3_KNOCK_FORWARD : RTNL3_KNOCK_BACKWARD);
-        pb_seek_chapter(dir);
+        jump_tone(pb_seek_chapter(dir), dir > 0 ? TONES_CHAPTER_NEXT : TONES_CHAPTER_PREV);
     }
 }
 

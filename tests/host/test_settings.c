@@ -208,6 +208,16 @@ int main(void)
     settings_load_ini();
     CHECK(!s->claim);
 
+    /* the end of a line longer than the buffer is no setting of its own */
+    char longline[160];
+    memset(longline, 'x', sizeof(longline));
+    longline[0] = '#';
+    strcpy(longline + 127, "volume_max = 11\n");
+    s->volume_max = 80;
+    f = fopen(SETTINGS_INI_PATH, "w"); fputs(longline, f); fputs("tilt = 2\n", f); fclose(f);
+    settings_load_ini();
+    CHECK(s->volume_max == 80 && s->tilt_level == 2);
+
     /* keys of older versions are accepted silently */
     f = fopen(SETTINGS_INI_PATH, "w"); fputs("ota_enabled = 1\nota_allow_overwrite_pd = 1\n", f); fclose(f);
     settings_load_ini();

@@ -11,6 +11,7 @@
 #include "esp_vfs_fat.h"
 #include "mbedtls/sha1.h"
 #include "tonies_portal.h"
+#include "portal_guard.h"
 #include "playback.h"
 #include "freshness.h"
 #include "tonie_seen.h"
@@ -104,13 +105,18 @@ static esp_err_t alias_handler(httpd_req_t *req)
     /* body: the new name (UTF-8), empty removes it */
     char name[ALIAS_LEN] = "";
     int len = req->content_len < sizeof(name) - 1 ? req->content_len : sizeof(name) - 1;
-    int got = 0;
+    int got = 0, timeouts = 0;
     while (got < len)
     {
         int r = httpd_req_recv(req, name + got, len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= UPLOAD_TIMEOUTS_MAX)
+        {
+            continue;
+        }
         if (r <= 0)
         {
-            break;
+            /* not saved: nothing received would delete the name */
+            return send_msg(req, false, L("Connection lost", "Verbindung abgebrochen"), NULL);
         }
         got += r;
     }
@@ -531,6 +537,10 @@ static esp_err_t upload_handler(httpd_req_t *req)
         fputs("uploaded on the TeddyBox setup page\n", o);
         fclose(o);
     }
+    else if (ok)
+    {
+        ESP_LOGW(TAG, "Not marked as own file, an update may replace it");
+    }
     free(file);
     int ms = (int)((esp_timer_get_time() - t0) / 1000);
     ESP_LOGI(TAG, "Upload %016llX: %u bytes, audio id %08lX, %d chapters, %d.%d s", (unsigned long long)uid,
@@ -593,7 +603,7 @@ esp_err_t tonies_portal_register(httpd_handle_t server, void (*touch_fn)(void))
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {
-        esp_err_t e = httpd_register_uri_handler(server, &uris[i]);
+        esp_err_t e = portal_register(server, &uris[i]);
         if (e != ESP_OK)
         {
             return e;

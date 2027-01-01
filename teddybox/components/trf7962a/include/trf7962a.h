@@ -19,6 +19,7 @@ extern "C"
         int ss_gpio;
         QueueHandle_t irq_received;
         uint8_t irq_status;
+        bool spi_failed; /* an SPI transfer of the current exchange failed: nothing read is valid */
         bool heard; /* the last exchange got an answer, even a broken one (collision, CRC, framing) */
     };
 

@@ -1,4 +1,5 @@
 #include "sdlog.h"
+#include "portal_guard.h"
 
 #ifdef CONFIG_TEDDYBOX_SD_LOG
 #include <stdio.h>
@@ -349,7 +350,7 @@ esp_err_t sdlog_register(httpd_handle_t server, void (*touch)(void))
     log_touch = touch;
     for (int i = 0; i < SDLOG_URIS; i++)
     {
-        esp_err_t err = httpd_register_uri_handler(server, &uris[i]);
+        esp_err_t err = portal_register(server, &uris[i]);
         if (err != ESP_OK)
         {
             return err;

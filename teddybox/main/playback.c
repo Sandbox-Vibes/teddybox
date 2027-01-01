@@ -18,6 +18,7 @@
 #include "playback.h"
 #include "rtnl.h"
 #include "taskwatch.h"
+#include "tones.h"
 #include "nfc.h"
 #include "settings.h"
 
@@ -2483,6 +2484,10 @@ void pb_mainthread(void *arg)
             if (pb_led_download && !pb_dl_running(dl))
             {
                 pb_led_download = false;
+                if (dl && !dl->is_stream && cloud_content_get_state(dl) == CC_STATE_FINISHED)
+                {
+                    tones_request(TONES_DOWNLOADED);
+                }
                 ledman_change("playing");
             }
             /* while it downloaded, the length of the tonie was unknown (progress by

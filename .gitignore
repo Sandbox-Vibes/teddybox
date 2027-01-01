@@ -30,6 +30,11 @@ tests/host/box_sim/build_days/
 tests/host/box_sim/ops
 tests/host/box_sim/ops_mosquitto
 tests/host/box_sim/build_mosquitto/
+tests/host/guard_sim/test_guard
+tests/host/guard_sim/test_save
+tests/host/guard_sim/test_wifi
+tests/host/guard_sim/*_copy.c
+tests/host/guard_sim/build_guard/
 tests/host/setup_sim/sim
 tests/host/setup_sim/build_setup/
 tests/host/setup_sim/portal_copy.c
@@ -44,11 +49,14 @@ tests/host/nfc_sim/sim2
 tests/host/accel_sim/sim
 tests/host/accel_sim/accel_copy.c
 tests/host/accel_sim/stub/accel.h
+tests/host/accel_sim/stub/tones.h
 tests/host/test_battery_pct
 tests/host/fuzz/fuzz_*
 !tests/host/fuzz/fuzz_*.c
 tests/host/fuzz/taf_read_copy.c
 tests/host/fuzz/portal_copy.c
+tests/host/fuzz/nfc_copy.c
+tests/host/store_copy.c
 tests/host/fuzz/build_portal/
 tests/host/fuzz/crash-*
 tests/host/fuzz/leak-*

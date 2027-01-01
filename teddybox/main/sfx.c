@@ -88,6 +88,7 @@ static esp_err_t sfx_copy(FILE *src, size_t length, const char *dst_path)
     if (!buf)
     {
         fclose(dst);
+        unlink(tmp_path);
         return ESP_ERR_NO_MEM;
     }
 
@@ -103,7 +104,10 @@ static esp_err_t sfx_copy(FILE *src, size_t length, const char *dst_path)
         length -= chunk;
     }
     free(buf);
-    fclose(dst);
+    if (fclose(dst) != 0)
+    {
+        ret = ESP_FAIL; /* card full: a cut sound would never be replaced */
+    }
 
     if (ret != ESP_OK)
     {

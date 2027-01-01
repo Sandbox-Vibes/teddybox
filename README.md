@@ -14,7 +14,8 @@ flash, LIS3DH accelerometer) against teddyCloud; other board revisions, see
 "Other board revisions and SD cards".
 
 > **Unofficial project.** TeddyBox is not affiliated with, endorsed or
-> supported by tonies GmbH (formerly Boxine GmbH). See "Disclaimer" below.
+> supported by tonies GmbH & Co. KG (formerly Boxine). See "Disclaimer"
+> below.
 
 ## Which box do I have?
 
@@ -64,7 +65,7 @@ issues (templates "Idea", "Test report").
 
 | | Original firmware (`toniebox-esp32-eu` v5.235) | TeddyBox |
 |---|---|---|
-| Content source | manufacturer cloud, or teddyCloud with a patched CA | teddyCloud only; manufacturer cloud as optional fallback (`boxine_fallback`, off) |
+| Content source | manufacturer cloud, or teddyCloud with a patched CA | teddyCloud |
 | Talks to the manufacturer | yes: content, time, claim, log upload (`/v1/log`), firmware checks (`/v1/ota`), live log (`rtnl.bxcl.de`) | no (teddyCloud may, if its own cloud access is on) |
 | Telemetry, logs to the cloud | yes | none |
 | New figure, never played before | loaded from the manufacturer cloud | loaded through teddyCloud, which needs cloud access for it; a hint sound if that fails |
@@ -78,9 +79,11 @@ issues (templates "Idea", "Test report").
 | Settings | manufacturer's app / cloud | setup page, `teddybox.ini` on the SD card, Home Assistant; max volume (speaker/headphones), LED and slap also from teddyCloud |
 | Live events (RTNL: figure, playback, volume, ears, slap, tilt, charger) | to the manufacturer (`rtnl.bxcl.de`), or to teddyCloud with a patched CA | to teddyCloud only (`rtnl`, on) |
 | Home Assistant | — (only what teddyCloud derives from the box) | MQTT discovery: playback, figure, chapters, progress, volume, battery, settings, diagnostics, buttons |
+| Playback rate | 16 kHz, so nothing above 8 kHz | 48 kHz |
 | Speaker sound | flat | three profiles in the DAC's own filters: flat, low cut, tuned (measured, default) |
 | Volume, ears, slap, tilt, headphones, LEDs | yes | yes (volume steps and slap configuration taken from the original; lowest step adjustable down to silent); one volume for speaker and headphones, the original keeps one for each (#197) |
 | Sound when put on the charger | two rising tones | the same tones, while the box is on |
+| Tones for ears, chapters, winding | yes | the same tones |
 | System sounds | yes | the same sounds, read from the box's assets |
 | Firmware updates | from the manufacturer, automatically | online from GitHub releases or uploaded, on the setup page, A/B with rollback |
 | Back to the other firmware | — | upside down, both ears 20 s, let go; setup page; Home Assistant; back to TeddyBox: boot slot switch in the plugin's installer |
@@ -112,7 +115,9 @@ issues (templates "Idea", "Test report").
   for chapters)
 - **WiFi from the original firmware**: networks stored by the manufacturer's app
   (NVS `TB_WIFI`, `SSID0..6`/`PW0..6`) are used directly, newest first.
-  WPS push button as fallback, credentials are stored in the same format.
+  WPS push button only on a box without any stored network, credentials are
+  stored in the same format. Known networks that are away are tried again
+  every 30 s; a new router is entered on the setup page.
 - **System sounds from the box itself**: `fw/sfx.bin` of the assets partition
   holds all 25 voice lines (startup jingle, low battery, ...). On boot they
   are copied once to `/CONTENT/<lang>/<id>` on the SD card. Files that
@@ -136,7 +141,7 @@ issues (templates "Idea", "Test report").
     when a figure starts (amplifier, WiFi, download; ~100 mV for half a
     minute) from counting as low
 - **Charging light while switched off** (`charge_led`, setup page Box →
-  "Ladeanzeige", **off by default, still being tested**): on the charging
+  "Charging light while switched off", **off by default, still being tested**): on the charging
   station the LED lights dimmed orange (steady); dimmed green once the
   battery voltage shows the end of the charge (below) or, if that is not
   seen, the learned time for a full charge has passed (at least 30 min).
@@ -147,7 +152,7 @@ issues (templates "Idea", "Test report").
   power for about 1.5 h, then trickle) and is learned (NVS `TB_CHG`): 30 min
   after a charge the level reached and the time on the station correct it
   (a charge that ended full, or that stood on the station at least the
-  learned time, can only shorten it); "Akkukurve zurücksetzen" forgets it
+  learned time, can only shorten it); "Reset battery curve" forgets it
   too. A stored time outside 1–3 h (480 or 240 min from older firmware)
   counts as not learned.
   "Full" is also seen from the battery voltage while the box sleeps on the
@@ -204,9 +209,26 @@ blue/green.
   setup page automatically, otherwise open `http://192.168.4.1/`.
 
 The page has no password: while setup runs, anyone in the home network (or
-in range of the hotspot) can change the settings. Setup mode needs the ear
-at the box or the Home Assistant button, and ends after 15 minutes without
-use. Downloading the backup always needs the small ear at the box. To leave
+in range of the hotspot) can open it. What needs a press of the **small ear**
+at the box (the page asks for it, 60 s to press, then 10 minutes valid, only
+for the phone or PC that asked):
+
+- always: installing a firmware, downloading the backup, patching the
+  original firmware
+- every change, if setup mode was started from Home Assistant or teddyCloud
+  and not with the ear at the box; looking and "Check connection" are free
+
+Other web pages open in the same browser cannot use the setup page: requests
+from another page are refused, and it answers only to the box's IP address
+and its own name (`teddybox-xxxx`, also with `.local`, `.lan`, `.home`,
+`.internal`, `.localdomain`, `.home.arpa`, `.fritz.box`, `.speedport.ip`);
+another name leads to the IP address. The stored MQTT password is only sent
+to the server it was entered for: a new MQTT server or port needs the
+password again. The hotspot is open: what is typed there, the WiFi password
+included, can be read by somebody in range at that moment. In the home
+network it is protected by its WiFi.
+
+Setup mode ends after 15 minutes without use. To leave
 setup mode without saving, press both ears briefly (let go within 2 s): the
 box switches off. Off the charger it also switches off when the battery
 reaches the critical level.
@@ -221,15 +243,14 @@ Four tabs:
 
 </details>
 
-- **Verbindung**: WiFi (with network scan); teddyCloud (address, port, web
+- **Connection**: WiFi (with network scan); teddyCloud (address, port, web
   port, CA upload as DER or PEM, connection check, and the switches for the
   plugin's remote control, taking over teddyCloud's box settings, reporting
   placed figures, RTNL events); Home Assistant (MQTT, topic and discovery
-  prefix folded away); manufacturer cloud fallback and user agent, folded
-  away
+  prefix folded away); advanced options, folded away
 - **Box**: volume (max. speaker and headphones, volume at the first start,
   lowest step), sound, LED and gestures, power off time, languages
-- **Figures**: the content files of the figures on the SD card; "Figur bespielen" takes a TAF
+- **Figures**: the content files of the figures on the SD card; "Put content on a figure" takes a TAF
   file (uploaded as it is) or audio files (converted in the browser, one
   chapter each), see below; updates (nightly update, battery, freshness
   check, time zone, download speed while playing)
@@ -240,7 +261,7 @@ Four tabs:
 
 "Save and restart" is on every tab and saves the settings of all tabs.
 
-**Check connection** (Verbindung, teddyCloud) checks, with the address and
+**Check connection** (Connection tab, teddyCloud) checks, with the address and
 port entered (not saved yet) and the CA in use:
 
 - the box certificate and key in flash (`client.der`, `private.der`): both
@@ -260,7 +281,7 @@ English. Texts that come from the box itself (error messages, Home
 Assistant names, the nightly update result) follow `text_language`
 (English by default, see "Configuration").
 
-Saving (tabs Connection and Box) writes `teddybox.ini`, stores the WiFi in
+Saving writes `teddybox.ini`, stores the WiFi in
 the original firmware's format and restarts. Unused for 15 minutes, the box
 switches off; it also switches off when the battery reads below the critical
 level three times in a row (checked every 10 s, not on the charger), so a
@@ -305,8 +326,8 @@ last 8 tags placed on the box, kept in NVS) or type its UID. A large figure
 can take a few minutes over the hotspot. QEMU test
 `tests/qemu/mkqtonies.sh run`.
 
-**Audio files to a figure**: the same field as for a TAF file ("Figur
-bespielen", one field for both). A single `.taf` is uploaded as it is;
+**Audio files to a figure**: the same field as for a TAF file ("Put
+content on a figure", one field for both). A single `.taf` is uploaded as it is;
 otherwise choose MP3, M4A, WAV, OGG, Opus, FLAC … (whatever the browser can
 decode), each file becomes a chapter (sorted by name, order can be
 changed). A TAF together with audio files is refused (a TAF already is a
@@ -327,7 +348,7 @@ internet needed:
   stream, then Ogg pages of exactly 4096 bytes with whole packets (the gap
   filled with Opus padding in the packets), each chapter on a new page.
 - Served from flash gzip compressed (encoder 180 KB, worker 5 KB; the setup
-  page itself is now gzip compressed too, 23 KB instead of 80 KB), cached
+  page itself is gzip compressed too, about 35 KB instead of 118 KB), cached
   by the browser per firmware version. The page keeps the box awake during
   long conversions.
 - Speed: about 50 times real time on a PC (one hour in about a minute),
@@ -362,9 +383,8 @@ with teddyCloud if the box is patched, as teddyCloud's ESP32 patch does it.
 The System tab can do that on the box:
 
 - teddyCloud's CA (the one in `ca_path`) replaces `/spiflash/cert/ca.der`;
-  the original CA is saved first as `/sdcard/teddybox/boxine-ca.der`
-  (also used by the manufacturer-cloud fallback from then on). Nothing is copied if the
-  CA in flash already is teddyCloud's.
+  the original CA is saved first as `/sdcard/teddybox/boxine-ca.der`.
+  Nothing is copied if the CA in flash already is teddyCloud's.
 - In the original app, `prod.de.tbs.toys` and `rtnl.bxcl.de` are replaced by
   the address entered (zero padded). Up to 12 characters both are replaced;
   with 13 to 16 characters only `prod.de.tbs.toys`, and the original's live
@@ -395,7 +415,7 @@ Written by the setup page; all keys are optional.
 | `ca_path` | `/spiflash/cert/ca.der` | CA of teddyCloud (`certs/server/ca.der`); the CA in flash only works if it was replaced by the teddyCloud patch, otherwise put it on the SD card |
 | `cloud_enabled` | on with a host | `0` forces the cloud off |
 | `boxine_fallback`, `boxine_host` | 0, `prod.de.tbs.toys` | see below |
-| `boxine_ca` | `/spiflash/cert/ca.der` | CA of the manufacturer cloud for the fallback; on a box patched for teddyCloud the original one on the SD card, see below |
+| `boxine_ca` | `/spiflash/cert/ca.der` | CA for `boxine_fallback`, see below |
 | `user_agent_original` | 0 | see below |
 | `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass` | empty, 1883 | Home Assistant; off while `mqtt_host` is empty |
 | `mqtt_topic`, `ha_discovery_prefix` | `teddybox/<mac>`, `homeassistant` | |
@@ -430,51 +450,26 @@ Written by the setup page; all keys are optional.
 The cloud is off by default on purpose: the box certificate would otherwise
 be used against the manufacturer cloud by a non-original firmware.
 
-### Optional: manufacturer-cloud fallback and original user agent
+### Original user agent and `boxine_fallback`
 
-Both are off by default and can be switched on in the setup page
-("Advanced") or in `teddybox.ini`.
+Both are off by default. They are on the setup page (Connection tab,
+"Manufacturer cloud") and in `teddybox.ini`.
 
-- With `boxine_fallback`, the box tries teddyCloud first and uses the manufacturer cloud
-  only if teddyCloud does not answer; every 5 minutes it checks whether
-  teddyCloud is back. Without `cloud_host` the manufacturer cloud is the only
-  backend. Connections to the manufacturer cloud send SNI and verify the server name, like the
-  original firmware.
+- **`user_agent_original`**: teddyCloud passes the box's user agent on to the
+  manufacturer. Without this option, the manufacturer sees
+  `toniebox-esp32-teddybox/...` whenever teddyCloud fetches content for
+  TeddyBox. The user agent is not the only difference: TLS handshake and
+  behaviour (no log upload, no firmware checks) differ as well. If the
+  manufacturer blocks the box certificate, its cloud stops working for the
+  original firmware and teddyCloud too.
+- **`boxine_fallback`**: a direct connection to the manufacturer cloud while
+  teddyCloud does not answer. **It will be removed after v0.7.8** (#227),
+  please do not set it up anew. It was only tested against a local server. If you use it:
+  it needs the manufacturer's original CA (`boxine_ca`; on a box patched for
+  teddyCloud, upload it on the setup page), own tags are never asked for
+  there, and names, box settings, live events and claim need teddyCloud.
   An answer without the time (an error page of a proxy, another server on
   that port) counts as no answer.
-- The CA for these connections is `boxine_ca`, by default
-  `/spiflash/cert/ca.der` in the assets partition. That file is the original
-  original CA only on a box that was not patched for teddyCloud; the patch
-  replaces it with teddyCloud's.
-  - Box not patched: when the fallback is switched on (setup page or
-    `teddybox.ini`, checked at every start), the box copies the CA from flash
-    to `/sdcard/teddybox/boxine-ca.der` and sets `boxine_ca` to it, so a later
-    teddyCloud patch of the flash does not break the fallback.
-  - Box patched: upload the original CA on the setup page ("Advanced");
-    teddyCloud keeps it as `certs/client/ca.der` (or
-    `certs/client/<mac>/ca.der`). It is stored in the same file.
-  - If the configured CA is teddyCloud's ("TeddyCloud Root CA", or the same
-    file as for teddyCloud), the box logs an error at start and leaves the
-    fallback off.
-- The manufacturer-cloud fallback has only been tested against a local server, never
-  against the real manufacturer cloud.
-- Behind the manufacturer cloud the box has no figure names, no box settings from
-  teddyCloud, no RTNL events and no claim; content goes to the SD card only,
-  not into teddyCloud's library.
-- Tags that are not original figures are never asked for at the manufacturer, by the
-  same rules as teddyCloud (`cloud.markCustomTagByUid` / `ByPass`): the UID
-  does not start with `E0:04:03`, or the token read from the tag is all
-  zeros. Such a tag gets no download from the manufacturer (error sound, as for an
-  unknown figure), and the freshness check sent to the manufacturer leaves it out
-  (also figures without a token saved on the SD card).
-- teddyCloud passes the box's user agent on to the manufacturer. Without
-  `user_agent_original`, Boxine therefore sees `toniebox-esp32-teddybox/...`
-  whenever teddyCloud fetches content for TeddyBox.
-- The user agent is not the only difference: TLS handshake (mbedTLS 3.6 from
-  IDF 5.5 instead of the original's IDF 5.0, TLS 1.2 only) and behaviour (no
-  log upload, no firmware checks) differ as well. If the manufacturer blocks the box
-  certificate, the manufacturer cloud stops working for the original firmware and
-  teddyCloud too.
 
 ## teddyCloud
 
@@ -493,6 +488,28 @@ may fetch it from the manufacturer cloud (`cloud.enabled` and content v2 in
 teddyCloud). Otherwise teddyCloud closes the connection without an answer;
 the box logs that and plays the original's network error sound. Placing the
 figure again loads it once teddyCloud has it.
+
+### Figures from teddyCloud away from home
+
+The box only needs teddyCloud's box port (443) for content, time and the
+freshness check, and identifies itself there with its certificate. Tried with
+teddyCloud v0.7.1 on a PC, with requests like the box's, not with a box over
+the internet:
+
+- **VPN (recommended):** a router with a VPN into the home network at the
+  other place, e.g. a travel router. The box itself has no VPN. `cloud_host`
+  stays the address at home and nothing is open to the internet.
+- **Port forwarding:** only the box port, never the web ports 80 and 8443.
+  `cloud_host` is then a public name that also has to work at home.
+  In teddyCloud first let the box connect once, then switch "Allow new boxes"
+  off **and save**: while it is on, unknown boxes are accepted and get
+  content. With `security_mit.lockAccess` on (default), one request of a known
+  internet scanner locks teddyCloud for the box too, until its restart.
+  The box uses IPv4 and sends no server name (SNI), so a reverse proxy cannot
+  route it by host name. Figure names and the plugin do not work from outside,
+  as they need the web port.
+
+Figures loaded at home play from the SD card anywhere, without teddyCloud.
 
 ### Freshness check
 
@@ -520,7 +537,7 @@ box*, per box in the overlay; with "override cloud" off the values from
 the manufacturer's app). TeddyBox takes over the ones that **changed there** since
 the last check, so a setting changed on the box itself (setup page, INI,
 Home Assistant) stays until it is changed in teddyCloud again. The first
-check after the update only stores the values. `tc_box_settings = 0` ignores
+check only stores the values. `tc_box_settings = 0` ignores
 them.
 
 | teddyCloud | TeddyBox |
@@ -537,9 +554,9 @@ Log: `TCSET: Applying <n> box setting(s) changed in teddyCloud`. QEMU test
 
 Like the original box, TeddyBox can report a placed figure to teddyCloud with
 `GET /v1/claim/<rUID>` and the figure's token (5 s after placing). teddyCloud
-shows it as the box's last figure and marks it as claimed. It is never sent
-to the manufacturer-cloud fallback; but teddyCloud itself forwards claims to the manufacturer cloud
-if its cloud access and "Forward claim" are enabled, so every placed
+shows it as the box's last figure and marks it as claimed. TeddyBox
+sends it to teddyCloud only, but teddyCloud forwards claims to the
+manufacturer cloud if its cloud access and "Forward claim" are enabled, so every placed
 figure would reach the manufacturer. Therefore it is off by default; `claim = 1` turns
 it on. Home Assistant shows the current figure anyway.
 
@@ -553,9 +570,8 @@ to the manufacturer. Sent: figure placed and removed, audio id, playback startin
 started / stopped, volume (level and dB as the original), ears, slap
 (knock), tilt chapter, charger on/off, and the firmware version
 (`TeddyBox <version>`) after connecting. Only while teddyCloud is the
-backend in use, never to the manufacturer-cloud fallback; events while it is not
-reachable are dropped. The connection is closed after a minute without
-events, and at once when a download or another request needs its memory
+backend in use; events while it is not reachable are dropped.
+The connection is closed after a minute without events, and at once when a download or another request needs its memory
 (see "one TLS connection at a time" below). It opens at the earliest 8 s
 after a figure was placed; the events of that time are kept (up to the
 length of the queue) and sent then. `rtnl = 0` switches it off.
@@ -604,18 +620,18 @@ and then downloads every figure that has a new version (`<file>.old`) or an
 unfinished download, one after another.
 
 - On the charger always, on battery from `update_battery` (default 30 %,
-  resting voltage; setup page: Box tab, "Without the charger"), or with
+  resting voltage; setup page: Figures tab, "Without the charger"), or with
   `update_battery = -1` only on the charger.
 - A pressed ear stops it and starts the box normally; a download without
   progress for 2 minutes, low battery or 45 minutes in total stop it, the
   rest continues the next night or when the figure is placed.
 - Downloading without the figure on the box needs its token. It is stored when
   a figure is placed (`/sdcard/TOKENS/<dir>/<file>`, same names as in
-  `CONTENT`, 32 bytes, only written when it changes). Figures not placed since
-  this version are skipped. **The tokens give access to the figure's content in
+  `CONTENT`, 32 bytes, only written when it changes). Figures without a
+  stored token are skipped. **The tokens give access to the figure's content in
   the cloud: whoever has the SD card has them.** Delete the `TOKENS` folder to
   remove them.
-- At most 32 tonies per night, the rest follows in the next nights.
+- At most 32 figures per night, the rest follows in the next nights.
 - Planned when the box goes to sleep, at least one hour after the last run.
   Changing `update_hour` (setup page) plans it again for the new hour.
 - Needs a valid clock (set from teddyCloud on every connection; kept in deep
@@ -669,7 +685,11 @@ as for the figure names):
   task) only exist while it is on. Commands older than 10 minutes are skipped
   when the box wakes up, settings are always applied.
 - On by default once teddyCloud and its web port are set; `tc_remote = 0`
-  switches it off. Needs teddyCloud's web interface without login.
+  switches it off. Needs teddyCloud's web interface without login: with the
+  login of teddyCloud v0.7.1 (off by default) the page works after signing
+  in, but the box is refused (401), so no status, commands or figure names.
+  Playback and the other box requests on port 443 are not affected, Home
+  Assistant does not need the web interface.
 
 ## Home Assistant
 
@@ -694,7 +714,7 @@ are the English ones; with `text_language = de` Home Assistant gets them in Germ
 | Start original firmware | button, disabled by default in Home Assistant |
 | Start setup | button: restarts into setup mode (in the home network, see "Setup page") |
 | Sleep timer | number in minutes (0 off, up to 240), shows the minutes left; see "Sleep timer" |
-| Diagnostics | free heap (now and minimum), start time, reason of the last start, firmware slot, last nightly update, battery curve (discharges learned), last discharge |
+| Diagnostics | free memory (now and minimum since start), start time, reason of the last start, firmware slot, last nightly update, battery curve (discharges learned), last discharge |
 
 Topics: `teddybox/<mac>/state` and `/diag` (JSON),
 `teddybox/<mac>/availability` (`online`/`offline`, also as last will) and
@@ -711,12 +731,12 @@ several boxes use the same gestures:
 | Gesture | Effect | as |
 |---|---|---|
 | ear briefly | volume up / down | original |
-| slap on the side | next / previous chapter | original |
-| tilt (out of the upright position) | wind forward / back while tilted; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
+| slap on the side | next / previous chapter, stops at the first and the last one | original (there the last chapter is followed by the first, and the other way round) |
+| tilt (out of the upright position) | wind forward / back while tilted, 40 KB of the file (about 3 s) each second; a wobble or a steeper angle does not end it; upright, laid on its side, or 20 s without any movement does; a box put down at an angle (bed, cushion) does not wind (`tests/host/accel_sim`) | original |
 | both ears pressed, let go within 2 s | power off (figure position kept); `ears_poweroff = 0` or setup page switches it off. In setup mode it always works and leaves it without saving | Hackiebox CFW |
 | slap upside down, either side | start the figure over | Hackiebox CFW (original: one chapter) |
-| upside down, both ears 10 s, let go | restart (beep at 10 s) | original |
-| upside down, both ears 20 s, let go | original firmware (LED blinks blue, beep) | TeddyBox only |
+| upside down, both ears 10 s, let go | restart (falling tone at 10 s) | original |
+| upside down, both ears 20 s, let go | original firmware (LED blinks blue, falling tone) | TeddyBox only |
 | small ear alone 2 s | sleep timer 30 min on / off | TeddyBox only |
 | big ear while switching on | setup page | TeddyBox only |
 
@@ -761,8 +781,8 @@ for exists (a missing one shows nothing at all).
 ## Sleep timer
 
 Hold the **small ear alone for 2 seconds**: the sleep timer starts with 30
-minutes (long high beep); the volume step of the press is taken back. The
-same again switches it off (long low beep). From Home Assistant the number
+minutes (the first three notes of a lullaby); the volume step of the press is taken back. The
+same again switches it off (three short notes, the last one low). From Home Assistant the number
 "Sleep timer" sets any time from 5 to 240 minutes (0 = off) and shows the
 minutes left. Over the last third of the time (1 to 10 minutes) the volume
 goes down to nothing, then the box stops and switches off. The volume
@@ -771,8 +791,7 @@ the fade. The timer is not kept when the box switches off before.
 
 ## Audio
 
-Output and volume work as in the original firmware (driver `CO3100.c`,
-read from the flash dump):
+Output and volume work as in the original firmware:
 
 - speaker: both channels mixed to mono (the class-D amplifier only gets the
   left DAC), driver gain 6 dB
@@ -795,8 +814,15 @@ read from the flash dump):
   DAC_MOD_CLK 6.144 MHz, DOSR 128. The values taken over earlier from
   RvX_TLV320DAC3100 ran the PLL at 295 MHz and the DAC far above its limits:
   high tones came out as strong spurs below them, nothing above 10 kHz
-  reached the speaker. The original firmware uses the same former values.
-  See `docs/original-firmware.md`.
+  reached the speaker. See `docs/original-firmware.md`.
+- **Tones as on the original firmware** (`main/tones.c`), from the DAC's beep
+  generator at the current volume, also over a running story: louder, quieter
+  (20 ms), twice at the end of the range; next and previous chapter (slap,
+  tilt); each step of winding; a figure's download is complete while it plays;
+  restart gesture accepted. Only for what is done on the box, not for Home
+  Assistant's buttons. Before, the ear tones lasted 7 instead of 20 ms and
+  came once at the end of the range. The two melodies of the sleep timer
+  are TeddyBox's own.
 - **Charger sound**: put on the charger while it is on, the box plays the
   original firmware's two tones (587 Hz for 95 ms, then 880 Hz for 1.5 s,
   fading out) from the DAC's beep generator, at the current volume, also over
@@ -807,7 +833,7 @@ read from the flash dump):
   flat. `speaker_eq` in the INI, on the setup page and in Home Assistant:
   - `full` (default, "Optimized"): 4th order Butterworth high-pass at 150 Hz,
     -5 dB at 470 Hz (Q 1.4), -3 dB at 1.65 kHz (Q 1.8), -3 dB at 6.3 kHz (Q 3)
-  - `lowcut` ("Bass cut only"): only the high-pass
+  - `lowcut` ("Bass cut only", on the setup page "Bass cut"): only the high-pass
   - `off` ("Like original"): flat, as the original firmware
 
   The cuts come from phone measurements with third-octave test tones and pink
@@ -817,7 +843,7 @@ read from the flash dump):
   pink noise the EQ matches the computed curve within about 0.3 dB. The EQ
   only cuts, so it cannot clip. After writing, the coefficients are read back
   from the DAC (`DAC3100: EQ: full (coefficients checked)`).
-- tests: `tests/host/test_speaker_eq` (response from the rounded 16 bit
+- tests: `tests/host/test_speaker_eq.c` (response from the rounded 16 bit
   coefficients), `tests/host/dac_sim` (register model incl. clocks)
 
 ## Playback
@@ -894,6 +920,8 @@ and a ring buffer.
 - Taking a figure off keeps its position (also through deep sleep, in RTC
   memory); put on again, it continues there. Played to the end, it starts
   from the beginning next time.
+- An update can move this memory (seen from beta.2 to beta.5 of v0.7.8):
+  then the position and the volume are reset once, the volume to its default.
 - The position belongs to the content (audio ID of the file): a new episode
   on the same figure starts from the beginning. A download that continues an
   unfinished `.tmp` of the same content keeps the position; any other
@@ -960,7 +988,7 @@ often right after a long download.
   `stream_max_size` was reached) is requested again after 1 s while its
   figure stays on the box, so endless streams keep playing. If it ends three
   times in a row before 64 KB arrived, the box gives up with the network
-  error sound. Log: `Stream ended after <n> bytes, tonie still there`.
+  error sound. Log: `Stream ended after <n> bytes, figure still there`.
   Not when the transfer had ended more than 20 s before the playback did:
   teddyCloud encodes files and playlists faster than real time, a radio
   only in real time, so this was finite content played to its end
@@ -1075,14 +1103,14 @@ to make room. Making room automatically is an idea (#199).
     gave the capacity (a 32nd of the way);
   - stored in NVS (`TB_DIS`), the setup page shows it (System, Hardware,
     "Battery curve"), the log names the points;
-  - **export** (System, Hardware, "Akkukurve exportieren", also
+  - **export** (System, Hardware, "Export battery curve", also
     `GET /api/battery_curve`): the voltage at each 10 % next to the base
     curve, and the line `static const uint16_t default_mv[DIS_POINTS] = {…};`
     that replaces the base curve in `discharge_model.c` (the only place it is
     defined; a host test checks the line is there once and rising). A curve
     learned on real boxes can so become the base for every box, which then
     keeps learning on top of it;
-  - **reset** ("Akkukurve zurücksetzen", `POST /api/battery_curve/reset`),
+  - **reset** ("Reset battery curve", `POST /api/battery_curve/reset`),
     e.g. after a new battery: back to the base curve.
 
   Test file for a full discharge: `node tests/battery/make_discharge_taf.mjs
@@ -1095,15 +1123,15 @@ to make room. Making room automatically is an idea (#199).
   `idf.py -D SDKCONFIG=build-debug/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" -B build-debug build`
   (`CONFIG_TEDDYBOX_BATTERY_TEST`; the normal build has none of it: no
   option, no switch, a switch left in Home Assistant by a debug build is
-  removed). `battery_test` (setup page System, Diagnose
-  "Akkutest-Modus", or the Home Assistant switch "Akkutest-Modus") makes the
+  removed). `battery_test` (setup page System, Diagnostics,
+  "Battery test mode", or the Home Assistant switch of the same name) makes the
   box check the station every 60 s while it sleeps on it; when the station
   has lost its power the box starts by itself and plays the figure on it from
   the start. `tests/battery/home_assistant_battery_test.yaml` is a Home
   Assistant package that runs the cycles: plug on for 5 h, plug off, the box
   plays until it switches off at critical, plug on again. Every second charge
   runs with the charging light on, so the learned discharges show whether it
-  changes how full the battery gets. Results: the sensor "Akkukurve" (its
+  changes how full the battery gets. Results: the sensor "Battery curve (discharges learned)" (its
   attributes hold the curve and the last discharge), the plug's power history
   for the charging. Switch battery_test off afterwards: a box that loses the
   station power would otherwise start by itself.
@@ -1137,7 +1165,7 @@ packages); the box has to be in setup mode in the home network:
 
 - `tools/logfetch.py <box>.local` downloads `tb_log.txt` into
   `./teddybox-logs/` and runs the check; `--delete` empties the log on the
-  box afterwards, `--watch` waits for setup mode and fetches every time the
+  box afterwards (setup mode started with the ear at the box), `--watch` waits for setup mode and fetches every time the
   box appears.
 - `tools/logcheck.py <log> [...]` prints a Markdown report for a test report
   issue: sessions and versions, crashes and resets, power offs without an
@@ -1167,13 +1195,13 @@ the dump. QEMU test `tests/qemu/mkqcrash.sh`.
 
 ## Network traffic
 
-Without `boxine_fallback` the box only talks to what is configured:
+By default (`boxine_fallback` off) the box only talks to what is configured:
 teddyCloud (`cloud_host`) and the MQTT broker (`mqtt_host`), plus WiFi,
 DHCP, ARP and DNS lookups for those host names in the local network. No
 time servers (the time comes from teddyCloud), no telemetry. It shows up
 in the router as `teddybox-xxxx`. Inbound, nothing listens in normal mode.
 teddyCloud's box port is TLS with the box certificate. MQTT (with its user
-and password) and teddyCloud's web port (tonie names, plugin) are not
+and password) and teddyCloud's web port (figure names, plugin) are not
 encrypted: use them in a network you trust.
 
 In setup mode in the home network the box also serves the setup page,
@@ -1292,7 +1320,7 @@ esptool.py -b 921600 write_flash 0x3a0000 teddybox-vX.Y.Z.bin 0x16f000 otadata_t
 
 Back to the original firmware: the button "Start original firmware" on
 the setup page or in Home Assistant, or on the box: **upside down**, both
-ears held **20 s** (beep at 10 s, LED blinks blue and beep at 20 s), **let
+ears held **20 s** (falling tone at 10 s, LED blinks blue and the tone again at 20 s), **let
 go** (see "Gestures"). Or with esptool:
 
 ```sh
@@ -1329,8 +1357,7 @@ reset: the tonies account is not stored on the box, and TeddyBox does not
 use one. The new owner sets their own WiFi, and their teddyCloud if they use
 one, on the setup page. The previous owner can remove the box from their
 household in the Tonies app or on my.tonies.com. TeddyBox itself cannot join
-a household. Not tested yet: whether the Boxine cloud (`boxine_fallback`)
-still delivers content to a box without a household (issue #172).
+a household.
 
 ## Firmware updates
 
@@ -1351,6 +1378,8 @@ setup mode is started at the box (big ear while switching on) or with the
   box load anything else. In hotspot mode (no internet) only the upload is
   offered.
 - **Upload**: choose a `teddybox-*.bin` from a release (or your own build).
+- Both need the small ear at the box. The files are not signed: only install
+  what you got from the release page or built yourself.
 
 - The image is checked before anything is written: ESP32-S3 image with
   project name `teddybox` (original firmware apps are refused), fits the slot,
@@ -1453,6 +1482,8 @@ up data, no figure audio); one alone with `run-mdns` etc. A crash leaves
 the run. PRs that touch a parser run them (`docs/TESTPLAN.md`, L0).
 `fuzz_charge` is no parser: it plays random stories of charges, discharges,
 restarts and power losses with the real charging and battery code.
+`fuzz_nfc` runs the reader task and the driver of the reader chip against a
+simulated chip: noise, collisions, cut answers and no memory for a transfer.
 
 `tests/host/box_sim` runs the playback and the whole cloud code together,
 50 times faster than on the box: figures are placed, swapped and taken off
@@ -1496,6 +1527,9 @@ and leaves by saving, both ears, an empty battery or by going away. Only one
 update may write, none may be cut off by a restart, and what the page reports
 as saved or installed has to be there afterwards.
 
+`tests/host/guard_sim` checks who may do what on the setup page (other web
+pages and host names, the small ear, the MQTT password) and when WPS runs.
+
 `make test-days` (`SEED=`, `DAYS=`; not part of `make test`, a day takes 10 to
 60 seconds) lets that box live for weeks: used by day, asleep or awake on the
 charger, the nightly update, new episodes at teddyCloud, hours without WiFi.
@@ -1523,6 +1557,7 @@ pages, nightly update, a playback start after a failed pipeline start, ...):
 see `tests/qemu/README.md`. The TAF encoder of
 the setup page: `tests/web/run.sh` (Chrome via Playwright, decoded with the
 box's own decoder).
+The small ear on the setup page: `tests/web/ear_ui.py`.
 The plugin's installer page: `tests/web/flash_ui.py`; the Figures upload
 field (TAF or audio): `tests/web/tonie_upload.py`. The screenshots in
 `docs/images/` (made-up data, no box needed): `tests/web/screenshots.py`;
@@ -1530,19 +1565,20 @@ both need the plugin served by a local teddyCloud.
 
 ## Background
 
-`docs/original-firmware.md` collects what the flash dump of the original
-firmware shows (structure, cloud requests, NVS, SD layout) and what TeddyBox
-took over from it.
+`docs/original-firmware.md` describes what TeddyBox needs to run next to the
+original firmware (flash layout, NVS, teddyCloud protocol, SD card) and what
+it uses of it.
 
 ## Disclaimer
 
 TeddyBox is an independent, unofficial hobby project. It is not affiliated
-with, endorsed, sponsored or supported by tonies GmbH (formerly Boxine
-GmbH). "Toniebox", "Tonie", "tonies" and related names and logos are
-trademarks of tonies GmbH; all rights to them, to the original firmware and
-to the tonie content remain with tonies GmbH and the respective rights
-holders. The names are used here only to describe what the firmware works
-with; apart from that, this README uses neutral terms ("the box", "figure").
+with, endorsed, sponsored or supported by tonies GmbH & Co. KG (formerly
+Boxine). "Toniebox", "Tonie", "tonies" and related names and logos are
+trademarks of tonies GmbH & Co. KG; all rights to them, to the original
+firmware and to the tonie content remain with tonies GmbH & Co. KG and the
+respective rights holders. The names are used here only to describe what the
+firmware works with; apart from that, this README uses neutral terms ("the
+box", "figure").
 
 This repository contains no original firmware, no audio content of tonies
 and no keys or certificates of any box. The system sounds and the
