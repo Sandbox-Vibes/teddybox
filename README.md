@@ -470,6 +470,28 @@ teddyCloud). Otherwise teddyCloud closes the connection without an answer;
 the box logs that and plays the original's network error sound. Placing the
 figure again loads it once teddyCloud has it.
 
+### Figures from teddyCloud away from home
+
+The box only needs teddyCloud's box port (443) for content, time and the
+freshness check, and identifies itself there with its certificate. Tried with
+teddyCloud v0.7.1 on a PC, with requests like the box's, not with a box over
+the internet:
+
+- **VPN (recommended):** a router with a VPN into the home network at the
+  other place, e.g. a travel router. The box itself has no VPN. `cloud_host`
+  stays the address at home and nothing is open to the internet.
+- **Port forwarding:** only the box port, never the web ports 80 and 8443.
+  `cloud_host` is then a public name that also has to work at home.
+  In teddyCloud first let the box connect once, then switch "Allow new boxes"
+  off **and save**: while it is on, unknown boxes are accepted and get
+  content. With `security_mit.lockAccess` on (default), one request of a known
+  internet scanner locks teddyCloud for the box too, until its restart.
+  The box uses IPv4 and sends no server name (SNI), so a reverse proxy cannot
+  route it by host name. Figure names and the plugin do not work from outside,
+  as they need the web port.
+
+Figures loaded at home play from the SD card anywhere, without teddyCloud.
+
 ### Freshness check
 
 After boot (as soon as teddyCloud is reachable), every hour
