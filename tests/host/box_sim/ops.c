@@ -151,6 +151,25 @@ esp_err_t freshness_run(void)
     }
     return ESP_OK;
 }
+/* every way out of main.c (power off, the restarts) asks the cloud task to
+   stop before it waits for the playback: in that wait a freshness check
+   started and held up the restart by ears (log 30, 1 Jan) */
+static _Atomic bool cloud_asked;
+bool __real_cloud_stop(uint32_t wait_ms);
+bool __wrap_cloud_stop(uint32_t wait_ms)
+{
+    cloud_asked = true;
+    return __real_cloud_stop(wait_ms);
+}
+bool __real_pb_shutdown(int wait_ms);
+bool __wrap_pb_shutdown(int wait_ms)
+{
+    if (wait_ms && !cloud_asked)
+    {
+        BUG("waits for the playback before the cloud task is stopped");
+    }
+    return __real_pb_shutdown(wait_ms);
+}
 bool audio_board_sleep_check(bool stay, bool must) { (void)stay, (void)must; return false; }
 void audio_board_sleep_again(void) { BUG("sleep"); }
 bool audio_board_battery_test_started(void) { return false; }
