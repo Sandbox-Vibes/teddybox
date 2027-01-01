@@ -643,7 +643,11 @@ as for the figure names):
   task) only exist while it is on. Commands older than 10 minutes are skipped
   when the box wakes up, settings are always applied.
 - On by default once teddyCloud and its web port are set; `tc_remote = 0`
-  switches it off. Needs teddyCloud's web interface without login.
+  switches it off. Needs teddyCloud's web interface without login: with the
+  login of teddyCloud v0.7.1 (off by default) the page works after signing
+  in, but the box is refused (401), so no status, commands or figure names.
+  Playback and the other box requests on port 443 are not affected, Home
+  Assistant does not need the web interface.
 
 ## Home Assistant
 
