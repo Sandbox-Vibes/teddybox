@@ -1349,6 +1349,10 @@ shutdown:
         /* after the mute: with a broker that does not answer this takes
            seconds, in which the box seemed to ignore the ears */
         pb_shutdown(0);
+        /* no new cloud step either: with the tonie stopped a freshness check
+           started here and held up the power off, about 10 s over a slow
+           connection (log 27, 1 Jan). storage_stop() waits for its end. */
+        cloud_stop(0);
         tc_remote_shutdown();
         mqtt_ha_shutdown();
     }

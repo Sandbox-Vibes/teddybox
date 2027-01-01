@@ -135,6 +135,22 @@ bool audio_board_charger_present(void) { return charging; }
 void audio_board_set_charge_display(bool on) { (void)on; }
 void audio_board_set_battery_test(bool on) { (void)on; }
 void audio_board_set_timer_wakeup(uint64_t us) { (void)us; }
+/* main.c plans the night first when it switches off. A freshness check that
+   starts after that holds it up (log 27, 1 Jan), except in the step that runs
+   already (a connection is open). freshness_min = 0: one is always due. */
+static _Atomic int64_t off_since;
+void maint_schedule_next(void)
+{
+    off_since = connection ? 0 : esp_timer_get_time();
+}
+esp_err_t freshness_run(void)
+{
+    if (off_since && esp_timer_get_time() - off_since > 300000)
+    {
+        BUG("freshness check started while switching off");
+    }
+    return ESP_OK;
+}
 bool audio_board_sleep_check(bool stay, bool must) { (void)stay, (void)must; return false; }
 void audio_board_sleep_again(void) { BUG("sleep"); }
 bool audio_board_battery_test_started(void) { return false; }
@@ -422,7 +438,6 @@ void maint_guard_start(void) {}
 void maint_stage(const char *s) { (void)s; }
 void maint_run_end(void) {}
 void maint_log_status(void) {}
-void maint_schedule_next(void) {}
 void memdiag_init(void) {}
 void memdiag_enable(bool on) { (void)on; }
 void memdiag_log_tasks(void) {}
@@ -1516,6 +1531,7 @@ int main(int argc, char **argv)
     settings.ears_poweroff = true;
     settings.led_brightness = 3;
     settings.cpu_mhz = 160;
+    settings.freshness_min = 0;
     snprintf(settings.mqtt_host, sizeof(settings.mqtt_host), "homeassistant");
     snprintf(settings.ha_discovery_prefix, sizeof(settings.ha_discovery_prefix), "homeassistant");
     snprintf(settings.timezone, sizeof(settings.timezone), "CET-1CEST,M3.5.0,M10.5.0/3");
