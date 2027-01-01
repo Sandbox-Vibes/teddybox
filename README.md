@@ -215,7 +215,7 @@ at the box (the page asks for it, 60 s to press, then 10 minutes valid, only
 for the phone or PC that asked):
 
 - always: installing a firmware, downloading the backup, patching the
-  original firmware
+  original firmware, the factory reset
 - every change, if setup mode was started from Home Assistant or teddyCloud
   and not with the ear at the box; looking and "Check connection" are free
 
@@ -410,13 +410,13 @@ on a box.
 ### Factory reset (setup page)
 
 For passing the box on, at the end of the System tab. TeddyBox stays
-installed and starts in setup mode afterwards. Released like the backup
-(small ear); **not tested on a box yet**, only on the PC and in QEMU.
+installed and starts in setup mode afterwards. The page asks for the small
+ear first; **not tested on a box yet**, only on the PC and in QEMU.
 
 | | reset | with "Also empty the SD card" |
 |---|---|---|
 | WiFi networks (also those of the original firmware) | deleted | deleted |
-| `teddybox.ini`, teddyCloud's CA on the SD card, tokens (`TOKENS/`) | deleted | deleted |
+| `teddybox.ini` (teddyCloud's addresses, also the one for outside, Home Assistant login), teddyCloud's CA on the SD card, tokens (`TOKENS/`) | deleted | deleted |
 | logs, crash log and core dump, learned battery curve, last figure and position | deleted | deleted |
 | original firmware | factory language, first start, a patch for teddyCloud (see above) undone | the same |
 | figures, own content, figure names, backups, any other file | **stay** | deleted |
@@ -430,6 +430,11 @@ installed and starts in setup mode afterwards. Released like the backup
 - A flash backup on the card (`teddybox_backup/`) holds the private key and
   WiFi passwords. The page points it out before the card is emptied: it may
   be the only copy.
+- With "Tell teddyCloud first" (off by default, offered if a teddyCloud is
+  set) the box reports the reset to teddyCloud before anything is deleted,
+  and to nobody else. teddyCloud passes it on to the manufacturer only if
+  that is switched on there (off by default); the box is not told. If
+  teddyCloud cannot be reached, the page asks whether to reset anyway.
 - If the patch of the original firmware cannot be undone, nothing is deleted
   and the page asks whether to go on without that. While teddyCloud's CA is
   in flash, the original one stays on the card (`teddybox/boxine-ca.der`).

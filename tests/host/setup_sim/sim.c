@@ -466,6 +466,19 @@ static void request(void)
         break;
     case 107: /* the factory reset, noted for the next start */
     {
+        if (sim_rnd(2)) /* teddyCloud is told first */
+        {
+            const bool before = reset_noted;
+            told = false;
+            if (ok(ask(HTTP_POST, "/api/cloudreset", "", (uint8_t *)"{\"send\":true}", 13, false)) != told)
+            {
+                BUG("teddyCloud told: %d", told);
+            }
+            if (reset_noted != before || (before && told))
+            {
+                BUG("a reset by telling teddyCloud, or told after it");
+            }
+        }
         const bool all = sim_rnd(2);
         snprintf(b, sizeof(b), "{\"sd\":%s}", all ? "true" : "false");
         const bool done = ok(ask(HTTP_POST, "/api/reset", "", (uint8_t *)b, strlen(b), cut_off));

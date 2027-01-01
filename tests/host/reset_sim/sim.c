@@ -189,7 +189,7 @@ static int items(const uint8_t *flash, item_t *out, int max)
 }
 static bool is_own(const char *id)
 {
-    static const char *const own[] = {"TB_CHG/", "TB_DIS/", "TB_MAINT/", "TB_CRASH/", "TB_SEEN/", "TB_TCSET/", "TB_TCR/"};
+    static const char *const own[] = {"TB_CHG/", "TB_DIS/", "TB_MAINT/", "TB_CRASH/", "TB_SEEN/", "TB_TCSET/", "TB_TCR/", "nvs.net80211/"};
     for (int i = 0; i < 7; i++)
     {
         if (!strncmp(id, own[i], strlen(own[i])))
@@ -386,7 +386,7 @@ static void fill_nvs(void)
     OK(nvs_set_str(h, "EU", "ota_2"));
     OK(nvs_set_blob(h, "PD_SHA1", "01234567890123456789", 20));
     nvs_close(h);
-    static const char *const own[] = {"TB_CHG", "TB_DIS", "TB_MAINT", "TB_CRASH", "TB_SEEN", "TB_TCSET", "TB_TCR"};
+    static const char *const own[] = {"TB_CHG", "TB_DIS", "TB_MAINT", "TB_CRASH", "TB_SEEN", "TB_TCSET", "TB_TCR", "nvs.net80211"};
     for (int i = 0; i < 7; i++)
     {
         if (sim_rnd(5))

@@ -77,7 +77,7 @@ bool portal_needs_ear(const char *uri, bool post, bool remote)
     {
         return false;
     }
-    return remote || is(uri, "/api/firmware") || is(uri, "/api/firmware/fetch");
+    return remote || is(uri, "/api/firmware") || is(uri, "/api/firmware/fetch") || is(uri, "/api/reset") || is(uri, "/api/cloudreset");
 }
 
 static bool refuse(httpd_req_t *req, bool ear, const char *error)

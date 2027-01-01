@@ -105,6 +105,8 @@ int main(void)
     CHECK(!call(5, HTTP_POST, "/api/save", big, NULL) && !call(5, HTTP_POST, "/api/save", ip, big));
     CHECK(call(5, HTTP_GET, "/api/firmware/fetch/status", ip, NULL));
     CHECK(!call(5, HTTP_POST, "/api/firmware", ip, NULL) && strstr(body, "\"needs_ear\":true"));
+    CHECK(!call(5, HTTP_POST, "/api/reset", ip, NULL) && !call(5, HTTP_POST, "/api/cloudreset", ip, NULL));
+    CHECK(call(5, HTTP_GET, "/api/reset", ip, NULL) && call(5, HTTP_GET, "/api/cloudreset", ip, NULL));
     CHECK(!call(5, HTTP_POST, "/api/firmware?pd=1", ip, NULL) && !call(5, HTTP_POST, "/api/firmware/fetch?tag=v1.0.0", ip, NULL));
 
     /* the ear, for the device that asked */
@@ -115,6 +117,7 @@ int main(void)
     CHECK(!call(5, HTTP_POST, "/api/firmware", ip, NULL));
     wait_ear(5000);
     CHECK(strstr(status(5), "\"unlocked\":true") && strstr(status(6), "\"unlocked\":false") && strstr(status(6), "\"other\":false"));
+    CHECK(call(5, HTTP_POST, "/api/reset", ip, NULL) && !call(6, HTTP_POST, "/api/reset", ip, NULL) && call(5, HTTP_POST, "/api/cloudreset", ip, NULL));
     CHECK(call(5, HTTP_POST, "/api/firmware?pd=1", ip, NULL) && !call(6, HTTP_POST, "/api/firmware", ip, NULL) && !call(0, HTTP_POST, "/api/firmware", ip, NULL));
     CHECK(!call(5, HTTP_POST, "/api/firmware", ip, "http://evil.example")); /* the ear does not help another page */
     ask(6); /* now the other one: the first loses it, before the ear as well */

@@ -7,7 +7,7 @@ XFLAGS ?=
 export XFLAGS
 SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g
 
-test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_charger_sound test_tones test_sfx_wifi_store
+test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_rtnl test_sleep_timer test_ear_gestures test_tonie_names test_mdns_min test_charge_model test_discharge_model test_battery_pct test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_cloud_reset test_names_slot test_readahead test_audio_pipe test_pb_pipe test_charger_sound test_tones test_sfx_wifi_store
 	./test_charger_sound
 	./test_tones
 	./test_sfx_wifi_store
@@ -19,6 +19,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	./test_tls_write
 	./test_taf_verify
 	./test_cloud_resume
+	./test_cloud_reset
 	./test_battery_pct
 	./test_charge_model
 	./test_discharge_model
@@ -122,6 +123,9 @@ test_taf_verify: test_taf_verify.c $(MAIN)/taf_verify.c $(MAIN)/taf_verify.h
 	$(CC) $(XFLAGS) -Wall -Wextra -O1 -D_GNU_SOURCE -DSTUB_TICK_US=100 -Istub_rtos -I$(MAIN) test_taf_verify.c $(MAIN)/taf_verify.c -lpthread -o $@
 
 # the automatic resume of a download, with the box's clock simulated
+test_cloud_reset: test_cloud_reset.c $(MAIN)/cloud_reset.c $(MAIN)/cloud_http.c $(MAIN)/cloud_internal.h
+	$(CC) $(XFLAGS) -Wall -Wextra -Wno-unused-parameter -O1 -D_GNU_SOURCE -DSTUB_TICK_US=0 -Istub_rtos -I$(MAIN) test_cloud_reset.c $(MAIN)/cloud_reset.c $(MAIN)/cloud_http.c -lpthread -o $@
+
 test_cloud_resume: test_cloud_resume.c $(MAIN)/cloud_resume.c $(MAIN)/cloud_internal.h
 	$(CC) $(XFLAGS) -Wall -Wextra -O1 -D_GNU_SOURCE -DSTUB_TICK_US=0 -Istub_rtos -I$(MAIN) test_cloud_resume.c $(MAIN)/cloud_resume.c -lpthread -o $@
 
@@ -200,4 +204,4 @@ clean:
 	$(MAKE) -C setup_sim clean
 	$(MAKE) -C guard_sim clean
 	$(MAKE) -C reset_sim clean
-	rm -f store_copy.c test_sfx_wifi_store test_cloud_time test_charger_sound test_tones test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan
+	rm -f store_copy.c test_sfx_wifi_store test_cloud_time test_charger_sound test_tones test_mdns_min test_battery_pct test_discharge_model test_charge_model test_tonie_names test_ear_gestures test_sleep_timer test_rtnl test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg_pos test_backup_zip test_maint_time test_ogg_demux test_tls_slot test_tls_write test_taf_verify test_cloud_resume test_cloud_reset test_names_slot test_readahead test_audio_pipe test_pb_pipe test_pb_pipe_tsan

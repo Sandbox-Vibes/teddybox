@@ -48,3 +48,7 @@ static inline uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks)
     return 0;
 }
 #define xTaskNotifyGive(t) ((void)(t))
+#define xTaskCreate(fn, name, stack, arg, prio, out) xTaskCreatePinnedToCore(fn, name, stack, arg, prio, out, tskNO_AFFINITY)
+#define uxTaskGetStackHighWaterMark(t) ((void)(t), 0)
+/* the test provides the clock */
+TickType_t xTaskGetTickCount(void);

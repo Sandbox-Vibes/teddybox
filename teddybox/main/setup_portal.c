@@ -31,6 +31,7 @@
 #include "cloud.h"
 #include "ofw_patch.h"
 #include "factory_reset.h"
+#include "cloud_reset.h"
 #include "wifi.h"
 #include "mdns_min.h"
 #include "fw_fetch.h"
@@ -1171,7 +1172,9 @@ static esp_err_t reset_get(httpd_req_t *req)
     cJSON_AddBoolToObject(j, "incomplete", factory_reset_incomplete(&sd));
     cJSON_AddBoolToObject(j, "incomplete_sd", sd);
     cJSON_AddBoolToObject(j, "backup_on_sd", stat("/sdcard/teddybox_backup", &st) == 0);
-    cJSON_AddBoolToObject(j, "unlocked", backup_unlocked(req));
+    /* there is a teddyCloud to tell (cloud_reset.c) */
+    const settings_t *s = settings_get();
+    cJSON_AddBoolToObject(j, "teddycloud", s->cloud_enabled && s->cloud_host[0]);
     return send_json(req, j);
 }
 
@@ -1184,11 +1187,6 @@ static esp_err_t reset_post(httpd_req_t *req)
     if (update_runs(req))
     {
         return ESP_OK;
-    }
-    if (!backup_unlocked(req))
-    {
-        return send_result(req, false, L("Release first: \"Release backup\" and press the small ear",
-                                         "Erst freigeben: „Sicherung freigeben“ und das kleine Ohr drücken"));
     }
     size_t len = 0;
     char *body = read_body(req, &len);
@@ -1223,6 +1221,49 @@ static esp_err_t reset_post(httpd_req_t *req)
     reset_requested = true;
     saved = true;
     return send_result(req, true, NULL);
+}
+
+/* tells teddyCloud about the reset (cloud_reset.c): GET how it went */
+static esp_err_t cloudreset_get(httpd_req_t *req)
+{
+    touch();
+    int http = 0;
+    const cloud_reset_state_t st = cloud_reset_get(&http);
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddStringToObject(j, "state", cloud_reset_state_name(st));
+    cJSON_AddNumberToObject(j, "http", http);
+    return send_json(req, j);
+}
+
+/* POST {"send":true}: sends the request, in its own task. The answer only
+   says whether that began. */
+static esp_err_t cloudreset_post(httpd_req_t *req)
+{
+    touch();
+    if (update_runs(req))
+    {
+        return ESP_OK;
+    }
+    size_t len = 0;
+    char *body = read_body(req, &len);
+    cJSON *o = body ? cJSON_Parse(body) : NULL;
+    free(body);
+    const bool valid = o && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "send"));
+    cJSON_Delete(o);
+    if (!valid)
+    {
+        return send_result(req, false, L("Invalid request", "Ungültige Anfrage"));
+    }
+    if (reset_requested)
+    {
+        return send_result(req, false, L("The box is being reset", "Die Box wird gerade zurückgesetzt"));
+    }
+    if (!in_home_net)
+    {
+        return send_result(req, false, L("The box is in its hotspot and cannot reach teddyCloud. Open the setup page in the home network",
+                                         "Die Box ist in ihrem Hotspot und erreicht teddyCloud nicht. Öffne die Einrichtung im Heimnetz"));
+    }
+    return cloud_reset_start() ? send_result(req, true, NULL) : send_result(req, false, L("Out of memory", "Zu wenig Speicher"));
 }
 
 esp_err_t setup_portal_register(httpd_handle_t server)
@@ -1269,6 +1310,15 @@ esp_err_t setup_portal_register(httpd_handle_t server)
     if (err == ESP_OK)
     {
         err = fw_fetch_register(server, touch, fetch_finished);
+    }
+    /* last: the fuzzer's corpus (tests/host/fuzz) names the others by number */
+    static const httpd_uri_t teddycloud[] = {
+        {.uri = "/api/cloudreset", .method = HTTP_GET, .handler = cloudreset_get},
+        {.uri = "/api/cloudreset", .method = HTTP_POST, .handler = cloudreset_post},
+    };
+    for (int i = 0; i < 2 && err == ESP_OK; i++)
+    {
+        err = portal_register(server, &teddycloud[i]);
     }
     if (err != ESP_OK)
     {

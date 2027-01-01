@@ -59,7 +59,10 @@ enum
 #define DEPTH_MAX 12
 
 /* ofwpatch is not here: its record is needed as long as a patch is there */
-static const char *const own_ns[] = {"TB_CHG", "TB_DIS", "TB_MAINT", "TB_CRASH", "TB_SEEN", "TB_TCSET", "TB_TCR"};
+static const char *const own_ns[] = {"TB_CHG", "TB_DIS", "TB_MAINT", "TB_CRASH", "TB_SEEN", "TB_TCSET", "TB_TCR",
+                                     /* the WiFi driver's own, which makes it again: a network and its password,
+                                        if something used that storage once */
+                                     "nvs.net80211"};
 
 /* --- request */
 static uint8_t get_u8(const char *key)
@@ -370,8 +373,8 @@ static bool wifi_reset(void)
     return ok;
 }
 
-/* The original (v5.235, v5.236) reads and writes both keys as u32. Entries as
-   u8 of an older version can still be there (seen in a dump). NVS only finds
+/* The original keeps both keys as u32. Entries as u8 can still be there, with
+   another value. NVS only finds
    the first entry of a name in a page, whatever its type: rewriting one of the
    two can hide it behind the other. So all of them go, then one is written. */
 static bool lang_reset(void)

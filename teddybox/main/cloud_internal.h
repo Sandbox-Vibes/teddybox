@@ -81,6 +81,20 @@ uint8_t *cloud_header_buffer(void);
 /* one request over TLS to the active backend (cloud task only) */
 esp_err_t cloud_request(cloud_req_t *req);
 
+/* setup mode only, where the cloud task does not run: makes teddyCloud (at
+   home, and its address for outside if there is one) the backends of
+   cloud_request(). Never the Boxine cloud: a CA that is not teddyCloud's is
+   refused, whatever address is set. */
+typedef enum
+{
+    CLOUD_TC_READY,
+    CLOUD_TC_NO_HOST, /* no teddyCloud set */
+    CLOUD_TC_NO_CA,   /* no CA, or not teddyCloud's */
+    CLOUD_TC_NO_CERT, /* box certificate or key missing */
+    CLOUD_TC_BUSY,    /* the cloud task runs */
+} cloud_tc_ready_t;
+cloud_tc_ready_t cloud_teddycloud_prepare(void);
+
 /* content download requests, filled by cloud_content_download() */
 extern QueueHandle_t cloud_request_queue;
 /* task watchdog entry of the cloud task (a download checks in per block) */

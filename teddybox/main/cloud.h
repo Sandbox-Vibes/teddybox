@@ -18,6 +18,10 @@ typedef struct
     /* optional request body, turns the request into a POST */
     const uint8_t *body;
     size_t body_len;
+    /* optional: more header lines, each with its \r\n */
+    const char *headers;
+    /* set once sending began: from then on the server may have acted on it */
+    bool sent;
     /* optional: the request ends within a second once this is true, also
        while the server sends nothing */
     const bool *abort;
