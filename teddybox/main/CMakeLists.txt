@@ -16,12 +16,18 @@ set(srcs
 # the QEMU test build adds its test sounds here (tests/qemu/qemu_variant.py)
 set(embed_files)
 
+# part of ESP-IDF 5; for ESP-IDF 6 idf_component.yml fetches them
+set(idf5_requires)
+if(IDF_VERSION_MAJOR LESS 6)
+    set(idf5_requires json mqtt)
+endif()
+
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS . proto proto/proto
                        EMBED_FILES ${embed_files}
                        REQUIRES toniebox lis3dh trf7962a opus_celt
-                                espcoredump esp_wifi wpa_supplicant esp_netif esp_event esp-tls mbedtls esp_http_server esp_http_client mqtt json nvs_flash app_update spi_flash
-                                esp_partition fatfs vfs wear_levelling spiffs driver esp_adc esp_timer bootloader_support efuse esp_eth protobuf-c)
+                                espcoredump esp_wifi wpa_supplicant esp_netif esp_event esp-tls mbedtls esp_http_server esp_http_client ${idf5_requires} nvs_flash app_update spi_flash
+                                esp_partition fatfs vfs wear_levelling spiffs esp_driver_gpio esp_driver_i2s esp_adc esp_timer bootloader_support efuse esp_eth protobuf-c)
 # see tls_mfl.c; -u because nothing else references that file
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_ssl_conf_ca_chain" "-u __wrap_mbedtls_ssl_conf_ca_chain")
 

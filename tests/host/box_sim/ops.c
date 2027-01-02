@@ -467,7 +467,7 @@ bool ota_on_probation(void) { return false; }
 void ota_confirm_running(void) {}
 void ota_reject_running(const char *why) { BUG("%s", why); }
 void bootsel_init(void) {}
-esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause(void) { return ESP_SLEEP_WAKEUP_EXT0; }
+uint32_t esp_sleep_get_wakeup_causes(void) { return 1u << ESP_SLEEP_WAKEUP_EXT0; }
 esp_reset_reason_t esp_reset_reason(void) { return box->last == RESTART ? ESP_RST_SW : ESP_RST_DEEPSLEEP; }
 /* the WiFi needs a few seconds after the start */
 static void wifi_task(void *arg)

@@ -130,3 +130,9 @@ CONFIG_ESP_TIMER_TASK_STACK_SIZE=2560
 # main loop: 848 bytes left at 3.5 KB after Home Assistant commands that
 # save the settings (28 Nov)
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+
+# ESP-IDF 6 (#115): cJSON's limit, ESP-IDF 5 has it in CMakeLists.txt; the
+# server's certificate is freed after the handshake (before:
+# MBEDTLS_DYNAMIC_FREE_PEER_CERT)
+CONFIG_CJSON_NESTING_LIMIT=16
+CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=n

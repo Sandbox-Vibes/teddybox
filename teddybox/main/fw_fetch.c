@@ -6,7 +6,7 @@
 #include "esp_log.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
-#include "mbedtls/sha256.h"
+#include "tb_sha.h"
 #include "cJSON.h"
 #include "fw_fetch.h"
 #include "portal_guard.h"
@@ -177,9 +177,8 @@ static void fetch_task(void *arg)
     uint8_t *buf = NULL;
     ota_session_t ota;
     bool begun = false;
-    mbedtls_sha256_context sha;
-    mbedtls_sha256_init(&sha);
-    mbedtls_sha256_starts(&sha, 0);
+    tb_sha256_t sha;
+    tb_sha256_start(&sha);
 
     /* one TLS connection at a time (tls_slot.h): RTNL steps aside; a
        running cloud request is waited for at most 30 s, then the update
@@ -218,7 +217,7 @@ static void fetch_task(void *arg)
         {
             continue;
         }
-        mbedtls_sha256_update(&sha, buf, fill);
+        tb_sha256_update(&sha, buf, fill);
         if (!begun)
         {
             esp_app_desc_t desc;
@@ -249,8 +248,7 @@ static void fetch_task(void *arg)
     }
     if (!err)
     {
-        mbedtls_sha256_finish(&sha, got_sum);
-        if (memcmp(want, got_sum, 32))
+        if (!tb_sha256_finish(&sha, got_sum) || memcmp(want, got_sum, 32))
         {
             err = L("Checksum does not match SHA256SUMS", "Prüfsumme passt nicht zu SHA256SUMS");
         }
@@ -265,7 +263,7 @@ static void fetch_task(void *arg)
     }
 
 out:
-    mbedtls_sha256_free(&sha);
+    tb_sha256_free(&sha);
     free(buf);
     if (c)
     {

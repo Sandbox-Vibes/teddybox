@@ -72,7 +72,7 @@ time_t sim_time(time_t *t)
 }
 
 /* --- parts of the box */
-esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause(void) { return box->wake; }
+uint32_t esp_sleep_get_wakeup_causes(void) { return 1u << box->wake; }
 uint32_t esp_random(void) { return sim_rnd(1u << 30); }
 void esp_restart(void) { BUG("restart"); }
 bool audio_board_ear_big(void) { return false; }

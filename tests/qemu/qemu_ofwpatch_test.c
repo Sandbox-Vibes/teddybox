@@ -13,7 +13,7 @@
 #include "esp_partition.h"
 #include "esp_image_format.h"
 #include "nvs_flash.h"
-#include "mbedtls/sha256.h"
+#include "tb_sha.h"
 #include "bootsel.h"
 #include "cloud.h"
 #include "settings.h"
@@ -36,16 +36,14 @@ extern const uint8_t ca_end[] asm("_binary_tc_ca_der_end");
 static void part_digest(const esp_partition_t *p, uint8_t out[32])
 {
     static uint8_t buf[4096];
-    mbedtls_sha256_context c;
-    mbedtls_sha256_init(&c);
-    mbedtls_sha256_starts(&c, 0);
+    tb_sha256_t c;
+    tb_sha256_start(&c);
     for (uint32_t o = 0; o < p->size; o += sizeof(buf))
     {
         esp_partition_read(p, o, buf, sizeof(buf));
-        mbedtls_sha256_update(&c, buf, sizeof(buf));
+        tb_sha256_update(&c, buf, sizeof(buf));
     }
-    mbedtls_sha256_finish(&c, out);
-    mbedtls_sha256_free(&c);
+    tb_sha256_finish(&c, out);
 }
 
 static bool file_is(const char *path, const uint8_t *d, size_t len)

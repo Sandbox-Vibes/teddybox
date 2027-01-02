@@ -24,9 +24,11 @@
 #include "esp_partition.h"
 #include "esp_event.h"
 #include "esp_sleep.h"
+#include "esp_timer.h"
 
 #include "driver/gpio.h"
 #include "board.h"
+#include "wake_cause.h"
 #include "playback.h"
 #include "taf_verify.h"
 #include "readahead.h"
@@ -672,7 +674,7 @@ void app_main(void)
        start and no nightly update (#173). A new firmware on probation has to
        start, see below. */
     bool locked = charge_locked() && !ota_on_probation();
-    const bool maint_mode = !locked && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
+    const bool maint_mode = !locked && wake_cause() == ESP_SLEEP_WAKEUP_TIMER && maint_due();
     /* locked: no wake for an update that is overdue */
     audio_board_set_timer_wakeup(locked ? charge_lock_wake_us() : maint_sleep_us());
     /* 28 Nov: a test firmware, installed and then put on the charger, went
@@ -723,7 +725,7 @@ void app_main(void)
     esp_log_level_set("Remote", ESP_LOG_INFO);
     memdiag_init();
     {
-        esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+        esp_sleep_wakeup_cause_t cause = wake_cause();
         ESP_LOGI(TAG, "Wake cause: %s", cause == ESP_SLEEP_WAKEUP_EXT0   ? "wake line"
                                         : cause == ESP_SLEEP_WAKEUP_EXT1 ? "ear"
                                         : cause == ESP_SLEEP_WAKEUP_TIMER ? (maint_mode ? "timer (nightly update)" : timer_wake)

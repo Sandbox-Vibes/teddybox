@@ -32,7 +32,7 @@
 #include "esp_image_format.h"
 #include "spi_flash_mmap.h"
 #include "nvs.h"
-#include "mbedtls/sha256.h"
+#include "tb_sha.h"
 #include "bootsel.h"
 #include "cloud.h"
 #include "settings.h"
@@ -228,18 +228,19 @@ static esp_err_t fix_image(const esp_partition_t *part, uint32_t len, bool hash)
     }
     if (r == ESP_OK && hash)
     {
-        mbedtls_sha256_context ctx;
-        mbedtls_sha256_init(&ctx);
-        mbedtls_sha256_starts(&ctx, 0);
+        tb_sha256_t ctx;
+        tb_sha256_start(&ctx);
         for (uint32_t p = 0; p < len - 32 && r == ESP_OK; p += 2048)
         {
             size_t k = len - 32 - p < 2048 ? len - 32 - p : 2048;
             r = esp_partition_read(part, p, buf, k);
-            mbedtls_sha256_update(&ctx, buf, k);
+            tb_sha256_update(&ctx, buf, k);
         }
         uint8_t digest[32];
-        mbedtls_sha256_finish(&ctx, digest);
-        mbedtls_sha256_free(&ctx);
+        if (!tb_sha256_finish(&ctx, digest) && r == ESP_OK)
+        {
+            r = ESP_FAIL;
+        }
         if (r == ESP_OK)
         {
             r = flash_patch(part, len - 32, digest, 32);

@@ -9,7 +9,7 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "mbedtls/sha1.h"
+#include "tb_sha.h"
 #include "cloud.h"
 #include "battery.h"
 
@@ -98,9 +98,8 @@ static void verify_task(void *arg)
 
     if (f && fseek(f, TAF_HEADER, SEEK_SET) == 0)
     {
-        mbedtls_sha1_context ctx;
-        mbedtls_sha1_init(&ctx);
-        mbedtls_sha1_starts(&ctx);
+        tb_sha1_t ctx;
+        tb_sha1_start(&ctx);
         uint64_t left = job->num_bytes;
         bool io_ok = true;
         while (left > 0)
@@ -112,7 +111,7 @@ static void verify_task(void *arg)
                 io_ok = false;
                 break;
             }
-            mbedtls_sha1_update(&ctx, buf, got);
+            tb_sha1_update(&ctx, buf, got);
             left -= got;
             if (cloud_download_busy())
             {
@@ -130,9 +129,13 @@ static void verify_task(void *arg)
             vTaskDelay(1);
         }
         uint8_t digest[20];
-        mbedtls_sha1_finish(&ctx, digest);
-        mbedtls_sha1_free(&ctx);
-        if (io_ok)
+        bool sha_ok = tb_sha1_finish(&ctx, digest);
+        if (io_ok && !sha_ok)
+        {
+            /* not the file's fault: not checked instead of damaged */
+            ESP_LOGW(TAG, "'%s': hash not calculated, not checked", job->filename);
+        }
+        else if (io_ok)
         {
             result = memcmp(digest, job->sha1, 20) == 0;
         }

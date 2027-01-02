@@ -118,11 +118,19 @@ static void set(int i, cloud_check_state_t st, const char *code, const char *a0,
              it->msg);
 }
 
+#if MBEDTLS_VERSION_MAJOR < 4
 static int rng(void *ctx, unsigned char *out, size_t len)
 {
     esp_fill_random(out, len);
     return 0;
 }
+#define KEY_PARSE(pk, key, len) mbedtls_pk_parse_key(pk, key, len, NULL, 0, rng, NULL)
+#define KEY_PAIR(pub, pk) mbedtls_pk_check_pair(pub, pk, rng, NULL)
+#else
+/* mbedTLS 4 (ESP-IDF 6) has its own random numbers */
+#define KEY_PARSE(pk, key, len) mbedtls_pk_parse_key(pk, key, len, NULL, 0)
+#define KEY_PAIR(pub, pk) mbedtls_pk_check_pair(pub, pk)
+#endif
 
 /* DER or PEM file with a terminating NUL (PEM needs it in the length) */
 static uint8_t *load(const char *path, size_t *len, bool *pem)
@@ -179,11 +187,11 @@ static bool check_certs(uint8_t **cert, size_t *cert_len, uint8_t **key, size_t 
     {
         set(CC_CERTS, CC_FAIL, "certs_badcert", NULL, NULL);
     }
-    else if (mbedtls_pk_parse_key(&pk, *key, *key_len, NULL, 0, rng, NULL) != 0)
+    else if (KEY_PARSE(&pk, *key, *key_len) != 0)
     {
         set(CC_CERTS, CC_FAIL, "certs_badkey", NULL, NULL);
     }
-    else if (mbedtls_pk_check_pair(&crt.pk, &pk, rng, NULL) != 0)
+    else if (KEY_PAIR(&crt.pk, &pk) != 0)
     {
         set(CC_CERTS, CC_FAIL, "certs_mismatch", NULL, NULL);
     }

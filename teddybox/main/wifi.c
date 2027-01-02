@@ -57,7 +57,11 @@ static void wps_start(void)
     ESP_LOGI(TAG, "No working credentials. Press the WPS button on your router.");
     wps_active = true;
     ESP_ERROR_CHECK(esp_wifi_wps_enable(&wps_config));
+#if ESP_IDF_VERSION_MAJOR >= 6
+    ESP_ERROR_CHECK(esp_wifi_wps_start());
+#else
     ESP_ERROR_CHECK(esp_wifi_wps_start(0));
+#endif
 }
 
 static void wps_restart(void)

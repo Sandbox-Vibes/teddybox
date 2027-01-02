@@ -18,6 +18,7 @@
 #include "esp_sleep.h"
 
 #include "board.h"
+#include "wake_cause.h"
 #include "battery.h"
 #include "charge_led.h"
 #include "cloud.h"
@@ -290,7 +291,7 @@ static int64_t clock_sleep_scale(int64_t real_us)
 void maint_clock_wake(void)
 {
     clock_check();
-    esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+    esp_sleep_wakeup_cause_t cause = wake_cause();
     bool from_sleep = cause == ESP_SLEEP_WAKEUP_TIMER || cause == ESP_SLEEP_WAKEUP_EXT0 || cause == ESP_SLEEP_WAKEUP_EXT1;
     int64_t now = now_us();
     if (!from_sleep || !crtc.ref_us || now <= crtc.ref_us || now / 1000000 <= CLOCK_VALID)

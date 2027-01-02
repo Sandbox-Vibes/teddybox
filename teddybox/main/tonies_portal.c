@@ -9,7 +9,7 @@
 #include "esp_log.h"
 #include "i18n.h"
 #include "esp_vfs_fat.h"
-#include "mbedtls/sha1.h"
+#include "tb_sha.h"
 #include "tonies_portal.h"
 #include "portal_guard.h"
 #include "playback.h"
@@ -445,9 +445,8 @@ static esp_err_t upload_handler(httpd_req_t *req)
     uint8_t sha1[20], digest[20];
     uint32_t audio_id = 0;
     int chapters = 0;
-    mbedtls_sha1_context ctx;
-    mbedtls_sha1_init(&ctx);
-    mbedtls_sha1_starts(&ctx);
+    tb_sha1_t ctx;
+    tb_sha1_start(&ctx);
     size_t got = 0;
     int timeouts = 0;
     int64_t t0 = esp_timer_get_time();
@@ -487,7 +486,7 @@ static esp_err_t upload_handler(httpd_req_t *req)
         }
         else
         {
-            mbedtls_sha1_update(&ctx, buf, fill);
+            tb_sha1_update(&ctx, buf, fill);
         }
         if (!err && fwrite(buf, 1, fill, f) != fill)
         {
@@ -495,8 +494,7 @@ static esp_err_t upload_handler(httpd_req_t *req)
         }
         got += fill;
     }
-    mbedtls_sha1_finish(&ctx, digest);
-    mbedtls_sha1_free(&ctx);
+    (void)tb_sha1_finish(&ctx, digest); /* all zeros if it failed: no match */
     if (f && fclose(f) != 0 && !err)
     {
         err = L("Write error on the SD card", "Schreibfehler auf der SD-Karte");

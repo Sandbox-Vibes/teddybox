@@ -29,6 +29,7 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "board.h"
+#include "wake_cause.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 
@@ -456,7 +457,7 @@ void audio_board_sleep_unstarted(void)
 
 bool audio_board_sleep_check(bool stay_awake_on_timer, bool must_start)
 {
-    esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+    esp_sleep_wakeup_cause_t cause = wake_cause();
     bool line = false, big = false, small = false, station = false;
     if (cause == ESP_SLEEP_WAKEUP_EXT0 || cause == ESP_SLEEP_WAKEUP_EXT1)
     {
