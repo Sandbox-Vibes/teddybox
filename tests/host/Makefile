@@ -46,6 +46,7 @@ test: test_mqtt_ha_payload test_freshness test_settings test_speaker_eq test_ogg
 	$(MAKE) -C dac_sim
 	$(MAKE) -C lock_sim
 	$(MAKE) -C charge_sim
+	$(MAKE) -C hw_sim
 	$(MAKE) -C box_sim ROUNDS=8
 	$(MAKE) -C power_sim CUTS=10
 	$(MAKE) -C ota_sim
@@ -99,7 +100,7 @@ test_names_slot: test_names_slot.c $(MAIN)/tonie_names_tc.c $(MAIN)/tls_slot.c
 
 # the task around it on pthreads: random starts, stops and errors
 PB_PIPE := $(MAIN)/pb_pipe_own.c $(MAIN)/audio_pipe.c
-PB_PIPE_FLAGS := -Wall -Wextra -Wno-unused-parameter -O1 -g -Istub_board -Istub_pipe -Istub_rtos -Ihw_sim/stub -I../../teddybox/components/toniebox/toniebox_esp32_v1.6.C -I$(MAIN)
+PB_PIPE_FLAGS := -Wall -Wextra -Wno-unused-parameter -O1 -g -Istub_pipe -Istub_rtos -Ihw_sim/stub -I../../teddybox/components/toniebox/toniebox_esp32_v1.6.C -I$(MAIN)
 test_pb_pipe: test_pb_pipe.c $(PB_PIPE) $(MAIN)/audio_pipe.h $(MAIN)/pb_pipe.h
 	$(CC) $(XFLAGS) $(PB_PIPE_FLAGS) test_pb_pipe.c $(PB_PIPE) -lpthread -o $@
 # the same with ThreadSanitizer
@@ -193,6 +194,7 @@ clean:
 	$(MAKE) -C dac_sim clean
 	$(MAKE) -C lock_sim clean
 	$(MAKE) -C charge_sim clean
+	$(MAKE) -C hw_sim clean
 	$(MAKE) -C box_sim clean
 	$(MAKE) -C power_sim clean
 	$(MAKE) -C ota_sim clean

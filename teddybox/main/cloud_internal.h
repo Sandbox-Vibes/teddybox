@@ -43,8 +43,7 @@ extern volatile int active_backend;
    shared with the playback (about 12 KiB/s): at full speed (250 KiB/s with
    IDF 5, ESP-ADF decoder at 160 MHz) the sound stuttered. Limit from
    teddybox.ini "download_playing" (default 0 = unlimited, about 300 KiB/s
-   with CELT at 160 MHz: decoder 40.7 % of one core, clean sound; decoder =
-   adf: at most 96). Without
+   with CELT at 160 MHz: decoder 40.7 % of one core, clean sound). Without
    playback (nightly update) full speed. */
 #define CLOUD_SYNC_BYTES (128 * 1024)
 

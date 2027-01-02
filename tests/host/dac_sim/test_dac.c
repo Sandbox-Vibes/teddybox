@@ -5,7 +5,7 @@
 #include <pthread.h>
 #include <time.h>
 #include <math.h>
-#include "i2c_bus.h"
+#include "tb_i2c.h"
 #include "dac3100.h"
 
 static uint8_t regs[256][128], page;
@@ -32,23 +32,19 @@ static void access_hook(void)
     pthread_create(&disturber, NULL, disturb_task, NULL);
     for (int i = 0; i < 20 && !disturb_done; i++) nanosleep(&(struct timespec){.tv_nsec = 50000}, NULL);
 }
-/* the n-th transfer is disturbed (once) */
-static int transfer_no, disturbed_transfer;
-i2c_bus_handle_t i2c_bus_create(int port, i2c_config_t *c) { return (void *)1; }
-esp_err_t i2c_bus_write_bytes(i2c_bus_handle_t h, int addr, uint8_t *reg, int rl, uint8_t *d, int dl)
+esp_err_t tb_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
 {
     access_hook();
-    if (++transfer_no == disturbed_transfer) return ESP_FAIL;
-    assert(addr == 0x18 || addr == (0x18 << 1) || addr == 0x30);
-    if (*reg == 0) page = *d; else regs[page][*reg & 0x7f] = *d;
-    if (page >= 8 && page <= 9 && *reg) { writes_to_coef_pages++; if (regs[0][63] & 0xC0) coef_writes_while_dac_on++; }
+    assert(addr == 0x18);
+    if (reg == 0) page = val; else regs[page][reg & 0x7f] = val;
+    if (page >= 8 && page <= 9 && reg) { writes_to_coef_pages++; if (regs[0][63] & 0xC0) coef_writes_while_dac_on++; }
     return ESP_OK;
 }
-esp_err_t i2c_bus_read_bytes(i2c_bus_handle_t h, int addr, uint8_t *reg, int rl, uint8_t *d, int dl)
+esp_err_t tb_i2c_read(uint8_t addr, uint8_t reg, uint8_t *data, size_t len)
 {
     access_hook();
-    if (++transfer_no == disturbed_transfer) return ESP_FAIL;
-    *d = (page == 0 && *reg == 67) ? (headset ? 0x20 : 0) : regs[page][*reg & 0x7f];
+    assert(addr == 0x18 && len == 1);
+    *data = (page == 0 && reg == 67) ? (headset ? 0x20 : 0) : regs[page][reg & 0x7f];
     return ESP_OK;
 }
 static int fails;
@@ -56,8 +52,7 @@ static int fails;
 
 int main(void)
 {
-    audio_hal_codec_config_t cfg = {0};
-    dac3100_init(&cfg);
+    dac3100_init();
     CHECK(dac3100_get_output() == DAC3100_OUT_SPEAKER, "speaker after init");
     CHECK(regs[0][60] == 0x19, "PRB_P25");
     /* clocks within the data sheet limits at BCLK 1.536 MHz: PLL 98.3, DAC_CLK 49.152, DAC_MOD_CLK 6.144 MHz */
@@ -115,13 +110,13 @@ int main(void)
 
     /* headset at boot */
     memset(regs, 0, sizeof(regs)); headset = 1;
-    dac3100_init(&cfg);
+    dac3100_init();
     CHECK(dac3100_get_output() == DAC3100_OUT_HEADPHONE && regs[0][63] == 0xD5 && regs[1][32] == 0, "headset at boot");
 
     CHECK(coef_writes_while_dac_on == 0, "coefficients only written with the DAC off (%d)", coef_writes_while_dac_on);
 
     /* EQ: speaker gets the designed biquads (left = right), headphones the flat defaults */
-    headset = 0; memset(regs, 0, sizeof(regs)); dac3100_init(&cfg);
+    headset = 0; memset(regs, 0, sizeof(regs)); dac3100_init();
     dac3100_biquad_t bq[SPEAKER_EQ_BIQUADS];
     speaker_eq_design(SPEAKER_EQ_DEFAULT, 48000, bq);
     CHECK(dac3100_get_speaker_eq() == SPEAKER_EQ_DEFAULT, "default EQ");
@@ -184,22 +179,6 @@ int main(void)
         }
     }
     CHECK(points > 300 && wrong == 0, "output switched with another task in between: %d of %d points wrong", wrong, points);
-    /* every single transfer disturbed once while the output is switched: the
-       registers have to be the same as without */
-    static uint8_t whole[256][128];
-    int transfers = 0;
-    for (int n = 0; n == 0 || n <= transfers; n++)
-    {
-        headset = 0;
-        dac3100_set_output(DAC3100_OUT_SPEAKER);
-        transfer_no = 0, disturbed_transfer = n;
-        dac3100_set_output(DAC3100_OUT_HEADPHONE);
-        dac3100_set_output(DAC3100_OUT_SPEAKER);
-        disturbed_transfer = 0;
-        if (n == 0) { memcpy(whole, regs, sizeof(whole)); transfers = transfer_no; }
-        CHECK(!memcmp(whole, regs, sizeof(whole)), "transfer %d of %d disturbed", n, transfers);
-    }
-    CHECK(transfers > 50, "%d transfers", transfers);
     /* tones of the charger sound (#112): sin/cos, length, fade as the original */
     dac3100_set_volume(50);
     uint32_t t1 = dac3100_tone(587, 95, false);

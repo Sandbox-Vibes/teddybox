@@ -350,7 +350,7 @@ void app_main(void)
     CHECK(f && fwrite(taf_start, 1, taf_end - taf_start, f) == (size_t)(taf_end - taf_start));
     fclose(f);
 
-    pb_init(NULL);
+    pb_init();
     vTaskDelay(pdMS_TO_TICKS(300));
 
     for (int i = 0; i < 12; i++)

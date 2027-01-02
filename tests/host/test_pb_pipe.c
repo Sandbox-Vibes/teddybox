@@ -154,7 +154,7 @@ int main(int argc, char **argv)
     pb_pipe_level_t level;
     CHECK(!pb_pipe_ready() && !pb_pipe_level(&level) && !pb_pipe_busy() && pb_pipe_run() != ESP_OK);
     pb_pipe_stop();
-    CHECK(pb_pipe_init(NULL, reader, &file) == ESP_OK && pb_pipe_ready());
+    CHECK(pb_pipe_init(reader, &file) == ESP_OK && pb_pipe_ready());
     pthread_t t;
     pthread_create(&t, NULL, dma, NULL);
 

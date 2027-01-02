@@ -1,3 +1,0 @@
-# ESP-ADF's audio pipeline instead of our own (#115), to compare; on top of
-# sdkconfig.defaults
-# CONFIG_TEDDYBOX_OWN_PIPELINE is not set

@@ -4,7 +4,7 @@
 MAIN := ../../../teddybox/main
 IDF := $(or $(IDF_PATH),$(wildcard ../../../esp-idf))
 CJSON := $(IDF)/components/json/cJSON
-FLAGS := $(XFLAGS) -g -O1 -w -D_GNU_SOURCE -DCJSON_NESTING_LIMIT=16 -I. -I$(MAIN) -I../stub -I../fuzz/stub_portal -I../fuzz -I../stub_board -I$(CJSON) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I../../../teddybox/components/toniebox/dac3100
+FLAGS := $(XFLAGS) -g -O1 -w -D_GNU_SOURCE -DCJSON_NESTING_LIMIT=16 -I. -I$(MAIN) -I../stub -I../fuzz/stub_portal -I../fuzz -I$(CJSON) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I../../../teddybox/components/toniebox/dac3100
 SRC := portal_copy.c $(addprefix $(MAIN)/,portal_guard.c tonies_portal.c tonie_names.c safe_file.c settings.c discharge_model.c proto/protobuf-c.c proto/proto/toniebox.pb.taf-header.pb-c.c) ../../../teddybox/components/toniebox/dac3100/speaker_eq.c
 
 ifeq ($(wildcard $(CJSON)/cJSON.c),)

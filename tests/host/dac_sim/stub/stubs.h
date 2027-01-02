@@ -10,6 +10,5 @@ typedef int esp_err_t;
 #define esp_log_level_set(t, l) do {} while (0)
 #define ESP_LOGW ESP_LOGI
 #define ESP_LOGE ESP_LOGI
-#define portTICK_RATE_MS 1
-#define portTICK_PERIOD_MS 1
+#define pdMS_TO_TICKS(ms) (ms)
 static inline void vTaskDelay(int x) {}

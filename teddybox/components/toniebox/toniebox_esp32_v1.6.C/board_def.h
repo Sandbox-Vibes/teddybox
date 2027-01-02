@@ -25,42 +25,15 @@
 #ifndef _AUDIO_BOARD_DEFINITION_H_
 #define _AUDIO_BOARD_DEFINITION_H_
 
+#include "driver/gpio.h"
 
-extern audio_hal_func_t AUDIO_CODEC_DAC3100_DEFAULT_HANDLE;
-
-#define AUDIO_CODEC_DEFAULT_CONFIG(){                   \
-        .adc_input  = AUDIO_HAL_ADC_INPUT_LINE1,        \
-        .dac_output = AUDIO_HAL_DAC_OUTPUT_ALL,         \
-        .codec_mode = AUDIO_HAL_CODEC_MODE_BOTH,        \
-        .i2s_iface = {                                  \
-            .mode = AUDIO_HAL_MODE_SLAVE,               \
-            .fmt = AUDIO_HAL_I2S_NORMAL,                \
-            .samples = AUDIO_HAL_48K_SAMPLES,           \
-            .bits = AUDIO_HAL_BIT_LENGTH_16BITS,        \
-        },                                              \
-};
-
-/**
- * @brief SDCARD Function Definition
- *        PMOD2 for one line sdcard
- * required by sdcard.c 
- */
-#define SDCARD_OPEN_FILE_NUM_MAX    5
-#define ESP_SD_PIN_CLK              GPIO_NUM_35
-#define ESP_SD_PIN_CMD              GPIO_NUM_38
-#define ESP_SD_PIN_D0               GPIO_NUM_36
-#define ESP_SD_PIN_D1               GPIO_NUM_37
-#define ESP_SD_PIN_D2               GPIO_NUM_33
-#define ESP_SD_PIN_D3               GPIO_NUM_34
-#define ESP_SD_PIN_D4               -1
-#define ESP_SD_PIN_D5               -1
-#define ESP_SD_PIN_D6               -1
-#define ESP_SD_PIN_D7               -1
-#define ESP_SD_PIN_CD               -1
-#define ESP_SD_PIN_WP               -1
-
-/* required by codec drivers, even if not selected */
-#define BOARD_PA_GAIN -1
+/* SD card, SDMMC with 4 data lines */
+#define SD_CLK_GPIO                 GPIO_NUM_35
+#define SD_CMD_GPIO                 GPIO_NUM_38
+#define SD_D0_GPIO                  GPIO_NUM_36
+#define SD_D1_GPIO                  GPIO_NUM_37
+#define SD_D2_GPIO                  GPIO_NUM_33
+#define SD_D3_GPIO                  GPIO_NUM_34
 
 /* GPIO definitions 
    https://github.com/toniebox-reverse-engineering/toniebox/blob/master/wiki/Toniebox-ESP32-Pinout.md 

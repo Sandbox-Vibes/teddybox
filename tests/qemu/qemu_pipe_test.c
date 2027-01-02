@@ -1,4 +1,4 @@
-/* QEMU test of our own pipeline (pb_pipe_own.c, CONFIG_TEDDYBOX_OWN_PIPELINE):
+/* QEMU test of our own pipeline (pb_pipe_own.c):
    real tasks, queues and decoder, the I2S driver is replaced (QEMU has none,
    see mkqpipe.sh for the --wrap options). PCM checksum to compare with
    celt_host_reference.c, a stop at random moments, a second start without a
@@ -118,7 +118,7 @@ void app_main(void)
 {
     vTaskDelay(pdMS_TO_TICKS(500));
     size_t before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-    CHECK(pb_pipe_init(NULL, read_cb, NULL) == ESP_OK);
+    CHECK(pb_pipe_init(read_cb, NULL) == ESP_OK);
     ESP_LOGI(TAG, "init takes %u bytes", (unsigned)(before - heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
 

@@ -57,7 +57,7 @@ fuzz_nfc: fuzz_nfc.c $(MAIN)/nfc.c $(TRF)/src/trf7962a.c $(TRF)/include/trf7962a
 # the setup page's API with the SD card and the heap of box_sim
 portal_copy.c: $(MAIN)/setup_portal.c
 	sed '/^\/\* answers every DNS A query/,$$d' $< > $@
-PORTAL_FLAGS := $(FLAGS) -DCJSON_NESTING_LIMIT=16 -fno-sanitize=function,shift -w -D_GNU_SOURCE -Istub_portal -I$(CJSON) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I../../../teddybox/components/toniebox/dac3100 -I../stub_board
+PORTAL_FLAGS := $(FLAGS) -DCJSON_NESTING_LIMIT=16 -fno-sanitize=function,shift -w -D_GNU_SOURCE -Istub_portal -I$(CJSON) -I$(MAIN)/proto -I$(MAIN)/proto/proto -I../../../teddybox/components/toniebox/dac3100
 fuzz_portal: fuzz_portal.c portal_copy.c $(MAIN)/portal_guard.c $(MAIN)/tonies_portal.c $(MAIN)/tonie_names.c $(MAIN)/safe_file.c $(MAIN)/settings.c $(CJSON)/cJSON.c $(MAIN)/discharge_model.c ../../../teddybox/components/toniebox/dac3100/speaker_eq.c $(MAIN)/proto/protobuf-c.c $(MAIN)/proto/proto/toniebox.pb.taf-header.pb-c.c ../box_sim/sd.c ../box_sim/heap.c $(wildcard stub_portal/*.h)
 	@mkdir -p build_portal
 	for f in $(filter %.c,$^); do case $$f in fuzz_portal.c|../box_sim/*|*/cJSON.c) i=;; *) i="-include ../box_sim/sim_io.h";; esac; \
