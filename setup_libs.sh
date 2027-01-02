@@ -2,7 +2,7 @@
 # Fetches the framework version TeddyBox is built and tested with:
 # ESP-IDF v5.5.6 (supported by Espressif until January 2028)
 set -e
-IDF_TAG=v5.5.6
+IDF_TAG=${IDF_TAG:-v5.5.6}
 
 if [ ! -d esp-idf ]; then
     echo "[SETUP] ESP-IDF $IDF_TAG"

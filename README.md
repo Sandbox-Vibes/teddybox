@@ -907,7 +907,7 @@ and a ring buffer.
 
 ### Board drivers
 
-Without ESP-ADF since the branch after v0.7.8-beta.2 (#115), not on a box yet:
+Without ESP-ADF (#115): not part of v0.7.8, planned after it, not on a box yet:
 
 - `components/tb_i2c`: the I2C bus of DAC, accelerometer and board check on
   ESP-IDF's `i2c_master`, 400 kHz, one transfer at a time.
@@ -1415,6 +1415,26 @@ January 2028). Nothing else is needed; ESP-ADF was up to v0.7.8-beta.2.
 . ./env_vars.sh
 cd teddybox && idf.py build
 ```
+
+ESP-IDF 6.1.1 works too, as a trial (#115): built and tested on the PC and in
+QEMU only, never on a box. In a separate clone:
+
+```sh
+IDF_TAG=v6.1.1 ./setup_libs.sh
+. ./env_vars.sh
+cd teddybox
+idf.py -D SDKCONFIG=build6/sdkconfig -D SDKCONFIG_DEFAULTS=sdkconfig.defaults -B build6 build
+```
+
+- cJSON and the MQTT client come from Espressif's component registry there
+  (`main/idf_component.yml`), fetched by the build.
+- Compared with 5.5.6 (release build, same code): image 16 KB larger, 5 KB
+  more static RAM (1.9 KB of it a stack for core dumps), lowest free heap
+  during TLS downloads in QEMU 2 KB lower.
+- Core dumps need their own stack (`CONFIG_ESP_COREDUMP_STACK_SIZE`): without
+  it a crash in a small task hung in QEMU instead of restarting.
+- `mbedtls_pk_check_pair()` of mbedTLS 4 calls RSA keys in PKCS#8 form wrong;
+  the connection check compares the public keys itself.
 
 Notes on the IDF 5 port:
 
