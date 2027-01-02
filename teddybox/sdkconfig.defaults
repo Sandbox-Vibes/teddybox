@@ -136,3 +136,7 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
 # MBEDTLS_DYNAMIC_FREE_PEER_CERT)
 CONFIG_CJSON_NESTING_LIMIT=16
 CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=n
+# ESP-IDF 6 checks crash dumps with SHA-256 only, which needs more stack. On
+# the stack of a small task the box hung instead of restarting (QEMU,
+# mkqcrash.sh), so the dump gets a stack of its own
+CONFIG_ESP_COREDUMP_STACK_SIZE=1792

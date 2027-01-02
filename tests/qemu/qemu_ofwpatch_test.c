@@ -43,7 +43,7 @@ static void part_digest(const esp_partition_t *p, uint8_t out[32])
         esp_partition_read(p, o, buf, sizeof(buf));
         tb_sha256_update(&c, buf, sizeof(buf));
     }
-    tb_sha256_finish(&c, out);
+    (void)tb_sha256_finish(&c, out);
 }
 
 static bool file_is(const char *path, const uint8_t *d, size_t len)

@@ -58,7 +58,7 @@ void app_main(void)
     esp_eth_mac_t *mac = esp_eth_mac_new_openeth(&mac_config);
     eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
     phy_config.autonego_timeout_ms = 100;
-    esp_eth_phy_t *phy = esp_eth_phy_new_dp83848(&phy_config);
+    esp_eth_phy_t *phy = esp_eth_phy_new_generic(&phy_config);
     esp_eth_config_t config = ETH_DEFAULT_CONFIG(mac, phy);
     esp_eth_handle_t eth;
     ESP_ERROR_CHECK(esp_eth_driver_install(&config, &eth));

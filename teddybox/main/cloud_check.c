@@ -129,7 +129,25 @@ static int rng(void *ctx, unsigned char *out, size_t len)
 #else
 /* mbedTLS 4 (ESP-IDF 6) has its own random numbers */
 #define KEY_PARSE(pk, key, len) mbedtls_pk_parse_key(pk, key, len, NULL, 0)
-#define KEY_PAIR(pub, pk) mbedtls_pk_check_pair(pub, pk)
+/* mbedtls_pk_check_pair() of mbedTLS 4.0 does not know the public half of an
+   RSA key in PKCS#8 form and calls every such pair wrong: compare the public
+   keys in DER form, for which it is taken from the key */
+static int key_pair(const mbedtls_pk_context *pub, const mbedtls_pk_context *prv)
+{
+    const size_t size = 600; /* RSA 4096: 550 bytes */
+    uint8_t *a = malloc(2 * size);
+    if (!a)
+    {
+        return -1;
+    }
+    uint8_t *b = a + size; /* both are written to the end of the buffer */
+    int la = mbedtls_pk_write_pubkey_der(pub, a, size);
+    int lb = mbedtls_pk_write_pubkey_der(prv, b, size);
+    int ret = la > 0 && la == lb && memcmp(a + size - la, b + size - lb, la) == 0 ? 0 : -1;
+    free(a);
+    return ret;
+}
+#define KEY_PAIR(pub, pk) key_pair(pub, pk)
 #endif
 
 /* DER or PEM file with a terminating NUL (PEM needs it in the length) */
